@@ -1,0 +1,11 @@
+name: Task
+description: Repo, tooling, documentation or maintenance work.
+title: "task: "
+labels: ["Type: Task", "Status: Backlog"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What needs doing?
+    validations:
+      required: true

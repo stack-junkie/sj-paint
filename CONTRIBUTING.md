@@ -95,6 +95,6 @@ It extracts the real archive into a temporary home, runs the per-user installer 
 
 ## Reporting a problem
 
-Include the app version, Windows version or Linux distribution, browser version when applicable, minimal reproduction steps, expected behavior and observed behavior. Attach a small sample image or project when useful and safe to share. State whether the issue occurs in the development editor, packaged desktop app or both.
+Use the bug, feature or task form. Pick the version and platform, then say what happened and what you expected. Attach a screenshot or a small sample file when it helps. Forms apply their `Type` and `Status: Backlog` labels automatically; `MoSCoW` and `Priority` labels are set during triage.
 
 For vulnerabilities, use [private security reporting](SECURITY.md) rather than posting exploit details in a public issue.
