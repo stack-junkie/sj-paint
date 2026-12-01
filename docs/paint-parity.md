@@ -1,6 +1,6 @@
 # Paint parity audit
 
-Audit date: 2026-12-01, SJ Paint 0.3.2. Goal: SJ Paint should feel like Microsoft Paint on Windows 11, with SJ extras on top.
+Audit date: 2026-12-01, SJ Paint 0.3.3. Goal: SJ Paint should feel like Microsoft Paint on Windows 11, with SJ extras on top.
 
 ## Evidence and limits
 
@@ -97,7 +97,7 @@ Each of these is a five-minute look on a Windows machine and decides work listed
 
 ## 6. Suggested order
 
-1. Quick wins that need no checking: Shift+click swatch, F12, Ctrl+B/I/U in text, hide the selection frame while moving, system theme.
+1. Quick wins that need no checking: hide the selection frame while moving, system theme. (Shift+click swatch, F12 and Ctrl+B/I/U in text shipped in 0.3.3.)
 2. The Windows checks in section 5, then the small items they unlock.
 3. Left-rail sliders with live preview (items 1 and 17, issue #9).
 4. Movable, resizable, rotatable text box (item 2, issue #5).

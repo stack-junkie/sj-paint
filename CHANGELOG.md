@@ -2,6 +2,12 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.3.3] - Unreleased
+
+- Shift+click a palette color to set Color 2, as in Microsoft Paint. Right-click still works.
+- Ctrl+B, Ctrl+I and Ctrl+U format the text being typed.
+- F12 opens Save as. Ctrl+Shift+S still works.
+
 ## [0.3.2] - Unreleased
 
 - Paste at the top-left of the visible canvas instead of the canvas origin, so a paste while zoomed or scrolled lands in view.
