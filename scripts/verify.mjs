@@ -58,6 +58,7 @@ import { verifyResourceShortcuts } from './verify-resource-shortcuts.mjs';
 import { verifyDraftAffordances } from './verify-draft-affordances.mjs';
 import { verifyAdditionalShortcuts } from './verify-additional-shortcuts.mjs';
 import { verifyFit } from './verify-fit.mjs';
+import { verifyPastePlacement } from './verify-paste-placement.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -124,6 +125,7 @@ try{
  await verifyDraftAffordances(page,check);
  await verifyAdditionalShortcuts(page,check);
  await verifyFit(page,check);
+ await verifyPastePlacement(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

@@ -422,6 +422,18 @@ async function canDiscard({fileOperationOwned=false}={}){
   if(choice!=='save')return false;
   return Boolean(await (fileOperationOwned?saveCurrent():withFileOperation(saveCurrent)));
 }
+// A pasted image lands on the first fully visible document pixel. Only the
+// first paste into an untouched new document grows the canvas to fit it.
+function visibleCanvasOrigin(){
+  const view=viewport.getBoundingClientRect(),paper=overlay.getBoundingClientRect();
+  const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
+  return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
+}
+function placePaste(image){
+  const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
+  const growCanvas=untouched&&(image.width>doc.width||image.height>doc.height);
+  doc.pasteCanvas(image,growCanvas?{growCanvas}:visibleCanvasOrigin());state.tool='select';changed();
+}
 async function loadImage(result){if(!result)return;await doc.load({format:PROJECT.format,version:PROJECT.schemaVersion,width:result.canvas.width,height:result.canvas.height,background:null,resolution:result.resolution,layers:[{id:'imported',name:'Layer 1',visible:true,opacity:1,png:result.canvas.toDataURL()}],activeLayerId:'imported'});state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;
 function rememberDocumentFile(target, format, encodedBytes) {
@@ -512,8 +524,8 @@ const actions={
   copy:async()=>{commitText();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
-  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=await pasteImage();if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}doc.pasteCanvas(c);state.tool='select';changed();}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}doc.pasteCanvas(r.canvas);state.tool='select';changed();}},
+  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=await pasteImage();if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(c);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(r.canvas);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},

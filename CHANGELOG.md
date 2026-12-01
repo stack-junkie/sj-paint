@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.3.2] - Unreleased
+
+- Paste at the top-left of the visible canvas instead of the canvas origin, so a paste while zoomed or scrolled lands in view.
+- Grow the canvas to fit the first image pasted into an untouched new document. Later pastes keep the canvas size. Paste, placement and growth cancel with Escape and share one Undo step.
+
 ## [0.3.1] - 2026-10-18
 
 - Add a complete Linux x64 Debian package with an app-menu entry and icon, installable through the system package manager. Newer packages replace the app while preserving user settings and local AI assets.
