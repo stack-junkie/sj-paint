@@ -28,3 +28,13 @@
 - Report checks actually executed and their limits. A build, simulated chooser or container test does not establish physical printing, native chooser interaction, Wayland, ARM or complete accessibility coverage.
 - Use Conventional Commit subjects and PR titles. Group runtime changes into coherent commits; the pre-commit hook requires a version increase and descriptive changelog entry for commits changing `src/` or `electron/`. The canonical version is in `src/version.js`; use the version scripts to keep related files aligned. Documentation-only commits do not need a version bump.
 - Do not commit generated builds, dependencies, test output, release archives, local configuration or credentials. Review the final diff and keep PR descriptions focused on the problem, changed behavior and validation.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub issues in `stack-junkie/sj-paint`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. Parity status is in `docs/paint-parity.md`. See `docs/agents/domain.md`.
