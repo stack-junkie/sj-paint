@@ -1,0 +1,17 @@
+# SJ Paint
+
+A desktop drawing editor that matches Microsoft Paint, with its own additions on top.
+
+## Language
+
+**Paint**:
+Microsoft Paint as shipped today on Windows 11. The reference for default behavior and layout.
+_Avoid_: MS Paint baseline, reference app
+
+**Paint feature**:
+A tool, command or behavior that exists in **Paint**. It should work and feel the way it does there.
+_Avoid_: parity feature, baseline feature
+
+**SJ Paint tool**:
+A tool, command or option that **Paint** does not have. It is labeled as an SJ Paint tool and kept apart from **Paint features** in the interface. Where each one lives is decided case by case.
+_Avoid_: extra, extension, bonus feature

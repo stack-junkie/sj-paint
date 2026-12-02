@@ -6,9 +6,8 @@ Single-context repo.
 
 - `GLOSSARY.md` at the repo root.
 - `docs/adr/` for decisions that touch the area you are about to change.
-- `docs/paint-parity.md` for what matches Microsoft Paint, what diverges and what is an SJ Paint extra.
 
-If a file does not exist yet, proceed silently. The glossary and ADRs are created lazily when a term or decision is actually resolved.
+If a file does not exist yet, proceed silently. ADRs are created lazily when a term or decision is actually resolved.
 
 ## Use the glossary's vocabulary
 

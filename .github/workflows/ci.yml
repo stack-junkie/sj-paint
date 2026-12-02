@@ -4,13 +4,38 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  pull-request-rules:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Pull request links an issue
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! printf '%s' "$PR_BODY" | grep -Eiq '(close[sd]?|fix(e[sd])?|resolve[sd]?|part of) #[0-9]+'; then
+            echo "Link an issue in the pull request description with 'Closes #<n>' or 'Part of #<n>'."
+            exit 1
+          fi
+      - name: Version bumped once for runtime changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/version.mjs pr "origin/$BASE_REF"
+
   verify:
+    if: github.event.action != 'edited'
     strategy:
       fail-fast: false
       matrix:
