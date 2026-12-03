@@ -35,7 +35,7 @@ export async function verifyEraserDesktop(page, check, { main }) {
     check('desktop eraser defaults to eight pixels with a matching square cursor',
       await page.locator('#size-number').inputValue() === '8' && await page.locator('#eraser-cursor').evaluate(cursor =>
         !cursor.hidden && parseFloat(cursor.style.width) === 8 && parseFloat(cursor.style.height) === 8) &&
-      !await page.locator('#opacity-control').isVisible());
+      await page.locator("#opacity-control").isVisible() && await page.locator("#opacity").inputValue() === "100");
     const original = await pixels(); await page.mouse.down(); await page.mouse.up();
     await page.waitForFunction(value => document.querySelector('#canvas').toDataURL() !== value, original, { polling: 100 });
     const square = await pixels();

@@ -28,10 +28,13 @@ function colorBytes(ctx, color) {
  * with binary pixel-center coverage. Fractional coordinates and odd-size snapping
  * use floor(pointer-size/2); those cases have not yet been observed in native Paint.
  */
-export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff' } = {}) {
+export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff', opacity = 1 } = {}) {
   if (!ctx || !ctx.canvas || typeof ctx.clearRect !== 'function') throw new TypeError('A 2D canvas context is required.');
   size = eraserSize(size);
   if (mode !== 'erase' && mode !== 'replace') throw new TypeError('Unknown eraser mode.');
+  if (!Number.isFinite(opacity) || opacity <= 0 || opacity > 1) throw new RangeError('Eraser opacity must be above 0 and at most 1.');
+  // Below full opacity each pixel loses that share of its alpha once per stroke.
+  let faded = null;
   const fromColor = mode === 'replace' ? colorBytes(ctx, primary) : null;
   const toColor = mode === 'replace' ? colorBytes(ctx, secondary) : null;
   let previous, ended = false;
@@ -58,6 +61,25 @@ export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#
 
   function paint(rows) {
     if (!rows.length) return;
+    if (mode === 'erase' && opacity < 1) {
+      const width = ctx.canvas.width;
+      faded ??= new Uint8Array(width*ctx.canvas.height);
+      for (let first = 0; first < rows.length; first += 32) {
+        const strip = rows.slice(first, first+32), top = strip[0].y, height = strip.at(-1).y-top+1;
+        const left = Math.min(...strip.map(row => row.left)), right = Math.max(...strip.map(row => row.right));
+        const image = ctx.getImageData(left, top, right-left, height), pixels = image.data;
+        let changed = false;
+        for (const row of strip) for (let x = row.left; x < row.right; x++) {
+          const seen = row.y*width+x, index = ((row.y-top)*(right-left)+x-left)*4;
+          if (faded[seen]) continue;
+          faded[seen] = 1;
+          if (!pixels[index+3]) continue;
+          pixels[index+3] = Math.round(pixels[index+3]*(1-opacity)); changed = true;
+        }
+        if (changed) ctx.putImageData(image, left, top);
+      }
+      return;
+    }
     if (mode === 'erase') {
       ctx.save();
       try {

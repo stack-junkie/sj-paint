@@ -2,6 +2,12 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.3.4] - Unreleased
+
+- Size, Opacity and Tolerance sliders moved to the left edge of the canvas. The bar under the ribbon now appears only for the Text tool.
+- Dragging Size or Opacity shows the brush at its real size and opacity. A ring the size of the brush follows the pointer.
+- The Eraser has its own Opacity slider. Below 100% a stroke fades pixels instead of clearing them.
+
 ## [0.3.3] - Unreleased
 
 - Shift+click a palette color to set Color 2, as in Microsoft Paint. Right-click still works.
