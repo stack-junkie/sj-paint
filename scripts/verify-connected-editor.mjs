@@ -43,7 +43,7 @@ export async function verifyConnectedEditor(page, check) {
           height: Math.min(innerHeight, rect.bottom, view.top + viewport.clientHeight) - y };
       });
       const bytes = await target.screenshot({ clip, animations: 'disabled',
-        style: '.text-editor{border-color:transparent!important;caret-color:transparent!important}.text-editor::-webkit-resizer{visibility:hidden}' });
+        style: '.text-editor{border-color:transparent!important;caret-color:transparent!important}.text-frame{visibility:hidden}' });
       return { clip, png: `data:image/png;base64,${bytes.toString('base64')}` };
     };
     const diagnostic = displayedPng => target.evaluate(async displayedPng => {

@@ -16,7 +16,8 @@ import { createCurve, paintCurve as paintCurveDraft } from './curve.js';
 import { createPendingShape, paintPendingShape, hitPendingShape, transformPendingShape } from './pending-shape.js';
 import { createStroke, BRUSHES } from './brushes.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
-import { layoutTextEditor, measureTextCaret, rasterizeTextLayout } from './text-layout.js';
+import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
+import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { openImageFile, saveImageFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
@@ -313,14 +314,15 @@ function startText(p){
   const t=document.createElement('textarea');t.className='text-editor';t.setAttribute('aria-label','Text on canvas');t.spellcheck=false;
   t.style.left=`${p[0]*state.zoom}px`;t.style.top=`${p[1]*state.zoom}px`;t.style.width=`${Math.max(1,Math.min(400,doc.width-p[0]))*state.zoom}px`;t.style.minHeight=`${100*state.zoom}px`;
   host.append(t);stage.append(host);
-  const owner={el:t,host,x:p[0],y:p[1],layout:null,observer:null};textEditor=owner;
+  const owner={el:t,host,x:p[0],y:p[1],angle:0,layout:null,observer:null};textEditor=owner;
   const invalidate=()=>{if(textEditor!==owner)return;owner.layout=null;changed();};
   t.addEventListener('input',invalidate);
   for(const event of ['input','selectionchange'])t.addEventListener(event,revealTextCaret);
   // Keep the caret in the same document coordinates as the raster. Long text
   // grows its input box and uses the document viewport, not a second scroll origin.
   t.addEventListener('scroll',()=>{if(t.scrollTop||t.scrollLeft){t.scrollTop=0;t.scrollLeft=0;invalidate();}});
-  owner.observer=new ResizeObserver(invalidate);owner.observer.observe(t);
+  owner.frame=bindTextFrame({viewport,stage,editor:t,box:owner,zoom:()=>state.zoom,changed:()=>{if(textEditor!==owner)return;releaseTextRaster(owner);changed();}});
+  owner.observer=new ResizeObserver(()=>{owner.frame.sync();invalidate();});owner.observer.observe(t);
   styleText();t.focus();
 }
 function styleText(){if(!textEditor)return;Object.assign(textEditor.el.style,{fontFamily:fontFamilyCss(state.font),fontSize:`${state.fontSize*state.zoom}px`,fontWeight:state.bold?'bold':'normal',fontStyle:state.italic?'italic':'normal',textDecoration:'none',color:'transparent',caretColor:state.primary,background:'transparent',textAlign:state.align,lineHeight:'1.2'});textEditor.layout=null;changed();revealTextCaret();}
@@ -336,23 +338,23 @@ function revealTextCaret(){
     if(top<view.top+2)viewport.scrollTop+=top-view.top-2;else if(bottom>view.top+viewport.clientHeight-2)viewport.scrollTop+=bottom-view.top-viewport.clientHeight+2;
   });
 }
+function releaseTextRaster(owner){if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;owner.raster=undefined;}
 function textLayout(){
   const owner=textEditor,el=owner.el;
   if(!owner.layout){
     if(el.scrollHeight>el.clientHeight)el.style.height=`${el.scrollHeight}px`;
     el.scrollTop=0;el.scrollLeft=0;
     owner.layout=layoutTextEditor(el,{scale:state.zoom});
-    if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;
-    owner.raster=undefined;
+    releaseTextRaster(owner);
   }
   return owner.layout;
 }
 function paintTextDraft(c){
   const owner=textEditor,layout=textLayout();
-  if(owner.raster===undefined)owner.raster=rasterizeTextLayout(layout,{x:owner.x,y:owner.y,color:state.primary,background:state.textBackground?state.secondary:null,underline:state.underline,strikethrough:state.strikethrough,fontSize:state.fontSize},doc);
+  if(owner.raster===undefined)owner.raster=(owner.angle?rasterizeRotatedTextLayout:rasterizeTextLayout)(layout,{x:owner.x,y:owner.y,angle:owner.angle,box:[owner.el.offsetWidth/state.zoom,owner.el.offsetHeight/state.zoom],color:state.primary,background:state.textBackground?state.secondary:null,underline:state.underline,strikethrough:state.strikethrough,fontSize:state.fontSize},doc);
   if(owner.raster)c.drawImage(owner.raster.canvas,owner.raster.x,owner.raster.y);
 }
-function disposeText(){const owner=textEditor;if(!owner)return;textEditor=null;cancelAnimationFrame(owner.caretFrame);owner.observer.disconnect();owner.host.remove();if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;textPointerFocus=null;}
+function disposeText(){const owner=textEditor;if(!owner)return;textEditor=null;cancelAnimationFrame(owner.caretFrame);owner.observer.disconnect();owner.frame.dispose();owner.host.remove();if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;textPointerFocus=null;}
 // A pointer-operated formatting control returns typing to its text session.
 // Keyboard navigation keeps focus on the chosen control. Capture before the
 // browser moves focus, and never restore into a replacement text session.

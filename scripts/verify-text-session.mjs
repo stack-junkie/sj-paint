@@ -106,7 +106,7 @@ export async function verifyTextSessionDesktop(page, check, { capture = options 
     const clip = { x, y, width: Math.min(box.x + box.width, viewport.right) - x,
       height: Math.min(box.y + box.height, viewport.bottom) - y };
     const bytes = await capture({ clip, animations: 'disabled',
-      style: '.text-editor{border-color:transparent!important;caret-color:transparent!important}.text-editor::-webkit-resizer{visibility:hidden}' });
+      style: '.text-editor{border-color:transparent!important;caret-color:transparent!important}.text-frame{visibility:hidden}' });
     return { data: bytes.toString('base64'), clip };
   };
   const compareShots = (before, after) => page.evaluate(async ({ before, after }) => {

@@ -38,7 +38,7 @@ function createDisplayMetrics({ platform = process.platform, run = execFile, get
     if (platform !== 'win32') return Promise.reject(new Error('Primary display dimensions are unavailable on this platform.'));
     const command = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     pending = processOwner.query(command, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_QUERY],
-      { windowsHide: true, encoding: 'utf8', timeout: 15000, maxBuffer: 4096 }).then(stdout => {
+      { windowsHide: true, encoding: 'utf8', timeout: 30000, maxBuffer: 4096 }).then(stdout => {
       try { return { ...validateMetrics(JSON.parse(stdout.replace(/^\uFEFF/, ''))), source: 'windows-primary-pixels' }; }
       catch (error) { throw new Error('The primary display dimensions could not be read.', { cause: error }); }
     }, error => { throw new Error('The primary display query failed or timed out. Try Default again.', { cause: error }); })

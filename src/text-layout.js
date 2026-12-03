@@ -169,3 +169,22 @@ export function rasterizeTextLayout(layout, style, { width, height }) {
   paintTextLayout(ctx, layout, { ...style, x: style.x - left, y: style.y - top });
   return { canvas, x: left, y: top };
 }
+
+// A rotated text box is drawn once, with the rotation applied to the glyphs,
+// into a raster clipped to the document. `style.x`/`style.y` is the box corner
+// the text rotates about and `style.box` is the unrotated box size.
+export function rasterizeRotatedTextLayout(layout, style, { width, height }) {
+  const cos = Math.cos(style.angle), sin = Math.sin(style.angle), pad = Math.ceil(style.fontSize) + 2;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const [x, y] of [[-pad, -pad], [style.box[0] + pad, -pad], [style.box[0] + pad, style.box[1] + pad], [-pad, style.box[1] + pad]]) {
+    const px = style.x + x * cos - y * sin, py = style.y + x * sin + y * cos;
+    left = Math.min(left, px); top = Math.min(top, py); right = Math.max(right, px); bottom = Math.max(bottom, py);
+  }
+  left = Math.max(0, Math.floor(left)); top = Math.max(0, Math.floor(top));
+  right = Math.min(width, Math.ceil(right)); bottom = Math.min(height, Math.ceil(bottom));
+  if (!(right > left) || !(bottom > top)) return null;
+  const canvas = createCanvas(right - left, bottom - top), ctx = canvas.getContext('2d');
+  ctx.translate(style.x - left, style.y - top); ctx.rotate(style.angle);
+  paintTextLayout(ctx, layout, { ...style, x: 0, y: 0 });
+  return { canvas, x: left, y: top };
+}
