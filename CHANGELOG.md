@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.3.7] - Unreleased
+
+- Copy and Cut give other apps the pixels as they look on the document background. Erased or empty areas no longer arrive transparent, which some apps showed as black.
+- Pasting a copied image back into SJ Paint keeps its transparent areas. A document with a transparent background still copies transparent pixels.
+
 ## [0.3.6] - Unreleased
 
 - The selection outline and handles are hidden while a selection is moved, resized or rotated.

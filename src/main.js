@@ -5,7 +5,7 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize } from './canvas-resize.js';
-import { PaintDocument } from './engine.js';
+import { PaintDocument, createCanvas } from './engine.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
 import { showAiSetup, withAiUi } from './ai-setup.js';
@@ -463,6 +463,22 @@ async function canDiscard({fileOperationOwned=false}={}){
 }
 // A pasted image lands on the first fully visible document pixel. Only the
 // first paste into an untouched new document grows the canvas to fit it.
+// Other apps receive copied pixels as they look on the document background,
+// so erased or empty areas arrive in the background color instead of
+// transparent. Pasting that same image back here restores its transparency.
+let copied=null;
+async function copyShown(source){
+  let shown=source;
+  if(doc.background!==null){shown=createCanvas(source.width,source.height);const c=shown.getContext('2d');c.fillStyle=doc.background;c.fillRect(0,0,shown.width,shown.height);c.drawImage(source,0,0);}
+  await copyCanvas(shown);
+  copied=shown===source?null:{shown,source};
+}
+function ownCopy(pasted){
+  if(!pasted||!copied||pasted.width!==copied.shown.width||pasted.height!==copied.shown.height)return pasted;
+  const a=pasted.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data,b=copied.shown.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data;
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return pasted;
+  const original=createCanvas(pasted.width,pasted.height);original.getContext('2d').drawImage(copied.source,0,0);return original;
+}
 function visibleCanvasOrigin(){
   const view=viewport.getBoundingClientRect(),paper=overlay.getBoundingClientRect();
   const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
@@ -560,10 +576,10 @@ const actions={
   'save-as':()=>withFileOperation(saveAs),'save-project':()=>withFileOperation(()=>saveDocument(PROJECT.extension,state.name,{saveAs:true})),
   print:()=>{settleForOutput();return printCanvas(doc.composite());},
   undo:()=>{if(canvasResize.cancel()||cancelPointerInteraction())return;commitText();doc.undo();},redo:()=>{if(textEditor||canvasResize.cancel()||cancelPointerInteraction())return;doc.redo();},
-  copy:async()=>{commitText();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
+  copy:async()=>{commitText();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
-  cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
-  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=await pasteImage();if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(c);}},
+  cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
+  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(c);}},
   'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(r.canvas);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
