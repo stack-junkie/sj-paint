@@ -1,0 +1,109 @@
+import { resizeCursor } from './resize-cursor.js';
+
+const HANDLES = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
+const MIN_SCREEN = 20, SNAP = Math.PI / 12;
+
+/**
+ * Move, resize and rotate affordances for the text box being typed in.
+ * `box` holds x, y (document pixels of the top-left corner) and angle (radians,
+ * about that corner). The textarea keeps its own size; this module only edits
+ * the box and the textarea's CSS geometry, then reports the change.
+ */
+export function bindTextFrame({ viewport, stage, editor, box, zoom, changed }) {
+  const document = editor.ownerDocument;
+  // A fixed layer over the visible workspace: handles may sit past the canvas
+  // edge without changing the scroll area.
+  const clip = document.createElement('div'); clip.className = 'text-frame-layer';
+  const frame = document.createElement('div'); frame.className = 'text-frame';
+  const part = (className, name, label) => {
+    const el = document.createElement('div'); el.className = className; el.dataset.part = name;
+    if (label) el.title = label;
+    frame.append(el); return el;
+  };
+  for (const edge of ['top', 'right', 'bottom', 'left']) part(`text-frame-edge ${edge}`, 'move', 'Move text');
+  const handles = Object.keys(HANDLES).map(name => {
+    const el = part('text-frame-handle', name, 'Resize text box');
+    el.style.left = `${HANDLES[name][0] * 100}%`; el.style.top = `${HANDLES[name][1] * 100}%`;
+    return el;
+  });
+  part('text-frame-rotate', 'rotate', 'Rotate text');
+  clip.append(frame); viewport.append(clip);
+
+  const rotate = ([x, y], angle) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
+  const size = () => [editor.offsetWidth / zoom(), editor.offsetHeight / zoom()];
+
+  function sync() {
+    const z = zoom(), transform = box.angle ? `rotate(${box.angle}rad)` : '';
+    Object.assign(editor.style, { left: `${box.x * z}px`, top: `${box.y * z}px`, transformOrigin: '0 0', transform });
+    const view = viewport.getBoundingClientRect(), paper = stage.getBoundingClientRect(), left = view.left + viewport.clientLeft, top = view.top + viewport.clientTop;
+    Object.assign(clip.style, { left: `${left}px`, top: `${top}px`, width: `${viewport.clientWidth}px`, height: `${viewport.clientHeight}px` });
+    Object.assign(frame.style, { left: `${paper.left - left + box.x * z}px`, top: `${paper.top - top + box.y * z}px`, width: `${editor.offsetWidth}px`, height: `${editor.offsetHeight}px`, transform });
+    for (const handle of handles) {
+      const [hx, hy] = HANDLES[handle.dataset.part];
+      handle.style.cursor = resizeCursor(rotate([hx - .5, hy - .5], box.angle));
+    }
+  }
+
+  let gesture = null;
+  function begin(e) {
+    const name = e.target.dataset?.part;
+    if (!name || e.button !== 0 || gesture) return;
+    // Keep typing focus and the text session: the canvas never sees this press.
+    e.preventDefault(); e.stopPropagation();
+    const [width, height] = size(), style = editor.ownerDocument.defaultView.getComputedStyle(editor);
+    gesture = { name, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, x: box.x, y: box.y, angle: box.angle, width, height,
+      chrome: [editor.offsetWidth - parseFloat(style.width), editor.offsetHeight - editor.clientHeight] };
+    if (name === 'rotate') {
+      const rect = stage.getBoundingClientRect(), z = zoom(), center = rotate([width / 2, height / 2], box.angle);
+      gesture.center = [box.x + center[0], box.y + center[1]];
+      gesture.pointerAngle = Math.atan2(e.clientY - rect.top - gesture.center[1] * z, e.clientX - rect.left - gesture.center[0] * z);
+    }
+    e.target.setPointerCapture(e.pointerId); frame.classList.add('dragging');
+  }
+  function move(e) {
+    if (!gesture || e.pointerId !== gesture.pointerId) return;
+    e.preventDefault();
+    const z = zoom(), delta = [(e.clientX - gesture.clientX) / z, (e.clientY - gesture.clientY) / z];
+    if (gesture.name === 'move') { box.x = gesture.x + delta[0]; box.y = gesture.y + delta[1]; }
+    else if (gesture.name === 'rotate') {
+      const rect = stage.getBoundingClientRect();
+      const pointer = Math.atan2(e.clientY - rect.top - gesture.center[1] * z, e.clientX - rect.left - gesture.center[0] * z);
+      let angle = gesture.angle + pointer - gesture.pointerAngle;
+      if (e.shiftKey) angle = Math.round(angle / SNAP) * SNAP;
+      angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+      if (Math.abs(angle) < 1e-9) angle = 0;
+      const half = rotate([gesture.width / 2, gesture.height / 2], angle);
+      box.angle = angle; box.x = gesture.center[0] - half[0]; box.y = gesture.center[1] - half[1];
+    } else {
+      const [hx, hy] = HANDLES[gesture.name], local = rotate(delta, -gesture.angle), min = MIN_SCREEN / z;
+      let width = gesture.width, height = gesture.height;
+      if (hx === 1) width = Math.max(min, gesture.width + local[0]); else if (hx === 0) width = Math.max(min, gesture.width - local[0]);
+      if (hy === 1) height = Math.max(min, gesture.height + local[1]); else if (hy === 0) height = Math.max(min, gesture.height - local[1]);
+      if (!gesture.angle) { width = Math.round(width); height = Math.round(height); }
+      const shift = rotate([hx === 0 ? gesture.width - width : 0, hy === 0 ? gesture.height - height : 0], gesture.angle);
+      box.x = gesture.x + shift[0]; box.y = gesture.y + shift[1];
+      if (hx !== .5) editor.style.width = `${Math.max(1, width * z - gesture.chrome[0])}px`;
+      if (hy !== .5) editor.style.height = editor.style.minHeight = `${Math.max(1, height * z - gesture.chrome[1])}px`;
+    }
+    // Upright text stays on whole document pixels.
+    if (!box.angle) { box.x = Math.round(box.x); box.y = Math.round(box.y); }
+    sync(); changed();
+  }
+  function end(e) {
+    if (!gesture || e.pointerId !== gesture.pointerId) return;
+    gesture = null; frame.classList.remove('dragging');
+    if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
+    editor.focus({ preventScroll: true });
+  }
+  frame.addEventListener('pointerdown', begin);
+  frame.addEventListener('pointermove', move);
+  frame.addEventListener('pointerup', end);
+  frame.addEventListener('pointercancel', end);
+  // The press must not move focus out of the textarea.
+  frame.addEventListener('mousedown', e => e.preventDefault());
+  const follow = () => sync();
+  viewport.addEventListener('scroll', follow, { passive: true });
+  const resize = new ResizeObserver(follow); resize.observe(viewport);
+  sync();
+  return { sync, get active() { return gesture !== null; }, dispose() { viewport.removeEventListener('scroll', follow); resize.disconnect(); clip.remove(); gesture = null; } };
+}

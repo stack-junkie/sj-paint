@@ -61,6 +61,7 @@ import { verifyFit } from './verify-fit.mjs';
 import { verifyPastePlacement } from './verify-paste-placement.mjs';
 import { verifyPaintShortcuts } from './verify-paint-shortcuts.mjs';
 import { verifyToolRail } from './verify-tool-rail.mjs';
+import { verifyTextFrame } from './verify-text-frame.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -130,6 +131,7 @@ try{
  await verifyPastePlacement(page,check);
  await verifyPaintShortcuts(page,check);
  await verifyToolRail(page,check);
+ await verifyTextFrame(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

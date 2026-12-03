@@ -57,3 +57,14 @@ body.collapsed .tool-rail{display:flex}
 #brush-cursor{position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;border-radius:50%;border:1px solid #000;outline:1px solid #fff}
 #brush-preview{position:absolute;z-index:5;pointer-events:none;box-sizing:border-box;border:1px solid #000;outline:1px solid #fff}
 @media(max-height:560px){#tool-rail input[type=range]{height:70px}.tool-rail{gap:8px;padding:6px 4px}}
+.text-input-layer .text-editor{resize:none}
+.text-frame-layer{position:fixed;z-index:6;overflow:clip;pointer-events:none}
+.text-frame{position:absolute;pointer-events:none;transform-origin:0 0}
+.text-frame>*{position:absolute;pointer-events:auto;touch-action:none}
+.text-frame-edge{cursor:move}
+.text-frame-edge.top,.text-frame-edge.bottom{left:0;right:0;height:8px}
+.text-frame-edge.left,.text-frame-edge.right{top:0;bottom:0;width:8px}
+.text-frame-edge.top{top:-7px}.text-frame-edge.bottom{bottom:-7px}.text-frame-edge.left{left:-7px}.text-frame-edge.right{right:-7px}
+.text-frame-handle{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border:1px solid #555;background:#fff}
+.text-frame-rotate{left:50%;top:-20px;width:12px;height:12px;margin-left:-6px;border:1px solid #555;border-radius:50%;background:#fff;cursor:grab}
+.text-frame.dragging .text-frame-rotate{cursor:grabbing}
