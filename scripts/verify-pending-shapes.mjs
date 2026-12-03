@@ -185,7 +185,11 @@ export async function verifyPendingShapes(page, check) {
       await command(operation === 'copy' ? 'Edit' : 'File', operation);
       await page.waitForFunction(kind => !!window.__sjPendingShapeIo[kind], operation === 'copy' ? 'copied' : 'printed', { polling: 100 });
       const result = await page.evaluate(kind => ({ captured: window.__sjPendingShapeIo[kind],
-        expected: paintApp.doc.composite(kind === 'copied' ? { onlyActive: true } : {}).toDataURL(),
+        // Copy shows the active layer on the document background.
+        expected: kind === 'copied' ? (() => { const source = paintApp.doc.composite({ onlyActive: true }), shown = document.createElement('canvas');
+          shown.width = source.width; shown.height = source.height; const c = shown.getContext('2d');
+          if (paintApp.doc.background !== null) { c.fillStyle = paintApp.doc.background; c.fillRect(0, 0, shown.width, shown.height); }
+          c.drawImage(source, 0, 0); return shown.toDataURL(); })() : paintApp.doc.composite().toDataURL(),
         undo: paintApp.doc._undo.length, transaction: !!paintApp.doc._transaction }), operation === 'copy' ? 'copied' : 'printed');
       check(`${operation} settles pending pixels before calling its output adapter`,
         result.captured === result.expected && result.undo === before.undo + 1 && !result.transaction);

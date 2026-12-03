@@ -63,6 +63,7 @@ import { verifyPaintShortcuts } from './verify-paint-shortcuts.mjs';
 import { verifyToolRail } from './verify-tool-rail.mjs';
 import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
+import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -134,6 +135,7 @@ try{
  await verifyToolRail(page,check);
  await verifyTextFrame(page,check);
  await verifySmallPaint(page,check);
+ await verifyCopyShown(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);
