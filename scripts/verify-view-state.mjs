@@ -65,7 +65,7 @@ async function verifyResponsiveControls(page, record, frame, capture) {
           '[data-action="settings"]', '[data-menu="selection"]', '[data-tool="pencil"]', '[data-tool="text"]',
           '[data-menu="brushes"]', '#outline', '#shape-fill', '#primary', '#secondary',
           '.color-wheel[data-action="colors"]', '.layers-group [data-action="layers"]',
-          '[data-action="fit"]', '#zoom-presets', '[data-action="zoom-out"]', '#zoom-slider', '[data-action="zoom-in"]']) {
+          '[data-action="fit"]', '#zoom-input', '#zoom-presets', '[data-action="zoom-out"]', '#zoom-slider', '[data-action="zoom-in"]']) {
           const control = page.locator(selector); await keyboardFocus(control);
           controls.push({ selector, ...await exposure(control) });
         }

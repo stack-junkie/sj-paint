@@ -2,6 +2,14 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.3.6] - Unreleased
+
+- The selection outline and handles are hidden while a selection is moved, resized or rotated.
+- The app theme follows the system setting by default. Settings offers System, Dark and Light.
+- The zoom box accepts a typed percentage from 12.5 to 800.
+- File > Import to canvas places an image file on the canvas, the same as Edit > Paste from file.
+- Brushes, the eraser, shapes and selections can start from the workspace just outside the canvas edge.
+
 ## [0.3.5] - Unreleased
 
 - The text box can be moved by its border while typing.
