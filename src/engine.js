@@ -513,31 +513,32 @@ export class PaintDocument extends EventTarget {
       throw new RangeError('Canvas offsets must be finite safe integers.');
     }
     if (nextWidth === this.width && nextHeight === this.height && offsetX === 0 && offsetY === 0) return;
-    this._edit('Resize canvas', () => {
-      // Build the replacement surfaces before changing any document-owned state.
-      // This also leaves an enclosing transaction intact if a surface fails to draw.
-      const layers = this.layers.map(layer => {
-        const canvas = createCanvas(nextWidth, nextHeight);
-        const ctx = context(canvas);
-        ctx.drawImage(layer.canvas, offsetX, offsetY);
-        if (this.selection?.layerId === layer.id) {
-          // Commit floating pixels within the old canvas boundary, then translate
-          // them with their layer, just as stamping before resizing would do.
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(offsetX, offsetY, this.width, this.height);
-          ctx.clip();
-          paintSelection(ctx, this.selection, offsetX, offsetY);
-          ctx.restore();
-        }
-        return { ...layer, canvas };
-      });
-      this.layers = layers;
-      this.selection = null;
-      this.width = nextWidth;
-      this.height = nextHeight;
-      this._compositeScratch = null;
+    this._edit('Resize canvas', () => this._replaceCanvasSurfaces(nextWidth, nextHeight, offsetX, offsetY));
+  }
+  _replaceCanvasSurfaces(nextWidth, nextHeight, offsetX = 0, offsetY = 0) {
+    // Build the replacement surfaces before changing any document-owned state.
+    // This also leaves an enclosing transaction intact if a surface fails to draw.
+    const layers = this.layers.map(layer => {
+      const canvas = createCanvas(nextWidth, nextHeight);
+      const ctx = context(canvas);
+      ctx.drawImage(layer.canvas, offsetX, offsetY);
+      if (this.selection?.layerId === layer.id) {
+        // Commit floating pixels within the old canvas boundary, then translate
+        // them with their layer, just as stamping before resizing would do.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(offsetX, offsetY, this.width, this.height);
+        ctx.clip();
+        paintSelection(ctx, this.selection, offsetX, offsetY);
+        ctx.restore();
+      }
+      return { ...layer, canvas };
     });
+    this.layers = layers;
+    this.selection = null;
+    this.width = nextWidth;
+    this.height = nextHeight;
+    this._compositeScratch = null;
   }
 
   resize(width, height, { scale = false, skewX = 0, skewY = 0, target = 'selection-or-document' } = {}) {
@@ -994,12 +995,21 @@ export class PaintDocument extends EventTarget {
     paintSelection(context(canvas), this.selection, -x, -y);
     return canvas;
   }
-  pasteCanvas(canvas) {
+  /**
+   * Paste a floating selection at a document position. `growCanvas` extends
+   * the canvas to fit the image inside the same cancellable selection session.
+   */
+  pasteCanvas(canvas, { x = 0, y = 0, growCanvas = false } = {}) {
     if (!canvas || typeof canvas.getContext !== 'function') throw new TypeError('Paste requires a canvas.');
-    this.assertSelectionSize(canvas.width, canvas.height);
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) throw new RangeError('Paste positions must be finite safe integers.');
+    const width = growCanvas ? Math.max(this.width, x + canvas.width) : this.width;
+    const height = growCanvas ? Math.max(this.height, y + canvas.height) : this.height;
+    const [pastedWidth, pastedHeight] = dimensions(canvas.width, canvas.height);
+    assertDocumentBudget(width, height, this.layers.length, pastedWidth * pastedHeight);
     this._startSelection('Paste', () => {
       this._stampSelection();
-      this.selection = makeSelection({ canvas: copy(canvas),
+      if (width !== this.width || height !== this.height) this._replaceCanvasSurfaces(width, height);
+      this.selection = makeSelection({ canvas: copy(canvas), transform: translation(x, y),
         mask: new Uint8Array(canvas.width * canvas.height).fill(1), layerId: this.activeLayerId });
     });
   }

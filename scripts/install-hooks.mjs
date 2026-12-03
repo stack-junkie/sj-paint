@@ -13,7 +13,7 @@ try {
   if (existing.status === 0 && existing.stdout.trim() !== '.githooks') {
     throw new Error(`An existing core.hooksPath is configured (${existing.stdout.trim()}). Preserve or deliberately replace that configuration before installing these hooks.`);
   }
-  for (const name of ['pre-commit', 'pre-push']) {
+  for (const name of ['pre-push']) {
     const path = resolve(root, '.githooks', name);
     if (!existsSync(path)) throw new Error(`Missing .githooks/${name}.`);
     chmodSync(path, 0o755);

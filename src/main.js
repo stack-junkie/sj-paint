@@ -422,6 +422,18 @@ async function canDiscard({fileOperationOwned=false}={}){
   if(choice!=='save')return false;
   return Boolean(await (fileOperationOwned?saveCurrent():withFileOperation(saveCurrent)));
 }
+// A pasted image lands on the first fully visible document pixel. Only the
+// first paste into an untouched new document grows the canvas to fit it.
+function visibleCanvasOrigin(){
+  const view=viewport.getBoundingClientRect(),paper=overlay.getBoundingClientRect();
+  const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
+  return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
+}
+function placePaste(image){
+  const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
+  const growCanvas=untouched&&(image.width>doc.width||image.height>doc.height);
+  doc.pasteCanvas(image,growCanvas?{growCanvas}:visibleCanvasOrigin());state.tool='select';changed();
+}
 async function loadImage(result){if(!result)return;await doc.load({format:PROJECT.format,version:PROJECT.schemaVersion,width:result.canvas.width,height:result.canvas.height,background:null,resolution:result.resolution,layers:[{id:'imported',name:'Layer 1',visible:true,opacity:1,png:result.canvas.toDataURL()}],activeLayerId:'imported'});state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;
 function rememberDocumentFile(target, format, encodedBytes) {
@@ -512,8 +524,8 @@ const actions={
   copy:async()=>{commitText();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyCanvas(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
-  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=await pasteImage();if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}doc.pasteCanvas(c);state.tool='select';changed();}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}doc.pasteCanvas(r.canvas);state.tool='select';changed();}},
+  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=await pasteImage();if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(c);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}placePaste(r.canvas);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
@@ -541,7 +553,7 @@ const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||v
 const menus={
   ai:[['Remove background','remove-background'],['Object select','object-select'],null,...Object.values(releaseCapabilities.generation).map(value=>[value.title,value.action]),null,['Set up local AI','ai-setup']],
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
-  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],null,['Save','save','Ctrl+S'],['Save as','save-as','Ctrl+Shift+S'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E']],
+  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
   view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
@@ -592,7 +604,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const [kind,value]=cmd.split(':');state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
-  if(t.dataset.color){const focus=takeTextFocus(t);state.primary=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
+  if(t.dataset.color){const focus=takeTextFocus(t);state[e.shiftKey?'secondary':'primary']=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.visible){if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();const l=doc.layers.find(l=>l.id===t.dataset.visible);doc.setLayer(l.id,{visible:!l.visible});return;}
   if(t.dataset.layerSelect||t.dataset.layer){if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.selectLayer(t.dataset.layerSelect||t.dataset.layer);return;}
   if(t.dataset.action){const a=t.dataset.action,focus=textStyleActions.has(a)?takeTextFocus(t):null;if(!['commit-text','redo'].includes(a)&&!textStyleActions.has(a))commitText();try{await executeAction(a,{...e,currentTarget:t,target:t});}finally{restoreTextFocus(focus);}}
@@ -615,6 +627,8 @@ document.addEventListener('keydown',safe(async e=>{
   const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   // Save belongs to the document even while a text or numeric field has focus.
   // Editing keys such as Undo, Select All and clipboard shortcuts stay local.
+  // Paint's text formatting keys belong to the focused text draft.
+  if(textEditor&&e.target===textEditor.el&&e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&['b','i','u'].includes(key)){e.preventDefault();actions[{b:'bold',i:'italic',u:'underline'}[key]]();return;}
   if(edit&&!(mod&&key==='s'))return;let action;
   if(e.altKey||(e.ctrlKey&&e.metaKey))return;
   if(key==='f2'&&!mod&&!e.shiftKey&&e.target.closest('#layer-list [data-layer]')){e.preventDefault();await renameLayer(e.target.closest('[data-layer]').dataset.layer);return;}
@@ -629,7 +643,7 @@ document.addEventListener('keydown',safe(async e=>{
   }
   if(!mod&&!e.shiftKey){const tool=({b:'fill',t:'text',i:'picker',z:'zoom',p:'pencil',e:'eraser',s:'select'})[key];if(tool){e.preventDefault();chooseTool(tool);return;}}
   if(mod){action=({n:'new',o:'open',s:e.shiftKey?'save-as':'save',z:e.shiftKey?'redo':'undo',y:'redo',c:e.shiftKey?'copy-all':'copy',x:'cut',v:'paste',a:'select-all',p:'print',e:'properties',w:'resize','+':'zoom-in','=':'zoom-in','-':'zoom-out',b:e.shiftKey?'background':undefined,h:e.shiftKey?'toggle-background':undefined,i:e.shiftKey?'invert-selection':'invert-colors',f1:'collapse'})[key];}
-  else if(key==='f11')action='fullscreen';else if(key==='delete')action='delete';else if(key==='enter'){if(e.target.closest('button,a[href]'))return;commitText();if(!pendingShape)finishPending();e.preventDefault();return;}
+  else if(key==='f11')action='fullscreen';else if(key==='f12')action='save-as';else if(key==='delete')action='delete';else if(key==='enter'){if(e.target.closest('button,a[href]'))return;commitText();if(!pendingShape)finishPending();e.preventDefault();return;}
   else if(doc.selection&&['arrowup','arrowdown','arrowleft','arrowright'].includes(key)){e.preventDefault();const step=e.shiftKey?10:1;doc.translateSelection(key==='arrowright'?step:key==='arrowleft'?-step:0,key==='arrowdown'?step:key==='arrowup'?-step:0);return;}
   if(action){e.preventDefault();await executeAction(action);}
 }));

@@ -9,7 +9,7 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM
 mkdir "$stage/sj-paint"
 cp -a release/linux-unpacked/. "$stage/sj-paint/"
-cp run-paint.sh install-linux.sh README.md PARITY.md LICENSE ATTRIBUTION.md CHANGELOG.md CONTRIBUTING.md SECURITY.md "$stage/sj-paint/"
+cp run-paint.sh install-linux.sh README.md LICENSE ATTRIBUTION.md CHANGELOG.md CONTRIBUTING.md SECURITY.md "$stage/sj-paint/"
 cp -a assets "$stage/sj-paint/"
 cp -a docs "$stage/sj-paint/"
 find "$stage/sj-paint" -type d -exec chmod 755 {} +

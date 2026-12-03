@@ -1,16 +1,14 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const files = ['src/version.js', 'VERSION', 'package.json', 'package-lock.json', 'README.md', 'CHANGELOG.md'];
+const files = ['src/version.js', 'VERSION', 'package.json', 'package-lock.json', 'CHANGELOG.md'];
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
 const readWorking = path => readFileSync(resolve(root, path), 'utf8');
-const readStaged = path => git('show', `:${path}`);
-const readHead = path => git('show', `HEAD:${path}`);
 
 function canonical(text) {
   const match = text.match(/^export const VERSION = (['"])([^'"\r\n]+)\1;?\s*$/);
@@ -58,36 +56,28 @@ function check(read) {
     ['package-lock.json root', lockData.version], ['package-lock.json packages root', lockData.packages?.['']?.version],
   ];
   for (const [path, value] of values) if (value !== version) throw new Error(`${path} has ${JSON.stringify(value)}; expected ${version}.`);
-  const markers = [...data['README.md'].matchAll(/<!-- sj-paint-version: ([^\r\n]+) -->/g)];
-  if (markers.length !== 1 || markers[0][1] !== version) throw new Error(`README.md must contain one <!-- sj-paint-version: ${version} --> marker.`);
-  const visible = [...data['README.md'].matchAll(/^Version: (\S+)[ \t]*$/gm)];
-  if (visible.length !== 1 || visible[0][1] !== version) throw new Error(`README.md must contain one visible Version: ${version} line.`);
   section(data['CHANGELOG.md'], version);
   return { version, data, packageData, lockData };
 }
 
-function checkStaged() {
-  const { version, data } = check(readStaged);
-  const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root, encoding: 'utf8' });
-  if (head.error) throw head.error;
-  if (head.status !== 0) {
-    if (head.status !== 128) throw new Error('Unable to determine whether HEAD exists.');
-    console.log(`Initial staged snapshot is consistent at ${version}.`);
-    return;
-  }
-  const changed = git('diff', '--cached', '--name-only', '-z', 'HEAD', '--').split('\0').filter(Boolean);
+// A pull request that changes runtime files must raise the version above the
+// base branch and describe the change in the changelog. One bump per PR.
+function checkPullRequest(base) {
+  if (!/^[\w./-]+$/.test(base ?? '')) throw new Error('Usage: node scripts/version.mjs pr <base-ref>');
+  const { version, data } = check(readWorking);
+  const mergeBase = git('merge-base', base, 'HEAD').trim();
+  const readBase = path => git('show', `${mergeBase}:${path}`);
+  const changed = git('diff', '--name-only', '-z', mergeBase, 'HEAD', '--').split('\0').filter(Boolean);
   const material = changed.filter(path => /^(src|electron)\//.test(path) && path !== 'src/version.js' && !/\.(test|spec)\.[^/]+$/.test(path) && !/\.md$/i.test(path));
-  const previous = canonical(readHead('src/version.js'));
-  if (material.length && compareVersions(version, previous) <= 0) {
-    throw new Error(`Staged runtime changes require a version newer than ${previous} and a changelog entry. Run npm run version:bump -- <semver>, describe the change, and stage those files.`);
-  }
+  const previous = canonical(readBase('src/version.js'));
   if (compareVersions(version, previous) < 0) throw new Error(`Version cannot move backward from ${previous} to ${version}.`);
-  if (material.length || version !== previous) {
-    if (readHead('CHANGELOG.md') === data['CHANGELOG.md'] || !/^[-*] \S/m.test(section(data['CHANGELOG.md'], version))) {
-      throw new Error(`Stage a descriptive changelog entry under [${version}]. The bump command creates a heading without inventing release notes.`);
-    }
+  if (material.length && compareVersions(version, previous) <= 0) {
+    throw new Error(`This pull request changes runtime files. Run npm run version:bump -- <semver> (newer than ${previous}) and describe the change in CHANGELOG.md.`);
   }
-  console.log(`Staged version ${version} is consistent${material.length ? ` across ${material.length} runtime change(s)` : ''}.`);
+  if ((material.length || version !== previous) && (readBase('CHANGELOG.md') === data['CHANGELOG.md'] || !/^[-*] \S/m.test(section(data['CHANGELOG.md'], version)))) {
+    throw new Error(`Add a changelog entry under [${version}].`);
+  }
+  console.log(`Version ${version} is consistent${material.length ? ` across ${material.length} runtime change(s) since ${previous}` : ''}.`);
 }
 
 function bump(version) {
@@ -97,13 +87,6 @@ function bump(version) {
   current.packageData.version = version;
   current.lockData.version = version;
   current.lockData.packages[''].version = version;
-  let readme = current.data['README.md']
-    .replace(`<!-- sj-paint-version: ${current.version} -->`, `<!-- sj-paint-version: ${version} -->`)
-    .replace(new RegExp(`^Version: ${escape(current.version)}[ \\t]*$`, 'm'), `Version: ${version}`)
-    .replaceAll(`sj-paint-${current.version}-`, `sj-paint-${version}-`)
-    .replaceAll(`/releases/download/v${current.version}/`, `/releases/download/v${version}/`)
-    .replaceAll(`/releases/tag/v${current.version}`, `/releases/tag/v${version}`)
-    .replaceAll(`[v${current.version} `, `[v${version} `);
   const changelog = current.data['CHANGELOG.md'];
   if (new RegExp(`^## \\[${escape(version)}\\]`, 'm').test(changelog)) throw new Error(`CHANGELOG.md already contains [${version}].`);
   const firstHeading = changelog.search(/^## /m);
@@ -111,7 +94,7 @@ function bump(version) {
   const updates = {
     'src/version.js': `export const VERSION = '${version}';\n`, VERSION: `${version}\n`,
     'package.json': `${JSON.stringify(current.packageData, null, 2)}\n`,
-    'package-lock.json': `${JSON.stringify(current.lockData, null, 2)}\n`, 'README.md': readme,
+    'package-lock.json': `${JSON.stringify(current.lockData, null, 2)}\n`,
     'CHANGELOG.md': `${changelog.slice(0, firstHeading)}## [${version}] - Unreleased\n\n${changelog.slice(firstHeading)}`,
   };
   // Validate the complete proposed set before touching any file.
@@ -123,16 +106,16 @@ function bump(version) {
     for (const path of written.reverse()) writeFileSync(resolve(root, path), current.data[path]);
     throw error;
   }
-  console.log(`Updated ${current.version} to ${version}. Add real release notes under [${version}] before staging a runtime change.`);
+  console.log(`Updated ${current.version} to ${version}. Describe the change under [${version}] in CHANGELOG.md.`);
 }
 
 try {
   const [command = 'check', argument, ...extra] = process.argv.slice(2);
-  if (extra.length || (command !== 'bump' && argument !== undefined)) throw new Error('Usage: node scripts/version.mjs check|staged|bump <semver>');
+  if (extra.length || (!['bump', 'pr'].includes(command) && argument !== undefined)) throw new Error('Usage: node scripts/version.mjs check|bump <semver>|pr <base-ref>');
   if (command === 'check') console.log(`Version ${check(readWorking).version} is consistent.`);
-  else if (command === 'staged') checkStaged();
+  else if (command === 'pr') checkPullRequest(argument);
   else if (command === 'bump') bump(argument);
-  else throw new Error('Usage: node scripts/version.mjs check|staged|bump <semver>');
+  else throw new Error('Usage: node scripts/version.mjs check|bump <semver>|pr <base-ref>');
 } catch (error) {
   console.error(`Version check failed: ${error.message}`);
   process.exitCode = 1;

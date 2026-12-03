@@ -1,53 +1,32 @@
 name: Bug report
-description: Report a reproducible problem or an unexpected result.
+description: Something is broken or behaves differently from Microsoft Paint.
 title: "bug: "
+labels: ["Type: Bug", "Status: Backlog"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Check PARITY.md for current features and known limits. An incomplete diagnosis is welcome.
-        Report vulnerabilities through the Security tab, without public exploit details.
-  - type: input
+  - type: dropdown
     id: version
     attributes:
-      label: App version or commit
-      placeholder: "0.2.0"
+      label: Version
+      options:
+        - Latest release
+        - Older release
+        - Built from source
     validations:
       required: true
   - type: dropdown
-    id: edition
+    id: platform
     attributes:
-      label: Edition
+      label: Platform
       options:
-        - Windows desktop app
-        - Linux desktop app
-        - Browser edition
-        - More than one edition
-    validations:
-      required: true
-  - type: input
-    id: environment
-    attributes:
-      label: Environment
-      description: Windows version or Linux distribution and architecture, plus browser version when applicable.
+        - Windows
+        - Linux
+        - Both
     validations:
       required: true
   - type: textarea
-    id: reproduction
+    id: problem
     attributes:
-      label: Steps to reproduce
-      description: Include the smallest sequence that shows the problem.
+      label: What happened?
+      description: Steps to reproduce, what you expected and what you got. Screenshots or a sample file help.
     validations:
       required: true
-  - type: textarea
-    id: outcome
-    attributes:
-      label: Expected and observed behavior
-      description: Separate what happened from possible explanations.
-    validations:
-      required: true
-  - type: textarea
-    id: evidence
-    attributes:
-      label: Evidence or sample file
-      description: Optional screenshots, error text, test output, or a small image/project that is safe to share.

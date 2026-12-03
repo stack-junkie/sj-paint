@@ -10,7 +10,7 @@ try {
     $appStage = Join-Path $stage 'sj-paint'
     New-Item -ItemType Directory -Path $appStage | Out-Null
     Get-ChildItem -LiteralPath $source | Copy-Item -Destination $appStage -Recurse
-    foreach ($name in @('README.md','PARITY.md','LICENSE','ATTRIBUTION.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md','docs')) {
+    foreach ($name in @('README.md','LICENSE','ATTRIBUTION.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md','docs')) {
         Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination $appStage -Recurse
     }
     $archiveName = "sj-paint-$version-windows-x64.zip"
