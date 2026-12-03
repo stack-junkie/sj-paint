@@ -19,7 +19,7 @@ test('Windows query is fixed, hidden and bounded; concurrent consumers share its
   const { owner, calls } = fixture();
   const first = owner.load(), second = owner.load();
   assert.equal(first, second); assert.equal(calls.length, 1); assert.equal(owner.active, true);
-  assert.equal(calls[0].options.windowsHide, true); assert.equal(calls[0].options.timeout, 15000); assert.equal(calls[0].options.maxBuffer, 4096);
+  assert.equal(calls[0].options.windowsHide, true); assert.equal(calls[0].options.timeout, 30000); assert.equal(calls[0].options.maxBuffer, 4096);
   calls[0].complete(null, '\uFEFF{"width":2560,"height":1600}');
   assert.deepEqual(await first, { width: 2560, height: 1600, source: 'windows-primary-pixels' });
   assert.equal(owner.active, false);

@@ -7,6 +7,7 @@ Changes are grouped by version. New headings created by the version helper remai
 - The text box can be moved by its border while typing.
 - Handles on the text box resize it from any side or corner. The text rewraps.
 - A rotate handle turns the text box to any angle. Hold Shift to snap to 15 degree steps.
+- The Windows display size query for the default canvas size waits up to 30 seconds instead of 15.
 
 ## [0.3.4] - Unreleased
 
