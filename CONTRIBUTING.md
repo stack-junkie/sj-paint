@@ -28,7 +28,6 @@ Use the Node.js version in `.nvmrc`.
 ```sh
 npm ci
 npm run hooks:install   # optional: runs version and file checks before push
-npm run dev             # editor in a browser
 npm run build && npm run desktop   # desktop app
 ```
 
