@@ -3,6 +3,8 @@ import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint, writePaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
 import { writeGif } from './gif.js';
+import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
+import { readPsd, writePsd } from './sj-psd.js';
 import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -21,7 +23,7 @@ function filename(name, extension) {
   let stem = String(name || 'Untitled').replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/[. ]+$/g, '');
   const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
+  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'svg', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
   stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
   if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
   return `${stem}.${extension}`;
@@ -66,6 +68,24 @@ function download(blob, name) {
   return { name };
 }
 
+function rgbaCanvas(rgba, width, height) {
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
+  return canvas;
+}
+// A PSD with layers opens as a layered document. One without layers opens as a picture.
+function decodePsd(bytes, name, encodedBytes) {
+  const fits = (width, height, count) => { try { assertDocumentBudget(width, height, count); return true; } catch { return false; } };
+  const psd = readPsd(bytes, { admit: dimensions, fits, maxLayers: PAINT_LIMITS.maxLayers }), resolution = normalizeResolution(psd.resolution);
+  if (!psd.layers.length) return { canvas: rgbaCanvas(psd.composite, psd.width, psd.height), name, resolution, encodedBytes };
+  const layers = psd.layers.map((layer, index) => ({ ...layer, id: `psd-${index}` }));
+  const canvas = document.createElement('canvas'); canvas.width = psd.width; canvas.height = psd.height;
+  const context = canvas.getContext('2d');
+  for (const layer of layers) if (layer.visible) { context.globalAlpha = layer.opacity; context.drawImage(rgbaCanvas(layer.rgba, psd.width, psd.height), 0, 0); }
+  return { canvas, name, format: PROJECT.extension, raster: true, resolution, encodedBytes,
+    data: { width: psd.width, height: psd.height, resolution, background: null, layers, activeLayerId: layers.at(-1).id } };
+}
+
 async function decode(blob, name) {
   if (!blob.size || blob.size > MAX_BYTES) throw new Error('Choose an image smaller than 64 MiB.');
   const bytes = new Uint8Array(await blob.arrayBuffer()), header = bytes;
@@ -79,10 +99,16 @@ async function decode(blob, name) {
     canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
     return { canvas, name, format: 'tiff', resolution, encodedBytes: blob.size };
   }
+  if (header[0] === 0x38 && header[1] === 0x42 && header[2] === 0x50 && header[3] === 0x53) return decodePsd(bytes, name, blob.size);
+  if (isIco(bytes)) {
+    const icon = readIco(bytes, { admit: dimensions });
+    if (icon.rgba) return { canvas: rgbaCanvas(icon.rgba, icon.width, icon.height), name, resolution: normalizeResolution(), encodedBytes: blob.size };
+    blob = new Blob([icon.png], { type: 'image/png' });
+  }
   const resolution = readImageResolution(bytes);
   let bitmap;
   try { bitmap = await createImageBitmap(blob); }
-  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP or supported TIFF.'); }
+  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD or supported TIFF.'); }
   try {
     dimensions(bitmap.width, bitmap.height);
     const canvas = document.createElement('canvas');
@@ -110,7 +136,7 @@ export async function openImageFile({ allowProjects = false } = {}) {
     return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';
-  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff${projects}`);
+  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd${projects}`);
   return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file) : null;
 }
 
@@ -218,6 +244,32 @@ export async function saveSvgFile(text, name = 'Untitled') {
   const suggestedName = filename(name, 'svg');
   if (window.paintDesktop) return (await window.paintDesktop.exportSvg({ text, suggestedName })) || null;
   return download(blob, suggestedName);
+}
+
+/** Export an icon with one entry for each standard size up to the picture's larger side, at least 16 pixels. */
+export async function saveIcoFile(canvas, name = 'Untitled') {
+  dimensions(canvas.width, canvas.height);
+  const side = Math.max(canvas.width, canvas.height), sizes = ICO_SIZES.filter(size => size <= Math.max(16, side)), images = [];
+  for (const size of sizes) {
+    const scaled = document.createElement('canvas'); scaled.width = scaled.height = size;
+    const context = scaled.getContext('2d'), scale = size / side, width = canvas.width * scale, height = canvas.height * scale;
+    context.imageSmoothingEnabled = scale < 1; context.imageSmoothingQuality = 'high';
+    context.drawImage(canvas, (size - width) / 2, (size - height) / 2, width, height);
+    images.push({ size, png: new Uint8Array(await (await canvasBlob(scaled, 'image/png')).arrayBuffer()) });
+  }
+  return saveExport(writeIco(images), 'ico', name);
+}
+/** Export the layers as a Photoshop document. */
+export async function savePsdFile(doc, name = 'Untitled') {
+  const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(layer.canvas) }));
+  return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
+}
+async function saveExport(bytes, format, name) {
+  if (bytes.length > MAX_BYTES) throw new Error('The exported file exceeds the 64 MiB file limit.');
+  const suggestedName = filename(name, format);
+  if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes: Array.from(bytes), suggestedName, format })) || null;
+  return download(new Blob([bytes], { type: format === 'ico' ? 'image/x-icon' : 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
 function validateProject(data) {

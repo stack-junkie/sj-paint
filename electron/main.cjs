@@ -57,7 +57,7 @@ function suggestedName(value, extension) {
   let stem = value.replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/[. ]+$/g, '');
   const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
+  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
   stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
   if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
   return `${stem}.${extension}`;
@@ -112,7 +112,7 @@ function registerHandlers() {
   handle('open-image', (request) => withDialog(async () => {
     const owner = mainWindow;
     if (request !== undefined && (!request || typeof request.allowProjects !== 'boolean')) throw new Error('Invalid open request.');
-    const extensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff'];
+    const extensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd'];
     if (request?.allowProjects) extensions.push('paint', ...PROJECT.readableExtensions);
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Open image', properties: ['openFile'],
@@ -142,6 +142,17 @@ function registerHandlers() {
       title: 'Save SVG', defaultPath: suggestedName(request.suggestedName, 'svg'),
       filters: [{ name: 'SVG', extensions: ['svg'] }],
     }, request.text, { reusable: false });
+  }));
+  handle('export-file', (request) => withDialog(async () => {
+    const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1] }[request?.format];
+    if (!request || !magic || !Array.isArray(request.bytes) || request.bytes.length < 22 || request.bytes.length > MAX_BYTES ||
+        !request.bytes.every(value => Number.isInteger(value) && value >= 0 && value <= 255) || !magic.every((value, index) => request.bytes[index] === value)) {
+      throw new Error('Invalid export data or unsupported format. Maximum size is 64 MiB.');
+    }
+    return saveFile({}, request.format, {
+      title: request.format === 'ico' ? 'Export icon' : 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
+      filters: [{ name: request.format.toUpperCase(), extensions: [request.format] }],
+    }, Buffer.from(request.bytes), { reusable: false });
   }));
   handle('open-project', () => withDialog(async () => {
     const owner = mainWindow;

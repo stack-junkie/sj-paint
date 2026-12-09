@@ -2,6 +2,14 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.14.0] - Unreleased
+
+- PSD files: export the layers as a Photoshop document, and open 8-bit RGB PSD files with their layers.
+- ICO files: export a Windows icon with the standard sizes, and open icon files.
+- Pixel pen: draws whole cells with hard edges, with a pixel perfect option.
+- Pixel scale: scales the picture by a whole number with hard pixel edges.
+- Palette from picture: puts the picture's main colors in the custom colors.
+
 ## [0.13.0] - Unreleased
 
 - History panel: a list of the undo steps by name. Click a step to go back or forward to it.

@@ -31,6 +31,14 @@ Things Microsoft Paint does not have:
 - Linux support.
 - `.sjpaint` projects, which also keep hidden layers and layer opacity.
 - Layer names and layer opacity.
+- The SJ bar and quick bar, which hold the tools below and can be customized.
+- Magic wand, Magic select and line art fill.
+- 30 SJ brushes with a brush editor, stroke smoothing and symmetry. Gradients and snap shapes.
+- Pixel art: pixel pen, pixel scale and palette from picture.
+- 19 adjustments and filters with previews.
+- Layer blend modes, alpha lock and clipping.
+- History panel.
+- Vectorize to SVG, export PSD and ICO, and open PSD and ICO files.
 - Local AI that runs on your CPU with no account: remove background, object select and generative erase. Models are downloaded on first setup from **AI > Set up local AI**.
 
 ## Run from source

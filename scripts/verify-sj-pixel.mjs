@@ -1,0 +1,52 @@
+// Pixel art set: the pixel pen, whole number scaling with hard edges, and a palette from the picture.
+export async function verifySjPixel(page, check) {
+  const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, colors: localStorage.getItem('paint-colors') }));
+  const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  try {
+    const unit = await page.evaluate(async () => {
+      const { createPixelStroke, scaledSize } = await import('/src/sj-pixel.js');
+      const run = (options, points) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16; const c = canvas.getContext('2d', { willReadFrequently: true });
+        const stroke = createPixelStroke(c, { color: '#ff0000', ...options }); for (const [x, y] of points) stroke.move(x, y); stroke.end();
+        const data = c.getImageData(0, 0, 16, 16).data, cells = []; let soft = 0;
+        for (let i = 0; i < 256; i++) { if (data[i * 4 + 3]) cells.push(`${i % 16},${i >> 4}`); if (data[i * 4 + 3] % 255) soft++; }
+        return { cells: cells.join(' '), soft, alpha: data[3 + (points[0][1] * 16 + points[0][0]) * 4] }; };
+      // A stair, and a path that goes right two cells and then down.
+      const steps = [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5], [2.5, 1.5], [2.5, 2.5]], stair = [[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [2.5, 1.5], [2.5, 2.5]];
+      return { plain: run({ perfect: false }, stair), perfect: run({ perfect: true }, stair), corner: run({ perfect: true }, steps), jump: run({ perfect: true }, [[0.5, 0.5], [7.5, 3.5]]),
+        block: run({ size: 4, perfect: false }, [[5, 6]]), faint: run({ opacity: .5, perfect: false }, [[3, 3], [3.2, 3.4], [3.6, 3.1]]), sizes: [scaledSize(10, 3), scaledSize(10, -3), scaledSize(1, -8)] };
+    });
+    check('the pixel pen fills whole cells with hard edges, and pixel perfect removes the corner cell of each L shaped step', unit.plain.cells === '0,0 1,0 1,1 2,1 2,2' && unit.perfect.cells === '0,0 1,1 2,2' &&
+      unit.corner.cells === '0,0 1,0 2,1 2,2' && unit.plain.soft === 0 && unit.perfect.soft === 0, unit);
+    check('fast movement leaves an unbroken line, larger sizes snap to a grid, and a cell is painted once per stroke', unit.jump.cells.split(' ').length === 8 && unit.block.cells.split(' ').length === 16 && unit.block.cells.startsWith('4,4') &&
+      unit.faint.cells === '3,3' && unit.faint.alpha === 128 && unit.sizes.join() === '30,3,1', unit);
+
+    await page.evaluate(() => { paintApp.doc.newDocument(32, 24); paintApp.setZoom(8); Object.assign(paintApp.state, { primary: '#ff0000', size: 1, opacity: 1 }); });
+    await page.locator('#sj-bar [data-tool="pixel-pen"]').click(); await frame();
+    const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#pixel-pen-options').hidden, perfect: document.querySelector('#pixel-perfect').checked }));
+    const area = await page.locator('#overlay').boundingBox(), at = (x, y) => [area.x + x * 8 + 4, area.y + y * 8 + 4];
+    await page.mouse.move(...at(2, 2)); await page.mouse.down(); for (const [x, y] of [[3, 2], [3, 3], [4, 3], [4, 4], [10, 4]]) await page.mouse.move(...at(x, y)); await page.mouse.up(); await frame();
+    const drawn = await page.evaluate(() => { const d = paintApp.doc, data = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data, cells = []; let soft = 0;
+      for (let i = 0; i < d.width * d.height; i++) { if (data[i * 4 + 3]) cells.push(`${i % d.width},${Math.floor(i / d.width)}`); if (data[i * 4 + 3] % 255 || (data[i * 4 + 3] && data[i * 4] !== 255)) soft++; }
+      return { cells: cells.join(' '), soft, undo: d.history.labels.at(-1) }; });
+    check('Pixel pen is an SJ bar tool that draws a pixel perfect line as one undo step', chosen.tool === 'pixel-pen' && chosen.options && chosen.perfect && drawn.cells === '2,2 3,3 4,4 5,4 6,4 7,4 8,4 9,4 10,4' && drawn.soft === 0 && drawn.undo === 'Pixel pen', { chosen, drawn });
+
+    await page.locator('#sj-bar [data-action="pixel-scale"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const larger = await page.evaluate(() => { const d = paintApp.doc, data = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data; let soft = 0, painted = 0;
+      for (let i = 3; i < data.length; i += 4) { if (data[i]) painted++; if (data[i] % 255) soft++; } return { size: [d.width, d.height], soft, painted, corner: data[(6 * d.width + 6) * 4 + 3], outside: data[(5 * d.width + 6) * 4 + 3], undo: d.history.labels.at(-1) }; });
+    await page.locator('#sj-bar [data-action="pixel-scale"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('-3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const smaller = await page.evaluate(() => { const d = paintApp.doc, data = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data, cells = [];
+      for (let i = 0; i < d.width * d.height; i++) if (data[i * 4 + 3] === 255) cells.push(`${i % d.width},${Math.floor(i / d.width)}`); return { size: [d.width, d.height], cells: cells.join(' ') }; });
+    check('Pixel scale multiplies the picture with hard edges and divides it back exactly', larger.size.join() === '96,72' && larger.soft === 0 && larger.painted === 81 && larger.corner === 255 && larger.outside === 0 && larger.undo === 'Resize' &&
+      smaller.size.join() === '32,24' && smaller.cells === drawn.cells, { larger, smaller });
+
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(20, 10); d.begin('colors'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 20, 10); c.fillStyle = '#0000ff'; c.fillRect(10, 0, 10, 10); d.commit(); });
+    await page.locator('#sj-bar [data-action="palette-from-picture"]').click(); await frame();
+    const palette = await page.evaluate(() => ({ saved: JSON.parse(localStorage.getItem('paint-colors')), slots: [...document.querySelectorAll('.custom-palette [data-color]')].map(button => button.dataset.color) }));
+    check('Palette from picture puts the picture\'s colors in the custom colors', palette.saved.length === 2 && palette.saved.includes('#ff0000') && palette.saved.includes('#0000ff') && palette.slots.length === 2, palette);
+  } finally {
+    await page.evaluate(async saved => { if (saved.colors === null) localStorage.removeItem('paint-colors'); else localStorage.setItem('paint-colors', saved.colors);
+      await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, initial);
+    if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
+    await frame();
+  }
+}
