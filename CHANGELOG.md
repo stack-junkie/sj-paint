@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.11.0] - Unreleased
+
+- Lock alpha: paint, fill and effects recolor what is on a layer without changing its shape.
+- Clip: a layer shows only where the layer below it has paint.
+
 ## [0.10.0] - Unreleased
 
 - Layer blend modes: multiply, screen, overlay and 13 more, set from an SJ control in the Layers panel. SJ Paint projects store them. Saving a Paint project warns that it cannot.

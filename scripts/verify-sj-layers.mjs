@@ -27,13 +27,47 @@ export async function verifySjLayers(page, check) {
     check('projects store blend modes only where set, load them back and reject unknown ones', engine.stored.join() === ',screen' && engine.loaded.blend === 'screen' && engine.loaded.base === 'normal' && engine.loaded.pixel === '255,192,128,255' &&
       engine.rejected && engine.kept === '255,192,128,255', engine);
 
-    await page.evaluate(() => paintApp.doc.selectLayer(paintApp.doc.layers[1].id));
+    const extras = await page.evaluate(async () => {
+      // The picture has a white background, so composite pixels show white where layers are empty.
+      const d = paintApp.doc, px = (canvas, x, y = 5) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data].join(), shown = x => px(d.composite(), x);
+      d.newDocument(20, 20); d.begin('shape'); let c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 10, 20); c.fillStyle = 'rgba(255,0,0,0.5)'; c.fillRect(10, 0, 4, 20); d.commit();
+      const base = d.activeLayerId; d.setLayer(base, { lockAlpha: true });
+      const paintAll = (label, draw) => { d.begin(label, { paint: true }); draw(d.activeLayer.canvas.getContext('2d')); const live = [shown(5), shown(12), shown(17)]; d.commit(); return live; };
+      const live = paintAll('paint', c => { c.fillStyle = '#0000ff'; c.fillRect(0, 0, 20, 20); }), layer = () => d.activeLayer.canvas;
+      const locked = { live, solid: px(layer(), 5), soft: px(layer(), 12), empty: px(layer(), 17) };
+      paintAll('erase', c => c.clearRect(0, 0, 20, 20)); const erased = { solid: px(layer(), 5), soft: px(layer(), 12) };
+      d.fill(5, 5, '#00ff00ff', 0); const filled = px(layer(), 5);
+      d.editPixels('fx', image => image.data.fill(255)); const effect = { solid: px(layer(), 5), empty: px(layer(), 17) };
+      d.begin('move'); d.activeLayer.canvas.getContext('2d').clearRect(0, 0, 20, 20); d.commit(); const unpainted = px(layer(), 5); d.undo();
+      d.setLayer(base, { lockAlpha: false });
+      d.addLayer(); const top = d.activeLayerId; d.begin('top'); c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#000000'; c.fillRect(0, 0, 20, 20); d.commit();
+      const unclipped = shown(17); d.setLayer(top, { clip: true });
+      const clipped = { inside: shown(5), soft: shown(12), outside: shown(17), alone: px(d.composite({ onlyActive: true }), 17) };
+      d.setLayer(base, { visible: false }); const hiddenBase = shown(5); d.setLayer(base, { visible: true });
+      const saved = d.serialize(); d.mergeDown(top); const merged = { layers: d.layers.length, inside: shown(5), outside: shown(17) };
+      await d.load(saved); const loaded = { flags: d.layers.map(l => [l.lockAlpha, l.clip].join()), outside: shown(17) };
+      let rejected = false; try { await d.load({ ...saved, layers: saved.layers.map(l => ({ ...l, clip: 'yes' })) }); } catch { rejected = true; }
+      return { locked, erased, filled, effect, unpainted, unclipped, clipped, hiddenBase, merged, loaded, rejected, stored: saved.layers.map(l => [l.lockAlpha ?? null, l.clip ?? null].join()) };
+    });
+    check('alpha lock lets painting, fill and effects recolor a layer without changing its shape, also while drawing', extras.locked.live.join('|') === '0,0,255,255|127,127,255,255|255,255,255,255' && extras.locked.solid === '0,0,255,255' &&
+      /^0,0,255,12[78]$/.test(extras.locked.soft) && extras.locked.empty === '0,0,0,0' && extras.filled === '0,255,0,255' && extras.effect.solid === '255,255,255,255' && extras.effect.empty === '0,0,0,0', extras);
+    check('alpha lock stops erasing, and does not restrict edits that are not painting', extras.erased.solid === '0,0,255,255' && /^0,0,255,12[78]$/.test(extras.erased.soft) && extras.unpainted === '0,0,0,0', extras);
+    check('a clipped layer shows only where the layer below has paint, and hides with it', extras.unclipped === '0,0,0,255' && extras.clipped.inside === '0,0,0,255' && /^12[78],12[78],12[78],255$/.test(extras.clipped.soft) &&
+      extras.clipped.outside === '255,255,255,255' && extras.clipped.alone === '0,0,0,255' && extras.hiddenBase === '255,255,255,255', extras);
+    check('merging a clipped layer keeps the clipped result, and projects store both settings', extras.merged.layers === 1 && extras.merged.inside === '0,0,0,255' && extras.merged.outside === '255,255,255,255' &&
+      extras.stored.join('|') === ',|,true' && extras.loaded.flags.join('|') === 'false,false|false,true' && extras.loaded.outside === '255,255,255,255' && extras.rejected, extras);
+
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(20, 20); d.begin('base'); let c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#808080'; c.fillRect(0, 0, 20, 20); d.commit();
+      d.addLayer(); d.begin('top'); c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff8000'; c.fillRect(0, 0, 10, 20); d.commit(); d.setLayer(d.activeLayerId, { blend: 'screen' }); });
     if (await page.locator('#layers-panel').isHidden()) await page.locator('[data-action="layers"]').first().click();
     await frame();
     const panel = await page.evaluate(() => ({ shown: !document.querySelector('#layers-panel').hidden, value: document.querySelector('#layer-blend').value, options: document.querySelectorAll('#layer-blend option').length,
       badge: document.querySelector('.layer-sj .sj-badge')?.textContent }));
     await page.locator('#layer-blend').selectOption('difference'); await frame();
     const changed = await page.evaluate(() => ({ blend: paintApp.doc.activeLayer.blend, pixel: [...paintApp.doc.composite().getContext('2d').getImageData(5, 5, 1, 1).data].join() }));
+    await page.locator('#layer-lock').check(); await page.locator('#layer-clip').check(); await frame();
+    const flags = await page.evaluate(() => [paintApp.doc.activeLayer.lockAlpha, paintApp.doc.activeLayer.clip, document.querySelector('#layers-panel').scrollWidth <= document.querySelector('#layers-panel').clientWidth]);
+    check('the Layers panel has Lock alpha and Clip checkboxes that set the active layer', flags.join() === 'true,true,true', flags);
     await page.evaluate(() => paintApp.doc.selectLayer(paintApp.doc.layers[0].id)); await frame();
     const other = await page.evaluate(() => document.querySelector('#layer-blend').value);
     check('the Layers panel has a labeled SJ blend control that follows the active layer and changes it', panel.shown && panel.value === 'screen' && panel.options === 17 && panel.badge === 'SJ' && changed.blend === 'difference' &&
