@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.4.0] - Unreleased
+
+- SJ Paint tools have their own compact bar below the Paint ribbon. Customize chooses which tools show in it and which are pinned to a quick bar beside Save, Undo and Redo. View > SJ Paint tools bar shows or hides it.
+- Magic wand, the first SJ Paint tool: click a color to select it. Options are tolerance, Contiguous, All layers, and New, Add and Subtract. Shift adds and Ctrl subtracts.
+
 ## [0.3.7] - Unreleased
 
 - Copy and Cut give other apps the pixels as they look on the document background. Erased or empty areas no longer arrive transparent, which some apps showed as black.

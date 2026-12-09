@@ -1,0 +1,20 @@
+// SJ Paint tools: the registry behind the SJ bar and the quick bar, and the saved layout.
+// Each entry sets `tool` (a drawing tool id) or `action` (a command id).
+export const SJ_TOOLS = [
+  { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
+];
+const STORAGE_KEY = 'sj-tools';
+const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
+
+/** Read the saved layout. Tools added after the layout was saved appear in the bar. */
+export function loadSjLayout(storage = localStorage) {
+  let saved = null;
+  try { saved = JSON.parse(storage.getItem(STORAGE_KEY) || 'null'); } catch {}
+  const seen = known(saved?.seen) ?? [];
+  const bar = known(saved?.bar) ?? [];
+  for (const tool of SJ_TOOLS) if (!seen.includes(tool.id)) bar.push(tool.id);
+  return { visible: saved?.visible !== false, bar: SJ_TOOLS.map(tool => tool.id).filter(id => bar.includes(id)), quick: known(saved?.quick) ?? [] };
+}
+export function saveSjLayout(layout, storage = localStorage) {
+  try { storage.setItem(STORAGE_KEY, JSON.stringify({ ...layout, seen: SJ_TOOLS.map(tool => tool.id) })); } catch {}
+}
