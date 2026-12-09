@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.12.0] - Unreleased
+
+- Line art fill: a fill that does not leak through small gaps in the lines, with options to expand under the lines and to read the lines from all layers.
+- Magic select: select an object, fill in the background behind it, and get the object back as a movable selection. Uses the optional local AI features.
+
 ## [0.11.0] - Unreleased
 
 - Lock alpha: paint, fill and effects recolor what is on a layer without changing its shape.
