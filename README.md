@@ -4,17 +4,94 @@ Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. Th
 
 SJ Paint is independent. It is not affiliated with Microsoft and ships no Microsoft code, icons or models.
 
-![Stack Junkie Paint on Windows](docs/sj-paint.png)
+![Stack Junkie Paint with the SJ bar and the Layers panel open](docs/sj-paint.png)
 
-## Download
+## Install
 
-Get installers from the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest). All builds are x64 and unsigned. There is no automatic update; install a newer release over the old one.
+Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. There is no automatic update; install a newer release over the old one.
 
-- **Windows**: `sj-paint-<version>-windows-x64-setup.exe` installs for the current user. A portable `.zip` is also attached.
-- **Ubuntu, Mint, Debian**: `sj-paint-<version>-linux-amd64.deb`. Install with `sudo apt install ./sj-paint-<version>-linux-amd64.deb`.
-- **Other Linux**: extract `sj-paint-<version>-linux-x64.tar.gz` and run `./sj-paint/run-paint.sh`, or `./sj-paint/install-linux.sh` to add a menu entry for your user.
+Releases can be behind `main`. To get everything listed below, [run from source](#run-from-source).
 
-## What it does
+Each download has a `.sha256` file next to it if you want to check the download.
+
+### Windows
+
+1. Download `sj-paint-<version>-windows-x64-setup.exe`.
+2. Run it. It installs for the current user, adds desktop and Start menu shortcuts and starts the app. The build is unsigned, so Windows may show a warning first.
+
+To use it without installing, download `sj-paint-<version>-windows-x64.zip`, extract it and run `Stack Junkie Paint.exe` in the `sj-paint` folder.
+
+To check a download in PowerShell, compare the output with the `.sha256` file:
+
+```powershell
+Get-FileHash .\sj-paint-<version>-windows-x64-setup.exe -Algorithm SHA256
+```
+
+### Linux
+
+**Ubuntu, Mint, Debian**: download `sj-paint-<version>-linux-amd64.deb` and install it:
+
+```sh
+sudo apt install ./sj-paint-<version>-linux-amd64.deb
+```
+
+**Other distributions**: download `sj-paint-<version>-linux-x64.tar.gz` and extract it:
+
+```sh
+tar -xzf sj-paint-<version>-linux-x64.tar.gz
+./sj-paint/run-paint.sh          # run without installing
+./sj-paint/install-linux.sh      # or install for your user
+```
+
+`install-linux.sh` copies the app to `~/.local/opt/sj-paint` and adds a launcher under Graphics in your app menu. It does not need root.
+
+To check a download, run this in the folder that holds both files:
+
+```sh
+sha256sum -c sj-paint-<version>-linux-amd64.deb.sha256
+```
+
+## Run from source
+
+This works the same on Windows and Linux. You need Git and the Node.js version in `.nvmrc` (24.14.0).
+
+```sh
+git clone https://github.com/stack-junkie/sj-paint.git
+cd sj-paint
+npm ci
+npm run build
+npm run desktop
+```
+
+After pulling new changes, run `npm ci` and `npm run build` again before `npm run desktop`.
+
+To build your own packages, run these on the platform you are building for. The output goes to `release/`.
+
+| | Windows | Linux |
+| --- | --- | --- |
+| Unpacked app | `npm run package:windows` | `npm run package:linux` |
+| Installer | `npm run installer:windows` (setup `.exe`) | `npm run installer:linux` (`.deb`) |
+| Archive | `npm run archive:windows` (`.zip`) | `npm run archive:linux` (`.tar.gz`) |
+
+Run the unpacked app step first; the installer and archive steps use its output.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests and how work is tracked.
+
+## Set up local AI
+
+Remove background, Object select, Magic select and Generative erase run on your computer. They need a one-time download.
+
+1. Open **AI > Set up local AI**.
+2. The dialog shows the download size, the free space needed and the model licenses. If a feature supports it, you can choose CPU or NVIDIA GPU (CUDA). NVIDIA needs a compatible installed driver.
+3. Start the install and wait for it to finish. It downloads and verifies the models and a private Python runtime into the app's data folder.
+
+After setup, images stay on your computer. No account is needed. Model sources and licenses are in [ATTRIBUTION.md](ATTRIBUTION.md).
+
+## Features
+
+### Paint features
+
+These follow Microsoft Paint on Windows 11.
 
 - Pencil, fill, text, eraser, color picker and magnifier.
 - Nine brushes and 23 shapes with outline and fill styles.
@@ -26,31 +103,59 @@ Get installers from the [latest release](https://github.com/stack-junkie/sj-pain
 
 ### SJ Paint tools
 
-Things Microsoft Paint does not have:
+These are things Microsoft Paint does not have. In the app they carry an SJ mark and live on the SJ bar, the row under the ribbon. **Customize SJ Paint tools** at the end of the bar chooses which tools show there and on the quick bar.
+
+**Drawing**
+
+- 30 SJ brushes in ink, paint, dry media, spray, stamp and effect groups, with a brush editor for your own brushes.
+- Stroke stabilizer and symmetry.
+- Gradients.
+- Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
+
+![The SJ brushes menu with a sample stroke for each brush](docs/sj-brushes.png)
+
+**Selecting and filling**
+
+- Magic wand with add and subtract modes.
+- Magic select (uses local AI).
+- Line art fill, which fills up to line art and can close small gaps.
+
+**Layers and history**
+
+- Layer names and layer opacity.
+- Blend modes, alpha lock and clipping.
+- Layer masks and layer groups.
+- History panel: click a step to go back to it.
+
+![The Layers panel with a group, and the History panel](docs/panels.png)
+
+**Adjustments and filters**
+
+- 19 adjustments and filters, each with a before and after preview: brightness and contrast, hue and saturation, temperature and tint, black and white, sepia, threshold, posterize, reduce colors, blur, motion blur, sharpen, add noise, pixelate, emboss, find edges, coloring book, outline, drop shadow and vignette.
+- They change the selection if there is one, otherwise the active layer.
+
+![The Hue and saturation dialog with before and after previews](docs/adjustment.png)
+
+**Pixel art**
+
+- Pixel pen with a pixel perfect option.
+- Pixel scale and palette from picture.
+
+![A small sprite drawn with the pixel pen](docs/pixel-art.png)
+
+**Files**
+
+- `.sjpaint` projects, which also keep hidden layers and layer opacity.
+- Opens PSD and ICO files. Exports PSD and ICO.
+- Vectorize to SVG.
+
+**Local AI**
+
+- Remove background, Object select and Generative erase, with no account. See [Set up local AI](#set-up-local-ai).
+
+**Platform**
 
 - Linux support.
-- `.sjpaint` projects, which also keep hidden layers and layer opacity.
-- Layer names and layer opacity.
-- The SJ bar and quick bar, which hold the tools below and can be customized.
-- Magic wand, Magic select and line art fill.
-- 30 SJ brushes with a brush editor, stroke smoothing and symmetry. Gradients and snap shapes.
-- Pixel art: pixel pen, pixel scale and palette from picture.
-- 19 adjustments and filters with previews.
-- Layer blend modes, alpha lock, clipping, masks and groups.
-- History panel.
-- Vectorize to SVG, export PSD and ICO, and open PSD and ICO files.
-- Local AI that runs on your CPU with no account: remove background, object select and generative erase. Models are downloaded on first setup from **AI > Set up local AI**.
-
-## Run from source
-
-Use the Node.js version in `.nvmrc`.
-
-```sh
-npm ci
-npm run build && npm run desktop   # desktop app
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, packaging and how work is tracked.
 
 ## License
 
