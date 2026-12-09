@@ -133,6 +133,16 @@ function registerHandlers() {
       filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
     }, Buffer.from(request.bytes));
   }));
+  handle('export-svg', (request) => withDialog(async () => {
+    if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES ||
+        !/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(request.text) || !request.text.endsWith('</svg>') || /<script|<foreignObject|\son\w+=|href=/i.test(request.text)) {
+      throw new Error('Invalid SVG data. Maximum size is 64 MiB.');
+    }
+    return saveFile({}, 'svg', {
+      title: 'Save SVG', defaultPath: suggestedName(request.suggestedName, 'svg'),
+      filters: [{ name: 'SVG', extensions: ['svg'] }],
+    }, request.text, { reusable: false });
+  }));
   handle('open-project', () => withDialog(async () => {
     const owner = mainWindow;
     const result = await dialog.showOpenDialog(mainWindow, {

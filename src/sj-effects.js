@@ -159,6 +159,15 @@ const check = (name, label, value) => ({ name, label, value, type: 'check' });
 // Distance sliders are in picture pixels. `scale` shrinks them for a scaled-down preview.
 const px = (value, scale) => value * scale;
 
+/** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). */
+function chamfer(width, height, seed) {
+  const distance = new Float32Array(width * height);
+  for (let p = 0; p < distance.length; p++) distance[p] = seed(p) ? 0 : 1e9;
+  const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const p = y * width + x; relax(p, x, y, -1, 0, 3); relax(p, x, y, 0, -1, 3); relax(p, x, y, -1, -1, 4); relax(p, x, y, 1, -1, 4); }
+  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) { const p = y * width + x; relax(p, x, y, 1, 0, 3); relax(p, x, y, 0, 1, 3); relax(p, x, y, 1, 1, 4); relax(p, x, y, -1, 1, 4); }
+  return distance;
+}
 const FILTERS = [
   { id: 'blur', label: 'Blur', icon: 'fx-blur', params: [slider('radius', 'Radius', 1, 60, 4, 'px')],
     apply(image, { radius }, scale = 1) { store(image, blurValues(premultiplied(image), image.width, image.height, px(radius, scale) / 2)); } },
@@ -220,13 +229,30 @@ const FILTERS = [
         data[i] = data[i + 1] = data[i + 2] = invert ? 255 - edge : edge;
       }
     } },
+  { id: 'coloring-book', label: 'Coloring book', icon: 'fx-coloring',
+    params: [slider('detail', 'Detail', 1, 100, 50), slider('smoothing', 'Smoothing', 0, 20, 3, 'px'), slider('thickness', 'Line thickness', 1, 12, 2, 'px'), check('clear', 'Transparent paper', false)],
+    apply(image, { detail, smoothing, thickness, clear }, scale = 1) {
+      const { data, width, height } = image, values = new Float32Array(data.length);
+      // Lightness over white paper, so the edge of a shape on a transparent layer is a line too.
+      for (let i = 0; i < data.length; i += 4) { const a = data[i + 3] / 255; values[i] = (.299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]) * a + 255 * (1 - a); }
+      const gray = blurValues(values, width, height, px(smoothing, scale) / 2);
+      const at = (x, y) => gray[(Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))) * 4];
+      const edge = new Uint8Array(width * height), level = (101 - detail) * 1.2;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
+        const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
+        if (Math.hypot(gx, gy) > level) edge[y * width + x] = 1;
+      }
+      const distance = chamfer(width, height, p => edge[p]), reach = Math.max(0, px(thickness, scale) - 1) * 1.5;
+      for (let p = 0; p < distance.length; p++) {
+        // One third of a pixel of falloff softens the stair steps.
+        const ink = Math.max(0, Math.min(1, (reach + 3 - distance[p]) / 3)), i = p * 4;
+        data[i] = data[i + 1] = data[i + 2] = clear ? 0 : 255 * (1 - ink); data[i + 3] = clear ? 255 * ink : 255;
+      }
+    } },
   { id: 'outline', label: 'Outline', icon: 'fx-outline', params: [slider('width', 'Width', 1, 40, 4, 'px'), color('color', 'Color', '#000000')],
     apply(image, { width: thickness, color: hex }, scale = 1) {
-      const { data, width, height } = image, limit = Math.max(1, px(thickness, scale)) * 3, far = 1e9, distance = new Float32Array(width * height);
-      for (let p = 0; p < distance.length; p++) distance[p] = data[p * 4 + 3] >= 128 ? 0 : far;
-      const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const p = y * width + x; relax(p, x, y, -1, 0, 3); relax(p, x, y, 0, -1, 3); relax(p, x, y, -1, -1, 4); relax(p, x, y, 1, -1, 4); }
-      for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) { const p = y * width + x; relax(p, x, y, 1, 0, 3); relax(p, x, y, 0, 1, 3); relax(p, x, y, 1, 1, 4); relax(p, x, y, -1, 1, 4); }
+      const { data, width, height } = image, limit = Math.max(1, px(thickness, scale)) * 3, distance = chamfer(width, height, p => data[p * 4 + 3] >= 128);
       const [r, g, b] = rgb(hex);
       for (let p = 0; p < distance.length; p++) {
         if (distance[p] > limit) continue;

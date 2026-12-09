@@ -6,12 +6,12 @@ const { writeFileAtomically } = require('./atomic-write.cjs');
 // atomic writer sees it. Callers serialize this whole operation with withDialog.
 function createFileSaver({ getWindow, dialog, fileTargets, platform = process.platform,
   filesystem = fs, writeFile = writeFileAtomically }) {
-  return async function saveFile(request, format, options, bytes) {
+  return async function saveFile(request, format, options, bytes, { reusable = true } = {}) {
     const owner = getWindow();
     const ownsWindow = () => owner && getWindow() === owner && !owner.isDestroyed();
     if (!ownsWindow()) return false;
     let destination;
-    if (request.target !== undefined) destination = fileTargets.resolve(request.target, format);
+    if (reusable && request.target !== undefined) destination = fileTargets.resolve(request.target, format);
     else {
       // GTK did not honor Electron's overwrite flag in the installed app.
       // Linux confirmation therefore has exactly one explicit main-process owner.
@@ -36,6 +36,8 @@ function createFileSaver({ getWindow, dialog, fileTargets, platform = process.pl
     if (!ownsWindow()) return false;
     await writeFile(destination, bytes);
     if (!ownsWindow()) return false;
+    // An export that the app cannot open again gets no reusable target.
+    if (!reusable) return { name: path.basename(destination) };
     return { name: path.basename(destination), target: request.target ?? fileTargets.grant(destination, format) };
   };
 }

@@ -16,6 +16,8 @@ The independent TIFF codec follows the public [TIFF 6.0 specification](https://w
 
 The desktop application is built with [Electron](https://www.electronjs.org/), which includes Chromium and Node.js. Development and packaging use [Vite](https://vite.dev/) and [electron-builder](https://www.electron.build/). Browser verification uses [Playwright](https://playwright.dev/).
 
+Vectorize to SVG traces pictures with [ImageTracer.js](https://github.com/jankovicsandras/imagetracerjs) by András Jankovics, released under the Unlicense. It is bundled into the application.
+
 Dependencies retain their own licenses. Packaged distributions include `LICENSE.electron.txt` and `LICENSES.chromium.html`; retain those notices when redistributing the app. The dependency versions are recorded in `package-lock.json`.
 
 Project source code is provided under the [MIT license](LICENSE).

@@ -56,11 +56,16 @@ export async function verifySjEffects(page, check) {
         blurCenter: at(blurred, 4, 4), blurNear: at(blurred, 3, 4), halfEdge: at(half, 13, 2), halfFar: at(half, 0, 2),
         blocks: [at(blocks, 0, 0), at(blocks, 1, 1), at(blocks, 2, 2), at(blocks, 3, 3)], scaled: [at(scaled, 0, 0), at(scaled, 3, 3), at(scaled, 4, 4)],
         noiseSame: a.join() === b.join(), noiseChanged: a.some((v, i) => i % 4 < 3 && v !== 120), noiseAlpha: a.every((v, i) => i % 4 < 3 || v === 200),
+        coloring: (() => { const art = () => grid(40, 40, (x, y) => x >= 10 && x < 30 && y >= 10 && y < 30 ? [200, 30, 30, 255] : y < 3 ? [0, 0, 0, 0] : [255, 255, 255, 255]);
+          const page = run('coloring-book', art(), { detail: 50, smoothing: 0, thickness: 2, clear: false }), lines = run('coloring-book', art(), { detail: 50, smoothing: 0, thickness: 2, clear: true });
+          return { line: at(page, 10, 20), inside: at(page, 20, 20), paper: at(page, 4, 20), wasClear: at(page, 20, 0), clearLine: at(lines, 10, 20), clearInside: at(lines, 20, 20) }; })(),
         outline: { center: at(outlined, 5, 5), ring: at(outlined, 7, 5), far: at(outlined, 0, 0) }, shadow: { source: at(shaded, 2, 2), cast: at(shaded, 5, 5), empty: at(shaded, 8, 0) },
         vignette: { center: at(vignette, 10, 10), corner: at(vignette, 0, 0) }, edges: at(run('edges', flat(), { strength: 2, invert: true }), 3, 3),
         emboss: at(run('emboss', flat(), { strength: 3 }), 3, 3), sharpen: at(run('sharpen', flat(), { amount: 0, radius: 2 }), 3, 3), motion: at(run('motion-blur', dot(), { distance: 4, angle: 0 }), 3, 4) };
     });
-    check('ten filters are registered', filters.groups.join() === 'blur,motion-blur,sharpen,noise,pixelate,emboss,edges,outline,shadow,vignette', filters.groups);
+    check('eleven filters are registered', filters.groups.join() === 'blur,motion-blur,sharpen,noise,pixelate,emboss,edges,coloring-book,outline,shadow,vignette', filters.groups);
+    check('coloring book draws black lines at edges on white paper, or lines alone on transparent paper', filters.coloring.line.join() === '0,0,0,255' && filters.coloring.inside.join() === '255,255,255,255' &&
+      filters.coloring.paper.join() === '255,255,255,255' && filters.coloring.wasClear.join() === '255,255,255,255' && filters.coloring.clearLine.join() === '0,0,0,255' && filters.coloring.clearInside[3] === 0, filters.coloring);
     check('blur spreads light, keeps opaque pixels opaque and does not darken colors at transparent edges', filters.blurCenter[0] < 255 && filters.blurNear[0] > 0 && filters.blurCenter[3] === 255 &&
       filters.halfEdge[0] === 255 && filters.halfEdge[1] === 0 && filters.halfEdge[3] > 0 && filters.halfEdge[3] < 255 && filters.halfFar.join() === '255,0,0,255', filters);
     check('pixelate makes uniform blocks and follows the preview scale', filters.blocks[0].join() === filters.blocks[1].join() && filters.blocks[2].join() === filters.blocks[3].join() &&
