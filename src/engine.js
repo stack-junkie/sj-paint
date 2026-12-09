@@ -756,18 +756,30 @@ export class PaintDocument extends EventTarget {
   }
 
   invertColors() {
-    const selectionTarget = Boolean(this.selection);
-    this._edit('Invert colors', () => {
-      const selected = this.selection;
-      const edited = selected ? copy(selected.canvas) : this.activeLayer.canvas;
-      const ctx = context(edited);
-      const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    this.editPixels('Invert colors', image => {
       for (let i = 0; i < image.data.length; i += 4) {
         if (!image.data[i + 3]) continue;
         image.data[i] = 255 - image.data[i];
         image.data[i + 1] = 255 - image.data[i + 1];
         image.data[i + 2] = 255 - image.data[i + 2];
       }
+    });
+  }
+  /** The pixels an edit would change: the selection when there is one, otherwise the active layer. */
+  editableImage() {
+    const canvas = this.selection?.canvas ?? this.activeLayer.canvas;
+    return context(canvas).getImageData(0, 0, canvas.width, canvas.height);
+  }
+  /** Change the pixels of the selection, or of the active layer when nothing is selected. `callback` edits an ImageData in place. */
+  editPixels(label, callback) {
+    if (typeof callback !== 'function') throw new TypeError('A pixel edit requires a callback.');
+    const selectionTarget = Boolean(this.selection);
+    this._edit(label, () => {
+      const selected = this.selection;
+      const edited = selected ? copy(selected.canvas) : this.activeLayer.canvas;
+      const ctx = context(edited);
+      const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+      callback(image);
       ctx.putImageData(image, 0, 0);
       if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
     }, { selection: selectionTarget });

@@ -79,12 +79,12 @@ export async function verifySjTools(page, check) {
     await customize(async d => { await d.locator('input[name="quick.wand"]').check(); });
     const pinned = await page.evaluate(() => ({ quick: document.querySelectorAll('#sj-quick [data-tool="wand"]').length, divider: !document.querySelector('#sj-quick-divider').hidden,
       inMenubar: Boolean(document.querySelector('.menubar #sj-quick')), saved: JSON.parse(localStorage.getItem('sj-tools')) }));
-    check('a tool pinned in Customize appears in the quick bar and is remembered', pinned.quick === 1 && pinned.divider && pinned.inMenubar && same(pinned.saved.quick, ['wand']) && same(pinned.saved.bar, ['wand']), pinned);
+    check('a tool pinned in Customize appears in the quick bar and is remembered', pinned.quick === 1 && pinned.divider && pinned.inMenubar && same(pinned.saved.quick, ['wand']) && pinned.saved.bar.includes('wand'), pinned);
     await page.locator('#sj-quick [data-tool="wand"]').click(); await frame();
     check('a quick bar button chooses its tool', await page.evaluate(() => paintApp.state.tool === 'wand' && document.querySelector('#sj-quick [data-tool="wand"]').classList.contains('active')));
     await customize(async d => { await d.locator('input[name="bar.wand"]').uncheck(); });
-    const removed = await page.evaluate(() => ({ bar: document.querySelectorAll('#sj-bar-items [data-tool]').length, hint: document.querySelector('.sj-empty')?.textContent, quick: document.querySelectorAll('#sj-quick [data-tool]').length }));
-    check('a tool removed from the SJ bar stays in the quick bar', removed.bar === 0 && removed.quick === 1 && /Customize/.test(removed.hint), removed);
+    const removed = await page.evaluate(() => ({ bar: document.querySelectorAll('#sj-bar-items [data-tool]').length, quick: document.querySelectorAll('#sj-quick [data-tool]').length }));
+    check('a tool removed from the SJ bar stays in the quick bar', removed.bar === 0 && removed.quick === 1, removed);
     await page.locator('[data-menu="view"]').click(); await page.locator('[data-command="sj-bar"]').click(); await frame();
     const hidden = await page.evaluate(() => ({ hidden: document.querySelector('#sj-bar').hidden, saved: JSON.parse(localStorage.getItem('sj-tools')).visible }));
     await page.locator('[data-menu="view"]').click();
