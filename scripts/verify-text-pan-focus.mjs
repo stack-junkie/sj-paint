@@ -50,8 +50,12 @@ export async function verifyTextPanFocusDesktop(page, check) {
     return before;
   };
   const pan = async (mode, ending, outside = false) => {
-    await move(500, 320);
+    // Press inside the part of the canvas the window shows. A short window can hide the lower canvas.
     const box = await page.locator('#overlay').boundingBox();
+    const shown = await page.locator('#viewport').evaluate(el => { const r = el.getBoundingClientRect(); return { right: r.left + el.clientWidth, bottom: r.top + el.clientHeight }; });
+    const startX = Math.min(500, Math.floor(shown.right - box.x) - 20), startY = Math.min(320, Math.floor(shown.bottom - box.y) - 20);
+    if (startX < 60 || startY < 60) throw new Error(`The window shows too little canvas for a text pan: ${JSON.stringify({ box, shown })}`);
+    await move(startX, startY);
     await page.evaluate(() => {
       const events = [], types = ['pointerup', 'mouseup', 'auxclick', 'paste', 'beforeinput', 'input'];
       const listener = event => events.push(event);
@@ -61,7 +65,7 @@ export async function verifyTextPanFocusDesktop(page, check) {
     try {
       if (mode === 'Alt') await page.keyboard.down('Alt');
       await page.mouse.down({ button: mode === 'Alt' ? 'left' : 'middle' });
-      await page.mouse.move(box.x + 500, box.y + 280); await frame();
+      await page.mouse.move(box.x + startX, box.y + startY - 40); await frame();
       let focusEvents = null;
       if (ending === 'Escape') await page.keyboard.press('Escape');
       else if (ending === 'blur') focusEvents = await page.evaluate(() => {

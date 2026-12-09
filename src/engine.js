@@ -194,6 +194,47 @@ function imageFromURL(url) {
   });
 }
 
+/**
+ * Mark the pixels of RGBA `data` that match the pixel at (x, y) within `tolerance` per channel.
+ * `contiguous` limits the result to the connected area. `allowed` optionally restricts candidates.
+ */
+export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null) {
+  const limit = Math.max(0, Math.min(255, tolerance));
+  const seed = (y * width + x) * 4;
+  const original = data.slice(seed, seed + 4);
+  const region = new Uint8Array(width * height);
+  const matches = pixel => {
+    if (region[pixel] || (allowed && !allowed[pixel])) return false;
+    const offset = pixel * 4;
+    if (Math.abs(data[offset + 3] - original[3]) > limit) return false;
+    if (data[offset + 3] === 0 && original[3] === 0) return true;
+    return Math.abs(data[offset] - original[0]) <= limit && Math.abs(data[offset + 1] - original[1]) <= limit && Math.abs(data[offset + 2] - original[2]) <= limit;
+  };
+  if (!contiguous) {
+    for (let pixel = 0; pixel < region.length; pixel++) if (matches(pixel)) region[pixel] = 1;
+    return region;
+  }
+  const stack = [y * width + x];
+  while (stack.length) {
+    const pixel = stack.pop();
+    if (!matches(pixel)) continue;
+    const rowStart = Math.floor(pixel / width) * width;
+    let left = pixel, right = pixel;
+    while (left > rowStart && matches(left - 1)) left--;
+    while (right < rowStart + width - 1 && matches(right + 1)) right++;
+    let aboveSpan = false, belowSpan = false;
+    for (let current = left; current <= right; current++) {
+      region[current] = 1;
+      const above = current >= width && matches(current - width);
+      const below = current < width * (height - 1) && matches(current + width);
+      if (above && !aboveSpan) stack.push(current - width);
+      if (below && !belowSpan) stack.push(current + width);
+      aboveSpan = above; belowSpan = below;
+    }
+  }
+  return region;
+}
+
 export class PaintDocument extends EventTarget {
   constructor(width = DEFAULT_DOCUMENT_SIZE.width, height = DEFAULT_DOCUMENT_SIZE.height) {
     super();
@@ -929,6 +970,56 @@ export class PaintDocument extends EventTarget {
     }, { selection: true });
   }
   selectAll() { this.selectRect(0, 0, this.width, this.height); }
+  /**
+   * Select pixels whose color is within `tolerance` (0 to 255 per channel) of the pixel at (x, y).
+   * `mode` is 'replace', 'add' or 'subtract'. Returns false when nothing was done.
+   */
+  selectByColor(x, y, { tolerance = 0, contiguous = true, sampleAll = false, mode = 'replace' } = {}) {
+    if (![x, y, tolerance].every(Number.isFinite)) return false;
+    if (!['replace', 'add', 'subtract'].includes(mode)) throw new TypeError('Unknown selection mode.');
+    x = Math.floor(x); y = Math.floor(y);
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return false;
+    const combine = mode !== 'replace' && Boolean(this.selection);
+    if (mode === 'subtract' && !combine) return false;
+    const run = () => {
+      const { width, height } = this;
+      const data = context(this.composite({ onlyActive: !sampleAll })).getImageData(0, 0, width, height).data;
+      let mask = matchRegion(data, width, height, x, y, tolerance, contiguous);
+      if (combine) {
+        const selected = this.selection, inv = inverse(selected.transform), region = mask;
+        mask = new Uint8Array(width * height);
+        for (let py = 0; py < height; py++) for (let px = 0; px < width; px++) {
+          const pixel = py * width + px;
+          const owned = ownsDocumentPoint(selected, px + .5, py + .5, inv);
+          mask[pixel] = mode === 'add' ? (owned || region[pixel] ? 1 : 0) : (owned && !region[pixel] ? 1 : 0);
+        }
+      }
+      this._captureMask(mask);
+    };
+    if (combine) this._edit(mode === 'add' ? 'Add to selection' : 'Subtract from selection', run, { selection: true });
+    else this._startSelection('Magic wand', run);
+    return true;
+  }
+  /** Replace the selection with the pixels a document-sized binary mask covers. An empty mask deselects. */
+  _captureMask(mask) {
+    let left = this.width, top = this.height, right = -1, bottom = -1;
+    for (let pixel = 0; pixel < mask.length; pixel++) {
+      if (!mask[pixel]) continue;
+      const px = pixel % this.width, py = (pixel - px) / this.width;
+      if (px < left) left = px;
+      if (px > right) right = px;
+      if (py < top) top = py;
+      if (py > bottom) bottom = py;
+    }
+    if (right < left) { this._stampSelection(); return; }
+    const width = right - left + 1, height = bottom - top + 1;
+    this.assertSelectionSize(width, height);
+    const cropped = new Uint8Array(width * height);
+    for (let row = 0; row < height; row++) {
+      cropped.set(mask.subarray((top + row) * this.width + left, (top + row) * this.width + left + width), row * width);
+    }
+    this._capture(left, top, width, height, null, { transparent: false }, cropped);
+  }
   deselect() { this.commitSelection(); }
   deleteSelection() { if (this.selection) this._edit('Delete selection', () => { this.selection = null; }, { selection: true, finishSelection: true }); }
   getSelectionGeometry({ zoom = 1 } = {}) {
@@ -1033,34 +1124,8 @@ export class PaintDocument extends EventTarget {
       const seed = (y * canvas.width + x) * 4;
       const original = data.slice(seed, seed + 4);
       if (replacement.every((value, index) => value === original[index])) return;
-      const limit = Math.max(0, Math.min(255, tolerance));
-      const visited = new Uint8Array(canvas.width * canvas.height);
-      const matches = pixel => {
-        if (visited[pixel] || (selected?.mask && !selected.mask[pixel])) return false;
-        const offset = pixel * 4;
-        if (Math.abs(data[offset + 3] - original[3]) > limit) return false;
-        if (data[offset + 3] === 0 && original[3] === 0) return true;
-        return Math.abs(data[offset] - original[0]) <= limit && Math.abs(data[offset + 1] - original[1]) <= limit && Math.abs(data[offset + 2] - original[2]) <= limit;
-      };
-      const stack = [y * canvas.width + x];
-      while (stack.length) {
-        const pixel = stack.pop();
-        if (!matches(pixel)) continue;
-        const rowStart = Math.floor(pixel / canvas.width) * canvas.width;
-        let left = pixel, right = pixel;
-        while (left > rowStart && matches(left - 1)) left--;
-        while (right < rowStart + canvas.width - 1 && matches(right + 1)) right++;
-        let aboveSpan = false, belowSpan = false;
-        for (let current = left; current <= right; current++) {
-          visited[current] = 1;
-          data.set(replacement, current * 4);
-          const above = current >= canvas.width && matches(current - canvas.width);
-          const below = current < canvas.width * (canvas.height - 1) && matches(current + canvas.width);
-          if (above && !aboveSpan) stack.push(current - canvas.width);
-          if (below && !belowSpan) stack.push(current + canvas.width);
-          aboveSpan = above; belowSpan = below;
-        }
-      }
+      const region = matchRegion(data, canvas.width, canvas.height, x, y, tolerance, true, selected?.mask ?? null);
+      for (let pixel = 0; pixel < region.length; pixel++) if (region[pixel]) data.set(replacement, pixel * 4);
       ctx.putImageData(image, 0, 0);
       if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
     }, { selection: Boolean(selected) });
