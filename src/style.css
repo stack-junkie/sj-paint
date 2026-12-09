@@ -83,3 +83,8 @@ body.collapsed .tool-rail{display:flex}
 .layer-sj{display:flex;align-items:center;gap:4px;min-width:0}.layer-sj .sj-badge{margin-right:2px}.layer-sj label{display:flex;align-items:center;gap:6px;flex:1;min-width:0}.layer-sj select{flex:1;width:0;min-width:0}
 .layer-flags{gap:10px;padding:2px 0 6px;font-size:11px}.layer-flags label{flex:0 1 auto;gap:4px;white-space:nowrap}
 .sj-options input[type=number]{width:52px;min-height:24px;padding:1px 4px}
+.history-panel{width:190px}.history-panel .panel-title strong{display:flex;align-items:center}
+#history-list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:1px;min-height:0}
+.history-step{justify-content:flex-start;flex-shrink:0;width:100%;min-height:26px;padding:2px 8px;border:1px solid transparent;border-radius:4px;background:none;color:var(--text);font-size:12px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.history-step:hover{background:var(--hover)}.history-step[aria-selected="true"]{background:var(--hover);border-color:var(--accent)}.history-step.undone{opacity:.5;font-style:italic}
+@media(max-width:1000px){.history-panel{width:160px}}

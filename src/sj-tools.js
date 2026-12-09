@@ -7,7 +7,9 @@ export const SJ_TOOLS = [
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
+  { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
+  { id: 'history', label: 'History', group: 'Edit', icon: 'history', action: 'history' },
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
 ];
 const STORAGE_KEY = 'sj-tools';

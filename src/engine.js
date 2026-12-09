@@ -399,10 +399,12 @@ export class PaintDocument extends EventTarget {
     } catch (error) { this.cancel(); throw error; }
     this._applyAlphaLock();
     if (this._selectionSession) {
+      if (this._transaction.label !== 'Commit selection') this._selectionSession.label = this._transaction.label;
       if (!this._transaction.selectionUpdated) this._refreshSelectionRevision(before);
     }
     else if (!sameState(before, this._current())) {
       if (!sameSavedContent(before, this._current())) this._revision = this._nextRevision++;
+      before.label = this._transaction.label;
       this._undo.push(before);
       this._redo = [];
       this._trimHistory();
@@ -463,6 +465,7 @@ export class PaintDocument extends EventTarget {
     catch (error) { this.cancel(); throw error; }
     this._selectionSession = null;
     if (session.changed) {
+      session.before.label = session.label ?? 'Selection';
       this._undo.push(session.before);
       this._redo = [];
       this._trimHistory();
@@ -486,8 +489,9 @@ export class PaintDocument extends EventTarget {
     if (this._selectionSession?.changed) this.commitSelection();
     else if (this._selectionSession) { this.cancelSelection(); return; }
     if (!this.canUndo) return;
-    this._redo.push(this._snapshot());
-    this._restore(this._undo.pop());
+    const entry = this._undo.pop();
+    this._redo.push(Object.assign(this._snapshot(), { label: entry.label }));
+    this._restore(entry);
     this._editEpoch++;
     this._trimHistory();
     this._changed();
@@ -497,11 +501,28 @@ export class PaintDocument extends EventTarget {
     if (this._selectionSession?.changed) this.commitSelection();
     else if (this._selectionSession) this.cancelSelection();
     if (!this.canRedo) return;
-    this._undo.push(this._snapshot());
-    this._restore(this._redo.pop());
+    const entry = this._redo.pop();
+    this._undo.push(Object.assign(this._snapshot(), { label: entry.label }));
+    this._restore(entry);
     this._editEpoch++;
     this._trimHistory();
     this._changed();
+  }
+  /** Labels of the edits in history, oldest first, and how many of them are applied. */
+  get history() {
+    const label = entry => entry.label ?? 'Edit';
+    return { labels: [...this._undo.map(label), ...this._redo.map(label).reverse()], index: this._undo.length };
+  }
+  /** Undo or redo until `index` edits are applied. */
+  historyJump(index) {
+    const total = this._undo.length + this._redo.length;
+    if (!Number.isInteger(index) || index < 0 || index > total) throw new RangeError('History step is out of range');
+    if (this._transaction) this.cancel();
+    if (this._selectionSession?.changed) this.commitSelection();
+    else if (this._selectionSession) this.cancelSelection();
+    index = Math.min(index, this._undo.length + this._redo.length);
+    while (this._undo.length > index) this.undo();
+    while (this._undo.length < index) this.redo();
   }
 
   newDocument(width = DEFAULT_DOCUMENT_SIZE.width, height = DEFAULT_DOCUMENT_SIZE.height) {
