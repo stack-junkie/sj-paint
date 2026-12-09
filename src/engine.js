@@ -130,7 +130,7 @@ function sameState(a, b) {
   }
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
-    return ['id', 'name', 'visible', 'opacity'].every(key => layer[key] === other[key]) && sameCanvas(layer.canvas, other.canvas);
+    return ['id', 'name', 'visible', 'opacity', 'blend'].every(key => layer[key] === other[key]) && sameCanvas(layer.canvas, other.canvas);
   });
 }
 
@@ -139,7 +139,7 @@ function sameSavedContent(a, b) {
       a.resolution.xDpi !== b.resolution.xDpi || a.resolution.yDpi !== b.resolution.yDpi) return false;
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
-    if (!['id', 'name', 'visible', 'opacity'].every(key => layer[key] === other[key])) return false;
+    if (!['id', 'name', 'visible', 'opacity', 'blend'].every(key => layer[key] === other[key])) return false;
     const firstSelection = a.selection?.layerId === layer.id ? a.selection : null;
     const secondSelection = b.selection?.layerId === other.id ? b.selection : null;
     if (!firstSelection && !secondSelection) return sameCanvas(layer.canvas, other.canvas);
@@ -160,13 +160,21 @@ function sameSavedContent(a, b) {
   });
 }
 
+/** Layer blend modes, as [id, label, canvas composite operation]. Paint has only normal. */
+export const BLEND_MODES = [['normal', 'Normal', 'source-over'], ['multiply', 'Multiply', 'multiply'], ['screen', 'Screen', 'screen'], ['overlay', 'Overlay', 'overlay'],
+  ['darken', 'Darken', 'darken'], ['lighten', 'Lighten', 'lighten'], ['color-dodge', 'Color dodge', 'color-dodge'], ['color-burn', 'Color burn', 'color-burn'],
+  ['hard-light', 'Hard light', 'hard-light'], ['soft-light', 'Soft light', 'soft-light'], ['difference', 'Difference', 'difference'], ['exclusion', 'Exclusion', 'exclusion'],
+  ['add', 'Add', 'lighter'], ['hue', 'Hue', 'hue'], ['saturation', 'Saturation', 'saturation'], ['color', 'Color', 'color'], ['luminosity', 'Luminosity', 'luminosity']];
+const blendOperation = blend => BLEND_MODES.find(([id]) => id === blend)?.[2] ?? 'source-over';
+
 function validateLoadedLayers(data) {
   if (!Array.isArray(data.layers) || !data.layers.length || data.layers.length > MAX_LAYERS) throw new Error('A project must contain between 1 and 64 layers.');
   if (data.background !== null && (typeof data.background !== 'string' || !CSS.supports('color', data.background))) throw new Error('Invalid project background.');
   const ids = new Set();
   for (const layer of data.layers) {
     if (!layer || typeof layer.id !== 'string' || !layer.id || ids.has(layer.id) || typeof layer.name !== 'string' ||
-      typeof layer.visible !== 'boolean' || !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1) throw new Error('Invalid project layer.');
+      typeof layer.visible !== 'boolean' || !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1 ||
+      (layer.blend !== undefined && !BLEND_MODES.some(([id]) => id === layer.blend))) throw new Error('Invalid project layer.');
     ids.add(layer.id);
   }
   if (!ids.has(data.activeLayerId)) throw new Error('The project active layer is missing.');
@@ -473,7 +481,7 @@ export class PaintDocument extends EventTarget {
     [this.width, this.height] = assertDocumentBudget(width, height, 1);
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
-    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, canvas: createCanvas(this.width, this.height) }];
+    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', canvas: createCanvas(this.width, this.height) }];
     this.activeLayerId = this.layers[0].id;
     this.selection = null;
     this.selectionTransparent ??= false;
@@ -511,6 +519,8 @@ export class PaintDocument extends EventTarget {
       for (const layer of this.layers) {
         if ((onlyActive && layer.id !== this.activeLayerId) || !layer.visible) continue;
         ctx.globalAlpha = layer.opacity;
+        // A layer shown alone has nothing below it to blend with.
+        ctx.globalCompositeOperation = onlyActive ? 'source-over' : blendOperation(layer.blend);
         const selection = includeSelection && this.selection?.layerId === layer.id ? this.selection : null;
         const preview = layerPreview?.layerId === layer.id ? layerPreview : null;
         if (preview || selection) {
@@ -749,7 +759,7 @@ export class PaintDocument extends EventTarget {
     ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height);
     this._edit(name, () => {
       this._stampSelection();
-      const layer = { id: id(), name, visible: true, opacity: 1, canvas };
+      const layer = { id: id(), name, visible: true, opacity: 1, blend: 'normal', canvas };
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
     });
@@ -790,7 +800,7 @@ export class PaintDocument extends EventTarget {
     assertDocumentBudget(this.width, this.height, this.layers.length + 1);
     return this._edit('Add layer', () => {
       this._stampSelection();
-      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, canvas: createCanvas(this.width, this.height) };
+      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, blend: 'normal', canvas: createCanvas(this.width, this.height) };
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;
@@ -833,6 +843,7 @@ export class PaintDocument extends EventTarget {
       const ctx = context(canvas);
       for (const layer of [below, above]) if (layer.visible) {
         ctx.globalAlpha = layer.opacity;
+        ctx.globalCompositeOperation = layer === above ? blendOperation(above.blend) : 'source-over';
         ctx.drawImage(layer.canvas, 0, 0);
       }
       below.canvas = canvas;
@@ -852,11 +863,13 @@ export class PaintDocument extends EventTarget {
   setLayer(layerId, changes) {
     const layer = this.layers.find(item => item.id === layerId);
     if (!layer) return;
-    if (typeof changes.name !== 'string' && typeof changes.visible !== 'boolean' && !Number.isFinite(changes.opacity)) return;
+    const blend = BLEND_MODES.some(([id]) => id === changes.blend) ? changes.blend : null;
+    if (typeof changes.name !== 'string' && typeof changes.visible !== 'boolean' && !Number.isFinite(changes.opacity) && !blend) return;
     this._edit('Layer properties', () => {
       if (typeof changes.name === 'string') layer.name = changes.name;
       if (typeof changes.visible === 'boolean') layer.visible = changes.visible;
       if (Number.isFinite(changes.opacity)) layer.opacity = Math.max(0, Math.min(1, changes.opacity));
+      if (blend) layer.blend = blend;
     });
   }
   selectLayer(layerId) {
@@ -1152,7 +1165,7 @@ export class PaintDocument extends EventTarget {
           canvas = copy(canvas);
           paintSelection(context(canvas), this.selection);
         }
-        return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, png: canvas.toDataURL('image/png') };
+        return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, ...(layer.blend && layer.blend !== 'normal' ? { blend: layer.blend } : {}), png: canvas.toDataURL('image/png') };
       }) };
   }
   _publishLoaded({ width, height, background, resolution, layers, activeLayerId }) {
@@ -1181,7 +1194,7 @@ export class PaintDocument extends EventTarget {
       const pixels = ctx.createImageData(width, height);
       pixels.data.set(layer.rgba);
       ctx.putImageData(pixels, 0, 0);
-      return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, canvas };
+      return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', canvas };
     });
     this._publishLoaded({ width, height, background, resolution, layers, activeLayerId });
   }
@@ -1211,7 +1224,7 @@ export class PaintDocument extends EventTarget {
       if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error('Project layer dimensions do not match the document.');
       const canvas = createCanvas(width, height);
       context(canvas).drawImage(image, 0, 0);
-      layers.push({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, canvas });
+      layers.push({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', canvas });
     }
     ensureCurrent();
     this._publishLoaded({ width, height, background: data.background, resolution, layers, activeLayerId: data.activeLayerId });
