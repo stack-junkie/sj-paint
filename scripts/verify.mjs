@@ -73,6 +73,8 @@ import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
 import { verifySjSnap } from './verify-sj-snap.mjs';
+import { verifySjFiles } from './verify-sj-files.mjs';
+import { verifySjPixel } from './verify-sj-pixel.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -154,6 +156,8 @@ try{
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
  await verifySjSnap(page,check);
+ await verifySjFiles(page,check);
+ await verifySjPixel(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

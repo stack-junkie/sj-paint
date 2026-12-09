@@ -645,7 +645,8 @@ export class PaintDocument extends EventTarget {
     this._compositeScratch = null;
   }
 
-  resize(width, height, { scale = false, skewX = 0, skewY = 0, target = 'selection-or-document' } = {}) {
+  /** `smooth: false` scales the document with hard pixel edges. */
+  resize(width, height, { scale = false, skewX = 0, skewY = 0, target = 'selection-or-document', smooth = true } = {}) {
     const [baseWidth, baseHeight] = dimensions(width, height);
     if (![skewX, skewY].every(value => Number.isFinite(Number(value)) && Math.abs(Number(value)) < 89)) {
       throw new RangeError('Skew angles must be between -89 and 89 degrees.');
@@ -685,7 +686,7 @@ export class PaintDocument extends EventTarget {
     this._edit('Resize', () => {
       this.layers = this.layers.map(layer => {
         const base = createCanvas(baseWidth, baseHeight);
-        if (scale) context(base).drawImage(layer.canvas, 0, 0, baseWidth, baseHeight);
+        if (scale) { const ctx = context(base); ctx.imageSmoothingEnabled = Boolean(smooth); ctx.drawImage(layer.canvas, 0, 0, baseWidth, baseHeight); }
         else context(base).drawImage(layer.canvas, 0, 0);
         const canvas = createCanvas(nextWidth, nextHeight), ctx = context(canvas);
         ctx.setTransform(1, sy, sx, 1, sx < 0 ? -sx*baseHeight : 0, sy < 0 ? -sy*baseWidth : 0);
