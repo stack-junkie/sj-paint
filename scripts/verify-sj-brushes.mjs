@@ -22,6 +22,13 @@ export async function verifySjBrushes(page, check) {
       const moves = []; const recorder = { move: (x, y) => moves.push([x, y]), end: () => moves.push('end') }, steady = stabilized(recorder, 10);
       for (let x = 0; x <= 100; x += 5) steady.move(x, x / 5 % 2 ? 10 : -10, .5); steady.end();
       const smooth = moves.slice(1, -2).map(([, y]) => Math.abs(y));
+      const { symmetryMatrices, SYMMETRY_MODES } = await import('/src/sj-brushes.js');
+      const mirrored = mode => paint(SJ_BRUSHES.find(b => b.id === 'splatter'), { mirrors: symmetryMatrices(mode, 200, 80), size: 14 }, [[20, 15], [70, 30]]);
+      // Counts pixels whose mirror image differs by more than antialiasing can explain.
+      const same = (image, map) => { let off = 0; for (let y = 0; y < 80; y++) for (let x = 0; x < 200; x++) { const [mx, my] = map(x, y); if (Math.abs(image.data[(y * 200 + x) * 4 + 3] - image.data[(my * 200 + mx) * 4 + 3]) > 48) off++; } return off; };
+      const leftRight = mirrored('vertical'), four = mirrored('both'), ink = image => image.data.reduce((sum, v, i) => sum + (i % 4 === 3 && v > 0 ? 1 : 0), 0);
+      const symmetry = { modes: SYMMETRY_MODES.map(([id]) => [id, symmetryMatrices(id, 200, 80)?.length ?? 0]), leftRight: same(leftRight, (x, y) => [199 - x, y]), notTopBottom: same(leftRight, (x, y) => [x, 79 - y]),
+        four: same(four, (x, y) => [199 - x, y]) + same(four, (x, y) => [x, 79 - y]), rightSide: ink(leftRight) > ink(paint(SJ_BRUSHES.find(b => b.id === 'splatter'), { size: 14 }, [[20, 15], [70, 30]])) * 1.8 };
       const storage = { value: JSON.stringify([{ id: 'custom-1', label: 'Mine', tip: 'star', spacing: 9999 }, { id: 'ink-pen', label: 'Fake' }, null]), getItem() { return this.value; } };
       return { count: SJ_BRUSHES.length, unique: new Set(SJ_BRUSHES.map(b => b.id)).size, groups: [...new Set(SJ_BRUSHES.map(b => b.group))], normalized: SJ_BRUSHES.every(b => JSON.stringify(normalizeBrush(b)) === JSON.stringify(b)),
         clamped: normalizeBrush({ tip: 'nope', spacing: 9999, flow: -5, hardness: 'x', extra: 1 }), fields: BRUSH_FIELDS.length,
@@ -30,6 +37,7 @@ export async function verifySjBrushes(page, check) {
         grainHoles: grainRow.filter(a => a === 0).length, grainInk: grainRow.filter(a => a > 200).length, keptCorner: at(kept, 5, 5), keptStroke: at(kept, 120, 40),
         untouched: (() => { const c = document.createElement('canvas').getContext('2d'); const s = createSjStroke(c, plain, { opacity: 0 }); s.move(5, 5); s.end(); return c.getImageData(5, 5, 1, 1).data[3]; })(),
         smoothMax: Math.max(...smooth), lastMove: moves.at(-2), ended: moves.at(-1), passthrough: stabilized(recorder, 0) === recorder,
+        symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
     check('thirty SJ brushes are registered in six groups with unique ids and complete settings', unit.count === 30 && unit.unique === 30 && unit.groups.join() === 'Ink,Paint,Dry,Spray,Stamps,Effects' && unit.normalized, unit);
@@ -42,6 +50,8 @@ export async function verifySjBrushes(page, check) {
     check('the pixel brush paints only whole opaque pixels', unit.pixelAlphas.join() === '0,255', unit.pixelAlphas);
     check('the rainbow brush cycles colors even from black, and chalk shows paper grain', unit.hues >= 4 && unit.grainHoles > 20 && unit.grainInk > 20, { hues: unit.hues, holes: unit.grainHoles, ink: unit.grainInk });
     check('the stabilizer smooths a zigzag, still reaches the last point and is skipped at zero', unit.smoothMax < 6 && unit.lastMove.join() === '100,-10' && unit.ended === 'end' && unit.passthrough, unit);
+    check('symmetry paints exact mirrored copies, also for brushes with random scatter', unit.symmetry.modes.map(m => m.join(':')).join() === 'off:0,vertical:2,horizontal:2,both:4,radial-6:6,radial-8:8,kaleidoscope:8' &&
+      unit.symmetry.leftRight <= 4 && unit.symmetry.notTopBottom > 40 && unit.symmetry.four <= 8 && unit.symmetry.rightSide, unit.symmetry);
     check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
 
     await page.evaluate(() => { localStorage.removeItem('sj-brushes'); const d = paintApp.doc; d.newDocument(200, 120); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; });
@@ -66,6 +76,15 @@ export async function verifySjBrushes(page, check) {
     check('choosing a brush and dragging paints a stroke in the primary color as one undo step', drawn.name === 'Fineliner' && drawn.on.join() === '255,0,0,255' && drawn.off.join() !== '255,0,0,255' && drawn.undo === history + 1 && undone !== '255,0,0,255', { drawn, undone });
     await page.locator('#sj-stabilizer').fill('12'); await frame();
     check('the stabilizer slider sets the stabilizer', await page.evaluate(() => paintApp.state.sjStabilizer === 12));
+
+    await page.locator('#sj-symmetry').selectOption('vertical'); await frame();
+    const guide = await page.evaluate(() => { const o = document.querySelector('#overlay'), c = o.getContext('2d'), sx = o.width / o.getBoundingClientRect().width; let lit = 0;
+      for (let y = 0; y < o.height; y++) if (c.getImageData(Math.round(100 * sx), y, 1, 1).data[3]) lit++; return { lit, height: o.height }; });
+    await page.mouse.move(box.x + 30, box.y + 30); await page.mouse.down(); await page.mouse.move(box.x + 60, box.y + 30, { steps: 6 }); await page.mouse.up(); await frame();
+    const twin = await page.evaluate(() => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'); return { left: c.getImageData(45, 30, 1, 1).data[3], right: c.getImageData(154, 30, 1, 1).data[3], middle: c.getImageData(100, 30, 1, 1).data[3] }; });
+    await page.evaluate(() => paintApp.doc.undo()); await page.locator('#sj-symmetry').selectOption('off'); await frame();
+    check('choosing a symmetry shows a guide and a stroke on one side also paints the other', guide.lit > guide.height / 4 && twin.left === 255 && twin.right === 255 && twin.middle === 0 &&
+      await page.evaluate(() => paintApp.doc.activeLayer.canvas.getContext('2d').getImageData(154, 30, 1, 1).data[3] === 0), { guide, twin });
 
     await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
     const editor = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, name: document.querySelector('#dialog input[name="label"]').value, spacing: document.querySelector('#dialog input[name="spacing"]').value,
