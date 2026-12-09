@@ -71,6 +71,8 @@ import { verifySjBrushes } from './verify-sj-brushes.mjs';
 import { verifySjGradient } from './verify-sj-gradient.mjs';
 import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
+import { verifySjHistory } from './verify-sj-history.mjs';
+import { verifySjSnap } from './verify-sj-snap.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -150,6 +152,8 @@ try{
  await verifySjGradient(page,check);
  await verifySjLayers(page,check);
  await verifySjFill(page,check);
+ await verifySjHistory(page,check);
+ await verifySjSnap(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

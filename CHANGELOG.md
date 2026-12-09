@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.13.0] - Unreleased
+
+- History panel: a list of the undo steps by name. Click a step to go back or forward to it.
+- Snap shapes: with the toggle on, hold still at the end of a pencil or brush stroke to turn it into a clean line, arc, triangle, rectangle, polygon, circle or ellipse.
+
 ## [0.12.0] - Unreleased
 
 - Line art fill: a fill that does not leak through small gaps in the lines, with options to expand under the lines and to read the lines from all layers.
