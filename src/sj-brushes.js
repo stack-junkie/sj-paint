@@ -137,7 +137,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const size = Math.max(1, Number.isFinite(options.size) ? options.size : 8);
   const opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
   const random = randomSource(options.seed ?? Math.floor(Math.random() * 4294967296));
-  const transform = ctx.getTransform();
+  const transform = ctx.getTransform(), mirrors = options.mirrors?.length ? options.mirrors : [null];
   const [hue, saturation, lightness] = hsl(color), vivid = brush.rainbow > 0 || brush.hueVary >= 90, tinted = vivid || brush.hueVary > 0;
   const tipRadius = size * brush.tipSize / 200, glow = size * brush.glow / 100;
   const hairs = Array.from({ length: 16 }, () => { const a = random() * TAU, d = Math.sqrt(random()); return [Math.cos(a) * d, Math.sin(a) * d, .07 + random() * .11]; });
@@ -147,10 +147,10 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     base = makeSurface(ctx.canvas); paint = makeSurface(ctx.canvas);
     base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
   }
-  function markDirty(x, y, radius) {
-    const xs = [], ys = [];
+  function markDirty(x, y, radius, mirror) {
+    const xs = [], ys = [], matrix = mirror ? transform.multiply(mirror) : transform;
     for (const [px, py] of [[x - radius, y - radius], [x + radius, y - radius], [x - radius, y + radius], [x + radius, y + radius]]) {
-      xs.push(transform.a * px + transform.c * py + transform.e); ys.push(transform.b * px + transform.d * py + transform.f);
+      xs.push(matrix.a * px + matrix.c * py + matrix.e); ys.push(matrix.b * px + matrix.d * py + matrix.f);
     }
     const box = { left: Math.floor(Math.min(...xs)) - 2, top: Math.floor(Math.min(...ys)) - 2, right: Math.ceil(Math.max(...xs)) + 2, bottom: Math.ceil(Math.max(...ys)) + 2 };
     dirty = dirty ? { left: Math.min(dirty.left, box.left), top: Math.min(dirty.top, box.top), right: Math.max(dirty.right, box.right), bottom: Math.max(dirty.bottom, box.bottom) } : box;
@@ -167,8 +167,12 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const alpha = brush.flow / 100 * (1 - brush.flowVary / 100 * random());
     const shift = (random() * 2 - 1) * brush.hueVary + brush.rainbow * travel / size * 3.6;
     const paintColor = tinted ? `hsl(${((hue + shift) % 360 + 360) % 360} ${vivid ? Math.max(saturation, 90) : saturation}% ${vivid ? clamp(lightness, 40, 62) : lightness}%)` : color;
+    const drops = brush.tip === 'splat' ? Array.from({ length: 6 }, () => [random() * TAU, .5 + random() * .45, .08 + random() * .2]) : [];
+    // Every mirror draws the same stamp, so the copies match exactly.
+    for (const mirror of mirrors) {
     context.save();
     try {
+      if (mirror) context.transform(mirror.a, mirror.b, mirror.c, mirror.d, mirror.e, mirror.f);
       context.globalAlpha = alpha; context.fillStyle = paintColor;
       if (glow) { context.shadowColor = paintColor; context.shadowBlur = glow * scale; }
       if (brush.tip === 'pixel') {
@@ -179,7 +183,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         if (brush.tip === 'bristle') { for (const [hx, hy, hr] of hairs) { context.beginPath(); context.arc(hx, hy, hr, 0, TAU); context.fill(); } }
         else if (brush.tip === 'splat') {
           context.beginPath(); context.arc(0, 0, .55, 0, TAU); context.fill();
-          for (let n = 0; n < 6; n++) { const a = random() * TAU, d = .5 + random() * .45, r = .08 + random() * .2; context.beginPath(); context.arc(Math.cos(a) * d, Math.sin(a) * d, r, 0, TAU); context.fill(); }
+          for (const [a, d, r] of drops) { context.beginPath(); context.arc(Math.cos(a) * d, Math.sin(a) * d, r, 0, TAU); context.fill(); }
         } else {
           if (brush.tip === 'round' && brush.hardness < 100) {
             const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
@@ -191,7 +195,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         }
       }
     } finally { context.restore(); }
-    const box = markDirty(cx, cy, radius * 1.45 + glow * 2 + 1);
+    const box = markDirty(cx, cy, radius * 1.45 + glow * 2 + 1, mirror);
     if (brush.grain) {
       context.save();
       try {
@@ -199,6 +203,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         context.fillStyle = context.createPattern(grainTile(brush.grain), 'repeat');
         context.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
       } finally { context.restore(); }
+    }
     }
   }
   function dab(x, y, pressure, direction) {
@@ -251,6 +256,17 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     base = paint = undefined;
   }
   return { move, end };
+}
+
+export const SYMMETRY_MODES = [['off', 'Off'], ['vertical', 'Left and right'], ['horizontal', 'Top and bottom'], ['both', 'Four way'], ['radial-6', 'Radial, 6'], ['radial-8', 'Radial, 8'], ['kaleidoscope', 'Kaleidoscope, 8']];
+/** The copies a symmetry mode paints, as matrices about the middle of a width by height picture. */
+export function symmetryMatrices(mode, width, height) {
+  const about = matrix => new DOMMatrix().translate(width / 2, height / 2).multiply(matrix).translate(-width / 2, -height / 2);
+  const flipX = new DOMMatrix([-1, 0, 0, 1, 0, 0]), flipY = new DOMMatrix([1, 0, 0, -1, 0, 0]);
+  const turns = count => Array.from({ length: count }, (_, i) => new DOMMatrix().rotate(i * 360 / count));
+  const list = mode === 'vertical' ? [new DOMMatrix(), flipX] : mode === 'horizontal' ? [new DOMMatrix(), flipY] : mode === 'both' ? [new DOMMatrix(), flipX, flipY, flipX.multiply(flipY)] :
+    mode === 'radial-6' ? turns(6) : mode === 'radial-8' ? turns(8) : mode === 'kaleidoscope' ? turns(4).flatMap(turn => [turn, turn.multiply(flipX)]) : null;
+  return list ? list.map(about) : null;
 }
 
 /** Make a stroke lag behind the pointer by up to `radius`, which smooths shaky lines. */

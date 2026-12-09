@@ -4,6 +4,7 @@ import { EFFECTS } from './sj-effects.js';
 export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
+  { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
 ];

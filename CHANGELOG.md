@@ -2,6 +2,12 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.9.0] - Unreleased
+
+- Gradient tool: drag from the first color to the second. Linear, radial and reflected types, with an option to fade to transparent.
+- Symmetry for SJ brushes: left and right, top and bottom, four way, radial and kaleidoscope, with guides on the canvas.
+- The SJ bar keeps its options and the Customize button in view when the tool list is wider than the window.
+
 ## [0.8.0] - Unreleased
 
 - SJ brushes: a new tool with 30 brushes in six groups (ink, paint, dry media, spray, stamps and effects), chosen from a menu with stroke samples.
