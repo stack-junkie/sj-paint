@@ -36,7 +36,7 @@ Things Microsoft Paint does not have:
 - 30 SJ brushes with a brush editor, stroke smoothing and symmetry. Gradients and snap shapes.
 - Pixel art: pixel pen, pixel scale and palette from picture.
 - 19 adjustments and filters with previews.
-- Layer blend modes, alpha lock and clipping.
+- Layer blend modes, alpha lock, clipping, masks and groups.
 - History panel.
 - Vectorize to SVG, export PSD and ICO, and open PSD and ICO files.
 - Local AI that runs on your CPU with no account: remove background, object select and generative erase. Models are downloaded on first setup from **AI > Set up local AI**.

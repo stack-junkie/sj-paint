@@ -97,7 +97,8 @@ test('file boundaries report actual bytes only after successful saves and retain
     assert.equal(result.encodedBytes, saved.bytes.length); approximately(readImageResolution(Uint8Array.from(saved.bytes)), expected);
     result = await saveProjectFile({ ...project, resolution: expected });
     assert.equal(result.encodedBytes, Buffer.byteLength(saved.text)); assert.deepEqual(JSON.parse(saved.text).resolution, expected);
-    const doc = { width: 2, height: 1, background: null, resolution: expected, layers: [{ name: 'A', visible: true, opacity: 1, canvas }] };
+    const doc = { width: 2, height: 1, background: null, resolution: expected, layers: [{ name: 'A', visible: true, opacity: 1, canvas }],
+      layerShown: layer => layer.visible, layerOpacity: layer => layer.opacity, layerCanvas: layer => layer.canvas };
     result = await savePaintFile(doc); assert.equal(result.encodedBytes, saved.bytes.length); assert.deepEqual((await readPaint(saved.bytes)).resolution, expected);
     canceled = true;
     assert.equal(await saveImageFile(pngCanvas), null); assert.equal(await saveProjectFile(project), null); assert.equal(await savePaintFile(doc), null);
