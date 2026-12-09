@@ -11,7 +11,7 @@ export async function verifySjEffects(page, check) {
       const run = (id, pixels, values) => { const target = image(pixels); fx(id).apply(target, values); return [...target.data]; };
       const defaults = effect => Object.fromEntries(effect.params.map(p => [p.name, p.value]));
       const sample = [[200, 100, 50, 255], [10, 20, 30, 128], [0, 0, 0, 0], [255, 255, 255, 255]];
-      const neutral = EFFECTS.filter(effect => !['black-white', 'sepia', 'threshold', 'posterize', 'reduce-colors'].includes(effect.id))
+      const neutral = EFFECTS.filter(effect => effect.group === 'Adjust' && !['black-white', 'sepia', 'threshold', 'posterize', 'reduce-colors'].includes(effect.id))
         .map(effect => [effect.id, run(effect.id, sample, defaults(effect)).join() === sample.flat().join()]);
       const gradient = Array.from({ length: 256 }, (_, v) => [v, 255 - v, (v * 7) % 256, v % 5 ? 255 : 0]);
       const reduced = id => { const target = { width: 16, height: 16, data: new Uint8ClampedArray(gradient.flat()) }; fx('reduce-colors').apply(target, { colors: 6, dither: id });
@@ -31,6 +31,46 @@ export async function verifySjEffects(page, check) {
     check('reduce colors keeps to the chosen number of colors with every dither and keeps alpha', [unit.none, unit.diffusion, unit.pattern].every(r => r.colors <= 6 && r.colors >= 2 && r.alphaKept),
       { none: unit.none, diffusion: unit.diffusion, pattern: unit.pattern });
     check('reduce colors keeps exact colors when the picture has fewer than asked for', unit.exact.join('|') === '0,0,255|0,255,0|255,0,0', unit.exact);
+
+    // Filters.
+    const filters = await page.evaluate(async () => {
+      const { EFFECTS } = await import('/src/sj-effects.js');
+      const fx = id => EFFECTS.find(effect => effect.id === id);
+      const grid = (width, height, paint) => { const data = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4); return { width, height, data }; };
+      const at = (image, x, y) => [...image.data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4)];
+      const run = (id, image, values, scale) => { fx(id).apply(image, values, scale); return image; };
+      const dot = () => grid(9, 9, (x, y) => x === 4 && y === 4 ? [255, 255, 255, 255] : [0, 0, 0, 255]);
+      const blurred = run('blur', dot(), { radius: 4 });
+      const half = run('blur', grid(24, 4, x => x < 12 ? [255, 0, 0, 255] : [0, 0, 0, 0]), { radius: 4 });
+      const blocks = run('pixelate', grid(4, 4, (x, y) => [x * 60, y * 60, 0, 255]), { size: 2 });
+      const scaled = run('pixelate', grid(8, 8, (x, y) => [x * 30, y * 30, 0, 255]), { size: 8 }, .5);
+      const noisy = () => [...run('noise', grid(6, 6, () => [120, 120, 120, 200]), { amount: 30, color: true }).data];
+      const island = () => grid(11, 11, (x, y) => x === 5 && y === 5 ? [255, 0, 0, 255] : [0, 0, 0, 0]);
+      const outlined = run('outline', island(), { width: 2, color: '#0000ff' });
+      const shaded = run('shadow', grid(9, 9, (x, y) => x === 2 && y === 2 ? [255, 0, 0, 255] : [0, 0, 0, 0]), { x: 3, y: 3, blur: 0, opacity: 100, color: '#000000' });
+      const vignette = run('vignette', grid(21, 21, () => [200, 200, 200, 255]), { amount: 100, size: 20 });
+      const flat = () => grid(6, 6, () => [90, 140, 200, 255]);
+      const a = noisy(), b = noisy();
+      return { groups: EFFECTS.filter(effect => effect.group === 'Filter').map(effect => effect.id),
+        blurCenter: at(blurred, 4, 4), blurNear: at(blurred, 3, 4), halfEdge: at(half, 13, 2), halfFar: at(half, 0, 2),
+        blocks: [at(blocks, 0, 0), at(blocks, 1, 1), at(blocks, 2, 2), at(blocks, 3, 3)], scaled: [at(scaled, 0, 0), at(scaled, 3, 3), at(scaled, 4, 4)],
+        noiseSame: a.join() === b.join(), noiseChanged: a.some((v, i) => i % 4 < 3 && v !== 120), noiseAlpha: a.every((v, i) => i % 4 < 3 || v === 200),
+        outline: { center: at(outlined, 5, 5), ring: at(outlined, 7, 5), far: at(outlined, 0, 0) }, shadow: { source: at(shaded, 2, 2), cast: at(shaded, 5, 5), empty: at(shaded, 8, 0) },
+        vignette: { center: at(vignette, 10, 10), corner: at(vignette, 0, 0) }, edges: at(run('edges', flat(), { strength: 2, invert: true }), 3, 3),
+        emboss: at(run('emboss', flat(), { strength: 3 }), 3, 3), sharpen: at(run('sharpen', flat(), { amount: 0, radius: 2 }), 3, 3), motion: at(run('motion-blur', dot(), { distance: 4, angle: 0 }), 3, 4) };
+    });
+    check('ten filters are registered', filters.groups.join() === 'blur,motion-blur,sharpen,noise,pixelate,emboss,edges,outline,shadow,vignette', filters.groups);
+    check('blur spreads light, keeps opaque pixels opaque and does not darken colors at transparent edges', filters.blurCenter[0] < 255 && filters.blurNear[0] > 0 && filters.blurCenter[3] === 255 &&
+      filters.halfEdge[0] === 255 && filters.halfEdge[1] === 0 && filters.halfEdge[3] > 0 && filters.halfEdge[3] < 255 && filters.halfFar.join() === '255,0,0,255', filters);
+    check('pixelate makes uniform blocks and follows the preview scale', filters.blocks[0].join() === filters.blocks[1].join() && filters.blocks[2].join() === filters.blocks[3].join() &&
+      filters.blocks[0].join() !== filters.blocks[2].join() && filters.scaled[0].join() === filters.scaled[1].join() && filters.scaled[0].join() !== filters.scaled[2].join(), filters);
+    check('noise is repeatable, changes colors and keeps alpha', filters.noiseSame && filters.noiseChanged && filters.noiseAlpha);
+    check('outline surrounds a shape in the chosen color without changing it', filters.outline.center.join() === '255,0,0,255' && filters.outline.ring.join() === '0,0,255,255' && filters.outline.far[3] === 0, filters.outline);
+    check('drop shadow casts an offset shadow and leaves the shape alone', filters.shadow.source.join() === '255,0,0,255' && filters.shadow.cast.join() === '0,0,0,255' && filters.shadow.empty[3] === 0, filters.shadow);
+    check('vignette darkens corners and keeps the center', filters.vignette.center.join() === '200,200,200,255' && filters.vignette.corner[0] < 20, filters.vignette);
+    check('find edges, emboss, sharpen and motion blur give the expected result on simple pictures', filters.edges.join() === '255,255,255,255' && filters.emboss.join() === '128,128,128,255' &&
+      filters.sharpen.join() === '90,140,200,255' && filters.motion[0] > 0 && filters.motion[0] < 255, filters);
 
     // The dialog.
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(80, 60); paintApp.setZoom(1); d.begin('Test art'); const c = d.activeLayer.canvas.getContext('2d');
@@ -75,6 +115,15 @@ export async function verifySjEffects(page, check) {
     const counted = await page.evaluate(() => { const d = paintApp.doc.activeLayer.canvas.getContext('2d').getImageData(0, 0, 80, 60).data, colors = new Set(); let clear = 0;
       for (let i = 0; i < d.length; i += 4) { if (d[i + 3]) colors.add(d.slice(i, i + 3).join()); else clear++; } return { colors: [...colors].sort(), clear }; });
     check('Reduce colors applies the chosen count and leaves empty areas empty', counted.colors.join('|') === '100,100,100|200,100,50' && counted.clear === 20 * 60, counted);
+    // A filter with a color and a width, through the dialog.
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(60, 60); d.begin('Shape'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(20, 20, 20, 20); d.commit(); });
+    await frame();
+    await page.locator('#sj-bar [data-action="fx-outline"]').click(); await frame();
+    await page.locator('#dialog input[name="color"]').fill('#00ff00'); await page.locator('#dialog input[data-for="width"]').fill('3'); await frame();
+    const preview = await page.evaluate(() => [...document.querySelector('#fx-after').getContext('2d').getImageData(18, 30, 1, 1).data]);
+    await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const ring = await pixel(18, 30), body = await pixel(30, 30), beyond = await pixel(10, 30);
+    check('Outline previews and applies with its color and width controls', preview.join() === '0,255,0,255' && ring.join() === '0,255,0,255' && body.join() === '255,0,0,255' && beyond[3] === 0, { preview, ring, body, beyond });
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
     await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);

@@ -1,4 +1,5 @@
-// SJ Paint adjustments. Each effect edits RGBA pixels in place and leaves alpha alone.
+// SJ Paint adjustments and filters. Each effect edits RGBA pixels in place.
+// Adjustments leave alpha alone. Outline and Drop shadow add pixels around what is there.
 // `image` is an ImageData-like object: { data, width, height }.
 const clamp = value => value < 0 ? 0 : value > 255 ? 255 : value;
 const perPixel = (image, change) => {
@@ -103,7 +104,168 @@ export function mapToPalette(image, palette, dither = 'none') {
   }
 }
 
-export const EFFECTS = [
+// Filters work on premultiplied floats so that transparent pixels do not bleed color.
+const premultiplied = ({ data }) => {
+  const out = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i += 4) { const a = data[i + 3] / 255; out[i] = data[i] * a; out[i + 1] = data[i + 1] * a; out[i + 2] = data[i + 2] * a; out[i + 3] = data[i + 3]; }
+  return out;
+};
+const store = (image, values) => {
+  const { data } = image;
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = values[i + 3], a = alpha / 255;
+    data[i] = a ? values[i] / a : 0; data[i + 1] = a ? values[i + 1] / a : 0; data[i + 2] = a ? values[i + 2] / a : 0; data[i + 3] = alpha;
+  }
+};
+/** Box blur `values` (4 floats per pixel) `passes` times. Three passes are close to a Gaussian. */
+function blurValues(values, width, height, radius, passes = 3) {
+  radius = Math.round(radius);
+  if (radius < 1) return values;
+  let source = values, target = new Float32Array(values.length);
+  const span = radius * 2 + 1;
+  const pass = (count, lines, step, lineStep) => {
+    for (let line = 0; line < lines; line++) for (let c = 0; c < 4; c++) {
+      const start = line * lineStep + c;
+      let sum = 0;
+      for (let k = -radius; k <= radius; k++) sum += source[start + Math.max(0, Math.min(count - 1, k)) * step];
+      for (let k = 0; k < count; k++) {
+        target[start + k * step] = sum / span;
+        sum += source[start + Math.min(count - 1, k + radius + 1) * step] - source[start + Math.max(0, k - radius) * step];
+      }
+    }
+    [source, target] = [target, source];
+  };
+  for (let n = 0; n < passes; n++) { pass(width, height, 4, width * 4); pass(height, width, width * 4, 4); }
+  return source;
+}
+function convolve(image, kernel, bias = 0) {
+  const { data, width, height } = image, source = new Uint8ClampedArray(data);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    if (!source[i + 3]) continue;
+    for (let c = 0; c < 3; c++) {
+      let sum = bias;
+      for (let ky = -1; ky <= 1; ky++) for (let kx = -1; kx <= 1; kx++) {
+        const j = (Math.max(0, Math.min(height - 1, y + ky)) * width + Math.max(0, Math.min(width - 1, x + kx))) * 4;
+        sum += (source[j + 3] ? source[j + c] : source[i + c]) * kernel[(ky + 1) * 3 + kx + 1];
+      }
+      data[i + c] = sum;
+    }
+  }
+}
+const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const color = (name, label, value) => ({ name, label, value, type: 'color' });
+const check = (name, label, value) => ({ name, label, value, type: 'check' });
+// Distance sliders are in picture pixels. `scale` shrinks them for a scaled-down preview.
+const px = (value, scale) => value * scale;
+
+const FILTERS = [
+  { id: 'blur', label: 'Blur', icon: 'fx-blur', params: [slider('radius', 'Radius', 1, 60, 4, 'px')],
+    apply(image, { radius }, scale = 1) { store(image, blurValues(premultiplied(image), image.width, image.height, px(radius, scale) / 2)); } },
+  { id: 'motion-blur', label: 'Motion blur', icon: 'fx-motion', params: [slider('distance', 'Distance', 2, 60, 12, 'px'), slider('angle', 'Angle', 0, 180, 0, '°')],
+    apply(image, { distance, angle }, scale = 1) {
+      const { width, height } = image, source = premultiplied(image), out = new Float32Array(source.length);
+      const steps = Math.max(1, Math.round(px(distance, scale))), dx = Math.cos(angle * Math.PI / 180), dy = -Math.sin(angle * Math.PI / 180);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        for (let n = 0; n <= steps; n++) {
+          const t = n - steps / 2, sx = Math.max(0, Math.min(width - 1, Math.round(x + dx * t))), sy = Math.max(0, Math.min(height - 1, Math.round(y + dy * t))), j = (sy * width + sx) * 4;
+          out[i] += source[j]; out[i + 1] += source[j + 1]; out[i + 2] += source[j + 2]; out[i + 3] += source[j + 3];
+        }
+        for (let c = 0; c < 4; c++) out[i + c] /= steps + 1;
+      }
+      store(image, out);
+    } },
+  { id: 'sharpen', label: 'Sharpen', icon: 'fx-sharpen', params: [slider('amount', 'Amount', 0, 300, 100, '%'), slider('radius', 'Radius', 1, 20, 2, 'px')],
+    apply(image, { amount, radius }, scale = 1) {
+      const { data } = image, soft = { data: new Uint8ClampedArray(data), width: image.width, height: image.height };
+      store(soft, blurValues(premultiplied(soft), image.width, image.height, Math.max(1, px(radius, scale) / 2)));
+      const k = amount / 100;
+      perPixel(image, (d, i) => { for (let c = 0; c < 3; c++) d[i + c] = d[i + c] + (d[i + c] - (soft.data[i + 3] ? soft.data[i + c] : d[i + c])) * k; });
+    } },
+  { id: 'noise', label: 'Add noise', icon: 'fx-noise', params: [slider('amount', 'Amount', 0, 100, 20, '%'), check('color', 'Colored noise', false)],
+    apply(image, { amount, color: colored }) {
+      let seed = 0x9e3779b9;
+      const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      const range = amount * 2.55;
+      perPixel(image, (d, i) => {
+        const shared = (random() - .5) * 2 * range;
+        for (let c = 0; c < 3; c++) d[i + c] = d[i + c] + (colored ? (random() - .5) * 2 * range : shared);
+      });
+    } },
+  { id: 'pixelate', label: 'Pixelate', icon: 'fx-pixelate', params: [slider('size', 'Block size', 2, 100, 8, 'px')],
+    apply(image, { size }, scale = 1) {
+      const { width, height } = image, block = Math.max(1, Math.round(px(size, scale))), values = premultiplied(image);
+      if (block < 2) return;
+      for (let by = 0; by < height; by += block) for (let bx = 0; bx < width; bx += block) {
+        const sum = [0, 0, 0, 0]; let count = 0;
+        for (let y = by; y < Math.min(height, by + block); y++) for (let x = bx; x < Math.min(width, bx + block); x++) { const i = (y * width + x) * 4; for (let c = 0; c < 4; c++) sum[c] += values[i + c]; count++; }
+        for (let y = by; y < Math.min(height, by + block); y++) for (let x = bx; x < Math.min(width, bx + block); x++) { const i = (y * width + x) * 4; for (let c = 0; c < 4; c++) values[i + c] = sum[c] / count; }
+      }
+      store(image, values);
+    } },
+  { id: 'emboss', label: 'Emboss', icon: 'fx-emboss', params: [slider('strength', 'Strength', 1, 10, 3)],
+    apply(image, { strength }) { const k = strength / 2; convolve(image, [-k, -k / 2, 0, -k / 2, 0, k / 2, 0, k / 2, k], 128); perPixel(image, (d, i) => { d[i] = d[i + 1] = d[i + 2] = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; }); } },
+  { id: 'edges', label: 'Find edges', icon: 'fx-edges', params: [slider('strength', 'Strength', 1, 10, 2), check('invert', 'Dark lines on white', true)],
+    apply(image, { strength, invert }) {
+      const { data, width, height } = image, gray = new Float32Array(width * height);
+      for (let p = 0; p < gray.length; p++) gray[p] = .299 * data[p * 4] + .587 * data[p * 4 + 1] + .114 * data[p * 4 + 2];
+      const at = (x, y) => gray[Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))];
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (!data[i + 3]) continue;
+        const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
+        const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
+        const edge = Math.min(255, Math.hypot(gx, gy) * strength / 4);
+        data[i] = data[i + 1] = data[i + 2] = invert ? 255 - edge : edge;
+      }
+    } },
+  { id: 'outline', label: 'Outline', icon: 'fx-outline', params: [slider('width', 'Width', 1, 40, 4, 'px'), color('color', 'Color', '#000000')],
+    apply(image, { width: thickness, color: hex }, scale = 1) {
+      const { data, width, height } = image, limit = Math.max(1, px(thickness, scale)) * 3, far = 1e9, distance = new Float32Array(width * height);
+      for (let p = 0; p < distance.length; p++) distance[p] = data[p * 4 + 3] >= 128 ? 0 : far;
+      const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const p = y * width + x; relax(p, x, y, -1, 0, 3); relax(p, x, y, 0, -1, 3); relax(p, x, y, -1, -1, 4); relax(p, x, y, 1, -1, 4); }
+      for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) { const p = y * width + x; relax(p, x, y, 1, 0, 3); relax(p, x, y, 0, 1, 3); relax(p, x, y, 1, 1, 4); relax(p, x, y, -1, 1, 4); }
+      const [r, g, b] = rgb(hex);
+      for (let p = 0; p < distance.length; p++) {
+        if (distance[p] > limit) continue;
+        const i = p * 4, a = data[i + 3] / 255;
+        data[i] = data[i] * a + r * (1 - a); data[i + 1] = data[i + 1] * a + g * (1 - a); data[i + 2] = data[i + 2] * a + b * (1 - a); data[i + 3] = 255;
+      }
+    } },
+  { id: 'shadow', label: 'Drop shadow', icon: 'fx-shadow',
+    params: [slider('x', 'Offset right', -100, 100, 8, 'px'), slider('y', 'Offset down', -100, 100, 8, 'px'), slider('blur', 'Softness', 0, 60, 6, 'px'), slider('opacity', 'Opacity', 0, 100, 60, '%'), color('color', 'Color', '#000000')],
+    apply(image, { x, y, blur, opacity, color: hex }, scale = 1) {
+      const { data, width, height } = image, dx = Math.round(px(x, scale)), dy = Math.round(px(y, scale));
+      let shade = new Float32Array(width * height * 4);
+      for (let py = 0; py < height; py++) for (let qx = 0; qx < width; qx++) {
+        const sx = qx - dx, sy = py - dy;
+        if (sx >= 0 && sy >= 0 && sx < width && sy < height) shade[(py * width + qx) * 4 + 3] = data[(sy * width + sx) * 4 + 3];
+      }
+      shade = blurValues(shade, width, height, px(blur, scale) / 2);
+      const [r, g, b] = rgb(hex), strength = opacity / 100;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3] / 255, s = shade[i + 3] / 255 * strength * (1 - a), total = a + s;
+        if (!total) continue;
+        data[i] = (data[i] * a + r * s) / total; data[i + 1] = (data[i + 1] * a + g * s) / total; data[i + 2] = (data[i + 2] * a + b * s) / total; data[i + 3] = Math.round(total * 255);
+      }
+    } },
+  { id: 'vignette', label: 'Vignette', icon: 'fx-vignette', params: [slider('amount', 'Amount', 0, 100, 50, '%'), slider('size', 'Clear area', 0, 100, 50, '%')],
+    apply(image, { amount, size }) {
+      const { data, width, height } = image, cx = (width - 1) / 2, cy = (height - 1) / 2, reach = Math.hypot(cx, cy) || 1, inner = size / 100, k = amount / 100;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (!data[i + 3]) continue;
+        let t = (Math.hypot(x - cx, y - cy) / reach - inner) / Math.max(.001, 1 - inner);
+        t = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+        const keep = 1 - k * t;
+        data[i] *= keep; data[i + 1] *= keep; data[i + 2] *= keep;
+      }
+    } },
+];
+
+const ADJUSTMENTS = [
   { id: 'brightness', label: 'Brightness and contrast', icon: 'fx-brightness',
     params: [slider('brightness', 'Brightness', -100, 100, 0), slider('contrast', 'Contrast', -100, 100, 0)],
     apply(image, { brightness, contrast }) {
@@ -155,3 +317,5 @@ export const EFFECTS = [
       { name: 'dither', label: 'Dither', value: 'none', options: [['none', 'None'], ['diffusion', 'Diffusion'], ['pattern', 'Pattern']] }],
     apply(image, { colors, dither }) { mapToPalette(image, buildPalette(image, colors), dither); } },
 ];
+
+export const EFFECTS = [...ADJUSTMENTS.map(effect => ({ ...effect, group: 'Adjust' })), ...FILTERS.map(effect => ({ ...effect, group: 'Filter' }))];

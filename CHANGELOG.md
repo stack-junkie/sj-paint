@@ -2,6 +2,10 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.6.0] - Unreleased
+
+- SJ filters: blur, motion blur, sharpen, add noise, pixelate, emboss, find edges, outline, drop shadow and vignette. They use the same before and after dialog as the adjustments.
+
 ## [0.5.0] - Unreleased
 
 - SJ adjustments: brightness and contrast, hue and saturation, temperature and tint, black and white, sepia, threshold and posterize. Each opens a dialog with before and after previews.
