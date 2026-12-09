@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
 
-function randomSource(seed) {
+export function randomSource(seed) {
   let state = 2166136261;
   for (const character of String(seed)) {
     state = Math.imul(state ^ character.charCodeAt(0), 16777619);
@@ -28,7 +28,7 @@ function randomSource(seed) {
   };
 }
 
-function makeSurface(canvas) {
+export function makeSurface(canvas) {
   const surface = typeof OffscreenCanvas !== 'undefined'
     ? new OffscreenCanvas(canvas.width, canvas.height)
     : (canvas.ownerDocument ?? globalThis.document).createElement('canvas');

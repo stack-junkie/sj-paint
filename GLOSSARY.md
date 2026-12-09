@@ -20,6 +20,10 @@ _Avoid_: extra, extension, bonus feature
 The compact bar below the Paint ribbon that holds **SJ Paint tools**. The owner chooses which tools it shows.
 _Avoid_: second ribbon, extras bar
 
+**SJ brushes**:
+The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own brushes stay in the Brushes menu on the ribbon.
+_Avoid_: extra brushes, custom brush tool
+
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
