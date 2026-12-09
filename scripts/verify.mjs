@@ -69,6 +69,7 @@ import { verifySjEffects } from './verify-sj-effects.mjs';
 import { verifySjVectorize } from './verify-sj-vectorize.mjs';
 import { verifySjBrushes } from './verify-sj-brushes.mjs';
 import { verifySjGradient } from './verify-sj-gradient.mjs';
+import { verifySjLayers } from './verify-sj-layers.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -146,6 +147,7 @@ try{
  await verifySjVectorize(page,check);
  await verifySjBrushes(page,check);
  await verifySjGradient(page,check);
+ await verifySjLayers(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

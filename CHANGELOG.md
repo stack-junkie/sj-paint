@@ -2,6 +2,10 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.10.0] - Unreleased
+
+- Layer blend modes: multiply, screen, overlay and 13 more, set from an SJ control in the Layers panel. SJ Paint projects store them. Saving a Paint project warns that it cannot.
+
 ## [0.9.0] - Unreleased
 
 - Gradient tool: drag from the first color to the second. Linear, radial and reflected types, with an option to fade to transparent.
