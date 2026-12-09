@@ -211,6 +211,15 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   return { ...download(blob, suggestedName), encodedBytes: blob.size };
 }
 
+/** Export SVG text. SVG is export only; the app does not open it. */
+export async function saveSvgFile(text, name = 'Untitled') {
+  const blob = new Blob([text], { type: 'image/svg+xml' });
+  if (blob.size > MAX_BYTES) throw new Error('The SVG exceeds the 64 MiB file limit.');
+  const suggestedName = filename(name, 'svg');
+  if (window.paintDesktop) return (await window.paintDesktop.exportSvg({ text, suggestedName })) || null;
+  return download(blob, suggestedName);
+}
+
 function validateProject(data) {
   if (!data || !PROJECT.readableFormats.includes(data.format) || data.version !== PROJECT.schemaVersion) throw new Error('This is not a supported SJ Paint project.');
   dimensions(data.width, data.height);

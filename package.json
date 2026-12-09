@@ -1,6 +1,6 @@
 {
   "name": "sj-paint",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Stack Junkie Paint: an independent Microsoft Paint-inspired editor for Windows and Linux.",
@@ -38,6 +38,7 @@
   "devDependencies": {
     "electron": "44.7.2",
     "electron-builder": "26.15.3",
+    "imagetracerjs": "1.2.6",
     "playwright-core": "1.56.1",
     "vite": "^7.1.0"
   },

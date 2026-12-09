@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
   },
   openImage: (request) => ipcRenderer.invoke('paint:open-image', request),
   saveImage: (request) => ipcRenderer.invoke('paint:save-image', request),
+  exportSvg: (request) => ipcRenderer.invoke('paint:export-svg', request),
   openProject: () => ipcRenderer.invoke('paint:open-project'),
   saveProject: (request) => ipcRenderer.invoke('paint:save-project', request),
   savePaint: (request) => ipcRenderer.invoke('paint:save-paint', request),

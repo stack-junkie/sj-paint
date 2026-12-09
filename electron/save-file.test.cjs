@@ -69,6 +69,12 @@ test('Windows retains native chooser overwrite handling without an application c
   assert.deepEqual(await fs.readFile(f.destination), f.replacement);
 });
 
+test('an export that cannot be reopened writes the file and grants no target', async t => {
+  const f = await fixture(t, { platform: 'win32' });
+  assert.deepEqual(await f.save({}, 'svg', {}, f.replacement, { reusable: false }), { name: 'existing.png' });
+  assert.deepEqual(await fs.readFile(f.destination), f.replacement); assert.equal(f.targets.targets.size, 0);
+});
+
 test('destination inspection errors fail closed and preserve data', async t => {
   for (const code of ['EACCES', 'EIO']) {
     const f = await fixture(t, { filesystem: { async lstat() { throw Object.assign(new Error(code), { code }); } } });

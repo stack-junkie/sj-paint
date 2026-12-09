@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.7.0] - Unreleased
+
+- Vectorize to SVG: trace the picture or the selection into filled shapes and save an SVG file. Controls for colors, speck removal and smoothing, with a preview.
+- Coloring book filter: turn the picture into black line art, with an option for transparent paper.
+
 ## [0.6.0] - Unreleased
 
 - SJ filters: blur, motion blur, sharpen, add noise, pixelate, emboss, find edges, outline, drop shadow and vignette. They use the same before and after dialog as the adjustments.

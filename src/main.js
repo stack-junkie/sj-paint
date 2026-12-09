@@ -21,7 +21,8 @@ import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, loadSjLayout, saveSjLayout } from './sj-tools.js';
 import { EFFECTS } from './sj-effects.js';
-import { openImageFile, saveImageFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
+import { openImageFile, saveImageFile, saveSvgFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -612,6 +613,7 @@ const actions={
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
   ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>openEffect(fx)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
+  vectorize:()=>withFileOperation(openVectorize),
   'sj-customize':async()=>{
     const rows=SJ_TOOLS.map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}<small>${esc(t.group)}</small></span><label><input type="checkbox" name="bar.${t.id}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('');
     const v=await dialog('Customize SJ Paint tools',`<p>Choose where each SJ Paint tool appears. The quick bar sits beside Save, Undo and Redo.</p><div class="sj-pick">${rows}</div><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label>`);
@@ -656,6 +658,27 @@ async function openEffect(fx){
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const p of fx.params){if(p.type==='check')form.elements[p.name].checked=p.value;else form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
   if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
+}
+async function openVectorize(){
+  const target=doc.captureEditTarget(),canvas=doc.selection?doc.selectionCanvas():doc.composite();
+  const source=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
+  // Tracing every change at full size would stall on large pictures, so the preview traces a reduced copy.
+  const scale=Math.min(1,600/source.width,440/source.height),pw=Math.max(1,Math.round(source.width*scale)),ph=Math.max(1,Math.round(source.height*scale));
+  const shown=Math.min(1,300/source.width,220/source.height),vw=Math.max(1,Math.round(source.width*shown)),vh=Math.max(1,Math.round(source.height*shown));
+  const small=createCanvas(pw,ph),sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(canvas,0,0,pw,ph);
+  const base=sc.getImageData(0,0,pw,ph);
+  const controls=VECTORIZE_PARAMS.map(p=>`<label>${esc(p.label)}<span class="fx-slider"><input type="range" name="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}"><input type="number" data-for="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}" aria-label="${esc(p.label)} value"></span></label>`).join('');
+  const pending=dialog('Vectorize to SVG',`<p class="fx-target">${doc.selection?'Traces the selection.':'Traces the whole picture.'}${scale<1?' The preview is traced from a smaller copy.':''}</p><div class="fx-preview"><figure><canvas id="fx-before" width="${vw}" height="${vh}"></canvas><figcaption>Before</figcaption></figure><figure><img id="vector-after" alt="Traced preview" width="${vw}" height="${vh}"><figcaption id="vector-count">After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save SVG');
+  const form=$('#dialog form');
+  const read=()=>Object.fromEntries(VECTORIZE_PARAMS.map(p=>[p.name,Math.max(p.min,Math.min(p.max,Number(form.elements[p.name].value)||0))]));
+  let latest;const draw=()=>{latest=read();const svg=traceSvg(base,{...latest,specks:Math.round(latest.specks*scale)});$('#vector-after').src=`data:image/svg+xml,${encodeURIComponent(svg)}`;$('#vector-count').textContent=`After, ${(svg.match(/<path /g)||[]).length} shapes`;};
+  $('#fx-before').getContext('2d').drawImage(canvas,0,0,vw,vh);draw();
+  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;});form.addEventListener('change',draw);
+  $('#fx-reset').onclick=()=>{for(const p of VECTORIZE_PARAMS){form.elements[p.name].value=p.value;form.querySelector(`[data-for="${p.name}"]`).value=p.value;}draw();};
+  if(!await pending)return;
+  if(!doc.matchesEditTarget(target)){toast('Vectorize canceled because the drawing changed.');return;}
+  const receipt=await saveSvgFile(traceSvg(source,latest),state.name);
+  if(receipt)toast(`Saved ${receipt.name}.`);
 }
 async function executeAction(name,event){
   if(!pendingCommands.has(name)){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();}
