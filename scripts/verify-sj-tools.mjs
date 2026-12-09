@@ -83,7 +83,7 @@ export async function verifySjTools(page, check) {
     await page.locator('#sj-quick [data-tool="wand"]').click(); await frame();
     check('a quick bar button chooses its tool', await page.evaluate(() => paintApp.state.tool === 'wand' && document.querySelector('#sj-quick [data-tool="wand"]').classList.contains('active')));
     await customize(async d => { await d.locator('input[name="bar.wand"]').uncheck(); });
-    const removed = await page.evaluate(() => ({ bar: document.querySelectorAll('#sj-bar-items [data-tool]').length, quick: document.querySelectorAll('#sj-quick [data-tool]').length }));
+    const removed = await page.evaluate(() => ({ bar: document.querySelectorAll('#sj-bar-items [data-tool="wand"]').length, quick: document.querySelectorAll('#sj-quick [data-tool="wand"]').length }));
     check('a tool removed from the SJ bar stays in the quick bar', removed.bar === 0 && removed.quick === 1, removed);
     await page.locator('[data-menu="view"]').click(); await page.locator('[data-command="sj-bar"]').click(); await frame();
     const hidden = await page.evaluate(() => ({ hidden: document.querySelector('#sj-bar').hidden, saved: JSON.parse(localStorage.getItem('sj-tools')).visible }));
@@ -92,7 +92,7 @@ export async function verifySjTools(page, check) {
     await page.locator('[data-command="sj-bar"]').click(); await frame();
     check('the View menu shows and hides the SJ bar', hidden.hidden && hidden.saved === false && unchecked === 'false' && await page.evaluate(() => !document.querySelector('#sj-bar').hidden), { hidden, unchecked });
     await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog-cancel').click(); await frame();
-    check('cancelling Customize changes nothing', await page.evaluate(() => document.querySelectorAll('#sj-quick [data-tool]').length === 1 && document.querySelectorAll('#sj-bar-items [data-tool]').length === 0));
+    check('cancelling Customize changes nothing', await page.evaluate(() => document.querySelectorAll('#sj-quick [data-tool="wand"]').length === 1 && document.querySelectorAll('#sj-bar-items [data-tool="wand"]').length === 0));
   } finally {
     // Put the in-memory layout back before restoring what was stored.
     await page.evaluate(() => { void paintApp.actions['sj-customize'](); });

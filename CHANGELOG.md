@@ -2,6 +2,12 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.8.0] - Unreleased
+
+- SJ brushes: a new tool with 30 brushes in six groups (ink, paint, dry media, spray, stamps and effects), chosen from a menu with stroke samples.
+- Brush editor: change any brush setting, see a sample stroke and save the result as a custom brush.
+- Stabilizer: smooths shaky strokes made with SJ brushes.
+
 ## [0.7.0] - Unreleased
 
 - Vectorize to SVG: trace the picture or the selection into filled shapes and save an SVG file. Controls for colors, speck removal and smoothing, with a preview.

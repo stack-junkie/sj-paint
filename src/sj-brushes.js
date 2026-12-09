@@ -1,0 +1,279 @@
+// SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
+import { randomSource, makeSurface } from './brushes.js';
+
+const TAU = Math.PI * 2;
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
+  ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat']];
+export const BRUSH_TURNS = [['fixed', 'Fixed'], ['follow', 'Follows the stroke'], ['random', 'Random']];
+/** Every brush setting, in the units the brush editor shows. */
+export const BRUSH_FIELDS = [
+  { name: 'tip', label: 'Tip', options: BRUSH_TIPS, value: 'round' },
+  { name: 'tipSize', label: 'Tip size', min: 2, max: 100, value: 100, unit: '%' },
+  { name: 'hardness', label: 'Hardness', min: 0, max: 100, value: 100, unit: '%' },
+  { name: 'aspect', label: 'Roundness', min: 5, max: 100, value: 100, unit: '%' },
+  { name: 'angle', label: 'Angle', min: 0, max: 180, value: 0, unit: '°' },
+  { name: 'angleVary', label: 'Angle variation', min: 0, max: 180, value: 0, unit: '°' },
+  { name: 'turn', label: 'Direction', options: BRUSH_TURNS, value: 'fixed' },
+  { name: 'spacing', label: 'Spacing', min: 2, max: 300, value: 10, unit: '%' },
+  { name: 'count', label: 'Stamps per step', min: 1, max: 12, value: 1 },
+  { name: 'scatter', label: 'Scatter', min: 0, max: 300, value: 0, unit: '%' },
+  { name: 'sizeVary', label: 'Size variation', min: 0, max: 100, value: 0, unit: '%' },
+  { name: 'flow', label: 'Flow', min: 1, max: 100, value: 100, unit: '%' },
+  { name: 'flowVary', label: 'Flow variation', min: 0, max: 100, value: 0, unit: '%' },
+  { name: 'hueVary', label: 'Color variation', min: 0, max: 180, value: 0, unit: '°' },
+  { name: 'rainbow', label: 'Rainbow', min: 0, max: 100, value: 0 },
+  { name: 'pressure', label: 'Pen pressure', min: 0, max: 100, value: 50, unit: '%' },
+  { name: 'speed', label: 'Thin when fast', min: 0, max: 100, value: 0, unit: '%' },
+  { name: 'taper', label: 'Tapered start', min: 0, max: 20, value: 0 },
+  { name: 'grain', label: 'Paper grain', min: 0, max: 90, value: 0, unit: '%' },
+  { name: 'dash', label: 'Dashes', min: 0, max: 20, value: 0 },
+  { name: 'glow', label: 'Glow', min: 0, max: 100, value: 0, unit: '%' },
+];
+
+/** Fill in missing settings and clamp the rest. Unknown settings are dropped. */
+export function normalizeBrush(brush = {}) {
+  const out = { id: String(brush.id ?? 'custom'), label: String(brush.label ?? 'Custom brush').slice(0, 40), group: String(brush.group ?? 'Custom') };
+  for (const field of BRUSH_FIELDS) {
+    const value = brush[field.name];
+    out[field.name] = field.options ? (field.options.some(([id]) => id === value) ? value : field.value)
+      : Number.isFinite(Number(value)) && value !== null && value !== '' ? clamp(Math.round(Number(value)), field.min, field.max) : field.value;
+  }
+  return out;
+}
+
+const preset = (group, id, label, settings) => normalizeBrush({ id, label, group, ...settings });
+export const SJ_BRUSHES = [
+  preset('Ink', 'ink-pen', 'Ink pen', { spacing: 4, pressure: 60, speed: 55, taper: 2 }),
+  preset('Ink', 'brush-pen', 'Brush pen', { spacing: 3, pressure: 90, speed: 80, taper: 4 }),
+  preset('Ink', 'fineliner', 'Fineliner', { spacing: 4, pressure: 0 }),
+  preset('Ink', 'felt-tip', 'Felt tip', { aspect: 55, angle: 45, spacing: 5, flow: 55, pressure: 20 }),
+  preset('Ink', 'dashed', 'Dashed line', { spacing: 5, pressure: 0, dash: 3 }),
+  preset('Ink', 'dotted', 'Dotted line', { spacing: 200, pressure: 0 }),
+  preset('Ink', 'hatching', 'Hatching', { tip: 'square', aspect: 6, angle: 45, spacing: 30, pressure: 30 }),
+  preset('Paint', 'soft-round', 'Soft round', { hardness: 0, spacing: 8, flow: 40 }),
+  preset('Paint', 'gouache', 'Gouache', { hardness: 80, spacing: 6, flow: 70, grain: 10, sizeVary: 6 }),
+  preset('Paint', 'glaze', 'Glaze', { hardness: 30, spacing: 6, flow: 8 }),
+  preset('Paint', 'flat-brush', 'Flat brush', { tip: 'square', aspect: 25, turn: 'follow', angle: 90, spacing: 4, pressure: 30 }),
+  preset('Paint', 'dry-brush', 'Dry brush', { tip: 'bristle', turn: 'follow', spacing: 4, flow: 80, pressure: 40 }),
+  preset('Dry', 'chalk', 'Chalk', { hardness: 70, spacing: 6, sizeVary: 10, grain: 55 }),
+  preset('Dry', 'charcoal', 'Charcoal', { aspect: 40, turn: 'random', spacing: 5, flow: 60, grain: 65 }),
+  preset('Dry', 'pastel', 'Pastel', { tip: 'square', hardness: 60, turn: 'follow', spacing: 5, flow: 80, grain: 35 }),
+  preset('Dry', 'shading-pencil', 'Shading pencil', { aspect: 30, angle: 60, spacing: 6, flow: 35, grain: 60 }),
+  preset('Spray', 'spray-paint', 'Spray paint', { tipSize: 6, spacing: 8, count: 14, scatter: 100, sizeVary: 50, flowVary: 50, pressure: 0 }),
+  preset('Spray', 'mist', 'Mist', { hardness: 0, tipSize: 60, spacing: 12, count: 2, scatter: 40, flow: 14, pressure: 0 }),
+  preset('Spray', 'splatter', 'Splatter', { tip: 'splat', tipSize: 45, spacing: 40, count: 2, scatter: 120, sizeVary: 80, pressure: 0 }),
+  preset('Stamps', 'stars', 'Stars', { tip: 'star', turn: 'random', spacing: 110, scatter: 40, sizeVary: 50, pressure: 0 }),
+  preset('Stamps', 'sparkles', 'Sparkles', { tip: 'sparkle', spacing: 120, scatter: 80, sizeVary: 70, glow: 30, pressure: 0 }),
+  preset('Stamps', 'hearts', 'Hearts', { tip: 'heart', spacing: 120, scatter: 30, sizeVary: 30, angleVary: 20, pressure: 0 }),
+  preset('Stamps', 'leaves', 'Leaves', { tip: 'leaf', turn: 'random', spacing: 80, scatter: 60, sizeVary: 40, hueVary: 20, pressure: 0 }),
+  preset('Stamps', 'grass', 'Grass', { tip: 'blade', spacing: 12, scatter: 10, sizeVary: 50, angleVary: 25, hueVary: 12, pressure: 0 }),
+  preset('Stamps', 'bubbles', 'Bubbles', { tip: 'ring', spacing: 90, scatter: 80, sizeVary: 70, pressure: 0 }),
+  preset('Stamps', 'bead-chain', 'Bead chain', { tip: 'ring', spacing: 85, pressure: 0 }),
+  preset('Stamps', 'confetti', 'Confetti', { tip: 'square', tipSize: 25, aspect: 50, turn: 'random', spacing: 30, count: 3, scatter: 150, hueVary: 180, pressure: 0 }),
+  preset('Effects', 'rainbow', 'Rainbow', { spacing: 4, rainbow: 40 }),
+  preset('Effects', 'neon', 'Neon', { spacing: 5, glow: 60, pressure: 20 }),
+  preset('Effects', 'pixel', 'Pixel', { tip: 'pixel', spacing: 25, pressure: 0 }),
+];
+
+const STORAGE_KEY = 'sj-brushes';
+/** Brushes the user saved from the brush editor. */
+export function loadCustomBrushes(storage = localStorage) {
+  try {
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(saved) ? saved.slice(0, 100).filter(brush => brush && /^custom-\d+$/.test(brush.id)).map(brush => normalizeBrush({ ...brush, group: 'Custom' })) : [];
+  } catch { return []; }
+}
+export function saveCustomBrushes(brushes, storage = localStorage) {
+  try { storage.setItem(STORAGE_KEY, JSON.stringify(brushes)); } catch {}
+}
+
+const unitPath = draw => { const path = new Path2D(); draw(path); return path; };
+const polygonPath = points => unitPath(path => { points.forEach(([x, y], index) => index ? path.lineTo(x, y) : path.moveTo(x, y)); path.closePath(); });
+const starPoints = (count, inner) => Array.from({ length: count * 2 }, (_, i) => { const r = i % 2 ? inner : 1, a = i * Math.PI / count - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
+let tipPaths;
+function paths() {
+  return tipPaths ??= {
+    round: unitPath(path => path.arc(0, 0, 1, 0, TAU)),
+    square: unitPath(path => path.rect(-1, -1, 2, 2)),
+    star: polygonPath(starPoints(5, .42)),
+    sparkle: polygonPath(starPoints(4, .22)),
+    heart: unitPath(path => { path.moveTo(0, .95); path.bezierCurveTo(-1.5, -.1, -.7, -1.15, 0, -.4); path.bezierCurveTo(.7, -1.15, 1.5, -.1, 0, .95); }),
+    leaf: unitPath(path => { path.moveTo(0, -1); path.quadraticCurveTo(.85, 0, 0, 1); path.quadraticCurveTo(-.85, 0, 0, -1); }),
+    blade: unitPath(path => { path.moveTo(-.14, 1); path.quadraticCurveTo(-.1, -.2, 0, -1); path.quadraticCurveTo(.1, -.2, .14, 1); path.closePath(); }),
+    ring: unitPath(path => { path.arc(0, 0, 1, 0, TAU); path.moveTo(.78, 0); path.arc(0, 0, .78, 0, TAU, true); }),
+  };
+}
+
+function hsl(hex) {
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return [0, 0, l * 100];
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, d / (1 - Math.abs(2 * l - 1)) * 100, l * 100];
+}
+
+// Paper grain is one fixed pattern, so overlapping strokes show the same paper.
+const grainTiles = new Map();
+function grainTile(amount) {
+  let tile = grainTiles.get(amount);
+  if (!tile) {
+    tile = makeSurface({ width: 96, height: 96, ownerDocument: globalThis.document }).canvas;
+    const context = tile.getContext('2d'), image = context.createImageData(96, 96), random = randomSource('sj-grain');
+    for (let i = 3; i < image.data.length; i += 4) image.data[i] = random() * 100 < amount ? 255 : 0;
+    context.putImageData(image, 0, 0); grainTiles.set(amount, tile);
+  }
+  return tile;
+}
+
+/**
+ * Paint a stroke with an SJ brush. Same contract as createStroke in brushes.js: dabs go to a
+ * separate paint layer so `opacity` applies once, and the caller calls end(). `time` is optional
+ * and only used by brushes that thin when the pointer moves fast.
+ */
+export function createSjStroke(ctx, brushSettings, options = {}) {
+  const brush = normalizeBrush(brushSettings), tips = paths();
+  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
+  const size = Math.max(1, Number.isFinite(options.size) ? options.size : 8);
+  const opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
+  const random = randomSource(options.seed ?? Math.floor(Math.random() * 4294967296));
+  const transform = ctx.getTransform();
+  const [hue, saturation, lightness] = hsl(color), vivid = brush.rainbow > 0 || brush.hueVary >= 90, tinted = vivid || brush.hueVary > 0;
+  const tipRadius = size * brush.tipSize / 200, glow = size * brush.glow / 100;
+  const hairs = Array.from({ length: 16 }, () => { const a = random() * TAU, d = Math.sqrt(random()); return [Math.cos(a) * d, Math.sin(a) * d, .07 + random() * .11]; });
+  let base, paint, previous, lastDab, dirty, ended = false, travel = 0, velocity = 0, scale = 1, distanceToDab = 0;
+
+  function initialize() {
+    base = makeSurface(ctx.canvas); paint = makeSurface(ctx.canvas);
+    base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
+  }
+  function markDirty(x, y, radius) {
+    const xs = [], ys = [];
+    for (const [px, py] of [[x - radius, y - radius], [x + radius, y - radius], [x - radius, y + radius], [x + radius, y + radius]]) {
+      xs.push(transform.a * px + transform.c * py + transform.e); ys.push(transform.b * px + transform.d * py + transform.f);
+    }
+    const box = { left: Math.floor(Math.min(...xs)) - 2, top: Math.floor(Math.min(...ys)) - 2, right: Math.ceil(Math.max(...xs)) + 2, bottom: Math.ceil(Math.max(...ys)) + 2 };
+    dirty = dirty ? { left: Math.min(dirty.left, box.left), top: Math.min(dirty.top, box.top), right: Math.max(dirty.right, box.right), bottom: Math.max(dirty.bottom, box.bottom) } : box;
+    return box;
+  }
+  const strokeScale = pressure => (1 - brush.pressure / 100 + brush.pressure / 50 * pressure) * (brush.taper ? clamp(travel / (brush.taper * size), .15, 1) : 1) *
+    (1 - brush.speed / 100 * .8 * clamp(velocity / 2, 0, 1));
+
+  function stamp(x, y, direction) {
+    const context = paint.context, radius = Math.max(.25, tipRadius * scale * (1 - brush.sizeVary / 100 * random()));
+    const reach = size * brush.scatter / 200, away = Math.sqrt(random()) * reach, toward = random() * TAU;
+    const cx = x + Math.cos(toward) * away, cy = y + Math.sin(toward) * away;
+    const rotation = brush.angle * Math.PI / 180 + (brush.turn === 'follow' ? direction : brush.turn === 'random' ? random() * TAU : 0) + (random() * 2 - 1) * brush.angleVary * Math.PI / 180;
+    const alpha = brush.flow / 100 * (1 - brush.flowVary / 100 * random());
+    const shift = (random() * 2 - 1) * brush.hueVary + brush.rainbow * travel / size * 3.6;
+    const paintColor = tinted ? `hsl(${((hue + shift) % 360 + 360) % 360} ${vivid ? Math.max(saturation, 90) : saturation}% ${vivid ? clamp(lightness, 40, 62) : lightness}%)` : color;
+    context.save();
+    try {
+      context.globalAlpha = alpha; context.fillStyle = paintColor;
+      if (glow) { context.shadowColor = paintColor; context.shadowBlur = glow * scale; }
+      if (brush.tip === 'pixel') {
+        const side = Math.max(1, Math.round(radius * 2));
+        context.fillRect(Math.round(cx - side / 2), Math.round(cy - side / 2), side, side);
+      } else {
+        context.translate(cx, cy); context.rotate(rotation); context.scale(radius, radius * brush.aspect / 100);
+        if (brush.tip === 'bristle') { for (const [hx, hy, hr] of hairs) { context.beginPath(); context.arc(hx, hy, hr, 0, TAU); context.fill(); } }
+        else if (brush.tip === 'splat') {
+          context.beginPath(); context.arc(0, 0, .55, 0, TAU); context.fill();
+          for (let n = 0; n < 6; n++) { const a = random() * TAU, d = .5 + random() * .45, r = .08 + random() * .2; context.beginPath(); context.arc(Math.cos(a) * d, Math.sin(a) * d, r, 0, TAU); context.fill(); }
+        } else {
+          if (brush.tip === 'round' && brush.hardness < 100) {
+            const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+            soft.addColorStop(0, paintColor); soft.addColorStop(brush.hardness / 100, paintColor);
+            soft.addColorStop(1, tinted ? paintColor.replace(')', ' / 0)') : `${color}00`);
+            context.fillStyle = soft;
+          }
+          context.fill(tips[brush.tip], brush.tip === 'ring' ? 'evenodd' : 'nonzero');
+        }
+      }
+    } finally { context.restore(); }
+    const box = markDirty(cx, cy, radius * 1.45 + glow * 2 + 1);
+    if (brush.grain) {
+      context.save();
+      try {
+        context.resetTransform(); context.globalCompositeOperation = 'destination-out';
+        context.fillStyle = context.createPattern(grainTile(brush.grain), 'repeat');
+        context.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+      } finally { context.restore(); }
+    }
+  }
+  function dab(x, y, pressure, direction) {
+    scale = Math.max(.08, strokeScale(pressure));
+    const period = brush.dash * size * 2;
+    if (!period || travel % period < period / 2) for (let n = 0; n < brush.count; n++) stamp(x, y, direction);
+    lastDab = { x, y, direction };
+  }
+  function composite() {
+    if (!dirty) return;
+    const left = clamp(dirty.left, 0, ctx.canvas.width), top = clamp(dirty.top, 0, ctx.canvas.height);
+    const width = clamp(dirty.right, 0, ctx.canvas.width) - left, height = clamp(dirty.bottom, 0, ctx.canvas.height) - top;
+    dirty = undefined;
+    if (width <= 0 || height <= 0) return;
+    ctx.save();
+    try {
+      ctx.resetTransform(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.filter = 'none';
+      ctx.clearRect(left, top, width, height);
+      ctx.drawImage(base.canvas, left, top, width, height, left, top, width, height);
+      ctx.globalAlpha = opacity;
+      ctx.drawImage(paint.canvas, left, top, width, height, left, top, width, height);
+    } finally { ctx.restore(); }
+  }
+  const step = () => Math.max(.5, size * brush.spacing / 100 * Math.max(.3, scale));
+
+  function move(x, y, pressure = .5, time) {
+    if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
+    const point = { x, y, pressure: clamp(Number.isFinite(pressure) ? pressure : .5, 0, 1), time };
+    if (!previous) { initialize(); dab(x, y, point.pressure, 0); previous = point; distanceToDab = step(); composite(); return; }
+    const dx = x - previous.x, dy = y - previous.y, distance = Math.hypot(dx, dy);
+    if (distance < .0001) return;
+    if (Number.isFinite(time) && Number.isFinite(previous.time) && time > previous.time) velocity = velocity * .7 + distance / (time - previous.time) * .3;
+    const direction = Math.atan2(dy, dx), start = travel;
+    let consumed = distanceToDab;
+    while (consumed <= distance) {
+      const fraction = consumed / distance;
+      travel = start + consumed;
+      dab(previous.x + dx * fraction, previous.y + dy * fraction, previous.pressure + (point.pressure - previous.pressure) * fraction, direction);
+      consumed += step();
+    }
+    travel = start + distance; distanceToDab = consumed - distance; previous = point;
+    composite();
+  }
+  function end() {
+    if (ended) return;
+    ended = true;
+    if (previous && lastDab && brush.spacing <= 50 && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > step() * .25) { dab(previous.x, previous.y, previous.pressure, lastDab.direction); composite(); }
+    if (base) base.canvas.width = base.canvas.height = 0;
+    if (paint) paint.canvas.width = paint.canvas.height = 0;
+    base = paint = undefined;
+  }
+  return { move, end };
+}
+
+/** Make a stroke lag behind the pointer by up to `radius`, which smooths shaky lines. */
+export function stabilized(stroke, radius) {
+  if (!(radius > 0)) return stroke;
+  let at, target;
+  return {
+    move(x, y, pressure, time) {
+      target = [x, y, pressure, time];
+      if (!at) { at = [x, y]; stroke.move(x, y, pressure, time); return; }
+      const dx = x - at[0], dy = y - at[1], distance = Math.hypot(dx, dy);
+      if (distance <= radius) return;
+      const pull = (distance - radius) / distance;
+      at = [at[0] + dx * pull, at[1] + dy * pull];
+      stroke.move(at[0], at[1], pressure, time);
+    },
+    end() { if (target && (target[0] !== at[0] || target[1] !== at[1])) stroke.move(...target); stroke.end(); },
+  };
+}
+
+/** Draw a sample stroke across a canvas, for menus and the brush editor. */
+export function drawBrushSample(context, brush, { color = '#000000', size = 10 } = {}) {
+  const { width, height } = context.canvas, stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
+  for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
+  stroke.end();
+}

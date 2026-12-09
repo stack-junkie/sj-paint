@@ -22,13 +22,14 @@ import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, loadSjLayout, saveSjLayout } from './sj-tools.js';
 import { EFFECTS } from './sj-effects.js';
 import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
+import { SJ_BRUSHES, BRUSH_FIELDS, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { openImageFile, saveImageFile, saveSvgFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const label = (s) => SJ_TOOLS.find(t=>t.tool===s)?.label??s.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase());
 const doc = new PaintDocument();
-const state = {tool:'brush',brush:'brush',primary:'#000000',secondary:'#ffffff',size:5,opacity:1,eraserOpacity:1,tolerance:0,zoom:1,outline:'solid',fillStyle:'none',layers:false,grid:false,rulers:false,statusBar:true,name:'Untitled',format:'png',project:false,transparentSelection:false,font:'Arial',fontSize:24,bold:false,italic:false,underline:false,strikethrough:false,textBackground:false,align:'left',theme:['dark','light'].includes(localStorage.getItem('paint-theme'))?localStorage.getItem('paint-theme'):'system',lastBrushSize:5,eraserSize:8,wandMode:'replace',wandContiguous:true,wandAllLayers:false,measurementUnits:'pixels'};
+const state = {tool:'brush',brush:'brush',primary:'#000000',secondary:'#ffffff',size:5,opacity:1,eraserOpacity:1,tolerance:0,zoom:1,outline:'solid',fillStyle:'none',layers:false,grid:false,rulers:false,statusBar:true,name:'Untitled',format:'png',project:false,transparentSelection:false,font:'Arial',fontSize:24,bold:false,italic:false,underline:false,strikethrough:false,textBackground:false,align:'left',theme:['dark','light'].includes(localStorage.getItem('paint-theme'))?localStorage.getItem('paint-theme'):'system',lastBrushSize:5,eraserSize:8,sjBrush:'ink-pen',sjStabilizer:0,wandMode:'replace',wandContiguous:true,wandAllLayers:false,measurementUnits:'pixels'};
 let drag=null,stroke=null,shapePreview=null,pendingShape=null,curve=null,polygon=[],textEditor=null,raf=0,toastTimer,menuAnchor=null,activePointerId=null,hoverClient=null;
 const colors=['#000000','#7f7f7f','#880015','#ed1c24','#ff7f27','#fff200','#22b14c','#00a2e8','#3f48cc','#a349a4','#ffffff','#c3c3c3','#b97a57','#ffaec9','#ffc90e','#efe4b0','#b5e61d','#99d9ea','#7092be','#c8bfe7'];
 let customColors=[];try{const saved=JSON.parse(localStorage.getItem('paint-colors')||'[]');if(Array.isArray(saved))customColors=saved.filter(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)).slice(0,10);}catch{}
@@ -48,7 +49,7 @@ $('#app').innerHTML=`
     <div class="toolgroup layers-group"><div class="group-content">${btn('layers','Layers','layers','class="large"')}</div><span class="group-label">Layers</span></div>
     <button class="collapse-tools" data-action="collapse" title="Collapse toolbar" aria-label="Collapse toolbar">⌃</button>
   </section>
-  <section class="sj-bar" id="sj-bar" aria-label="SJ Paint tools"><span class="sj-badge" title="SJ Paint tools">SJ</span><div class="sj-items" id="sj-bar-items"></div><div class="sj-options" id="wand-options" role="group" aria-label="Magic wand options" hidden>${[['replace','New selection','sel-new'],['add','Add to selection (Shift)','sel-add'],['subtract','Subtract from selection (Ctrl)','sel-sub']].map(([mode,title,img])=>`<button type="button" data-wand-mode="${mode}" title="${title}" aria-label="${title}">${icon(img,16)}</button>`).join('')}<label title="Select only the connected area"><input type="checkbox" id="wand-contiguous" checked>Contiguous</label><label title="Match colors in the whole picture, not only the active layer"><input type="checkbox" id="wand-all-layers">All layers</label></div><span class="grow"></span><button type="button" data-action="sj-customize" title="Customize SJ Paint tools" aria-label="Customize SJ Paint tools">${icon('sliders',16)}</button></section>
+  <section class="sj-bar" id="sj-bar" aria-label="SJ Paint tools"><span class="sj-badge" title="SJ Paint tools">SJ</span><div class="sj-items" id="sj-bar-items"></div><div class="sj-options" id="wand-options" role="group" aria-label="Magic wand options" hidden>${[['replace','New selection','sel-new'],['add','Add to selection (Shift)','sel-add'],['subtract','Subtract from selection (Ctrl)','sel-sub']].map(([mode,title,img])=>`<button type="button" data-wand-mode="${mode}" title="${title}" aria-label="${title}">${icon(img,16)}</button>`).join('')}<label title="Select only the connected area"><input type="checkbox" id="wand-contiguous" checked>Contiguous</label><label title="Match colors in the whole picture, not only the active layer"><input type="checkbox" id="wand-all-layers">All layers</label></div><div class="sj-options" id="sj-brush-options" role="group" aria-label="SJ brush options" hidden><button type="button" id="sj-brush-pick" data-menu="sj-brushes" title="Choose an SJ brush"><span id="sj-brush-name"></span><span aria-hidden="true">⌄</span></button><label title="Smooths shaky strokes. The line follows the pointer on a short leash.">Stabilizer<input type="range" id="sj-stabilizer" min="0" max="20" value="0"></label><button type="button" data-action="sj-brush-edit" title="Edit brush" aria-label="Edit brush">${icon('sliders',16)}</button></div><span class="grow"></span><button type="button" data-action="sj-customize" title="Customize SJ Paint tools" aria-label="Customize SJ Paint tools">${icon('sliders',16)}</button></section>
   <div class="contextbar" hidden><span id="tool-label">Brush</span><div id="text-controls" hidden><select id="font" aria-label="Font family">${STANDARD_FONTS.map(name=>`<option>${esc(name)}</option>`).join('')}</select><input id="font-size" type="number" min="6" max="500" step="any" value="24" list="font-size-options" aria-label="Font size"><datalist id="font-size-options">${[8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72,96,128,172,256].map(size=>`<option value="${size}"></option>`).join('')}</datalist><button data-action="bold" title="Bold" aria-label="Bold"><b>B</b></button><button data-action="italic" title="Italic" aria-label="Italic"><i>I</i></button><button data-action="underline" title="Underline" aria-label="Underline"><u>U</u></button><button data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button><div id="text-align" role="group" aria-label="Text alignment">${['left','center','right'].map(align=>`<button type="button" data-text-align="${align}" title="${label(align)} align" aria-label="${label(align)} align">${icon(`align-${align}`,16)}</button>`).join('')}</div><label><input id="text-background" type="checkbox">Background fill</label>${btn('commit-text','Apply text','check')}</div></div>
   <main class="workspace"><aside class="tool-rail" id="tool-rail" aria-label="Tool settings"><label id="size-control" title="Size"><span>Size</span><input id="size" type="range" min="1" max="500" value="5" aria-label="Size" aria-orientation="vertical"><input id="size-number" type="number" min="1" max="500" value="5" aria-label="Size in pixels"></label><label id="opacity-control" title="Opacity"><span>Opacity</span><input id="opacity" type="range" min="1" max="100" value="100" aria-label="Opacity" aria-orientation="vertical"><output id="opacity-value">100%</output></label><label id="tolerance-control" title="Tolerance" hidden><span>Tolerance</span><input id="tolerance" type="range" min="0" max="100" value="0" aria-label="Tolerance" aria-orientation="vertical"><output id="tolerance-value">0%</output></label></aside><div class="viewport" id="viewport"><div id="brush-preview" aria-hidden="true" hidden></div><div class="canvas-stage" id="stage"><canvas id="canvas" aria-label="Drawing canvas"></canvas><canvas id="overlay" aria-label="Drawing interaction surface" tabindex="0"></canvas><div id="canvas-resize-preview" aria-hidden="true" hidden></div>${['nw','n','ne','w','e','sw','s','se'].map(edge=>`<div class="resize-handle" data-handle="${edge}" title="Resize canvas" aria-label="Resize canvas ${edge}"></div>`).join('')}</div></div><aside class="layers-panel" id="layers-panel" hidden><div class="panel-title"><strong>Layers</strong>${btn('layers','Close layers','close')}</div><div class="layer-actions">${btn('add-layer','Add layer','plus')}${btn('duplicate-layer','Duplicate layer','duplicate')}${btn('merge-layer','Merge down','merge')}${btn('rename-layer','Rename layer (F2)','text')}${btn('delete-layer','Delete layer','trash')}</div><div id="layer-list"></div><div class="layer-controls">${btn('layer-up','Move layer up','up')}${btn('layer-down','Move layer down','down')}<label>Opacity <input type="range" min="0" max="100" id="layer-opacity" value="100"></label></div><button class="background-control" data-action="background"><span id="background-swatch"></span><span>Background</span></button></aside></main>
   <footer class="statusbar"><span id="coordinates">${icon('pencil',14)}<span>Ready</span></span><span id="selection-size"></span><span id="dimensions"></span><span id="file-size" title="Encoded file size at the last successful Open or Save"></span><span id="document-state"></span><span class="grow"></span>${btn('fit','Fit to window','fit')}<span class="zoom-box"><input id="zoom-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100%" aria-label="Zoom percent"><select id="zoom-presets" aria-label="Zoom"><option value=".125">12.5%</option><option value=".25">25%</option><option value=".5">50%</option><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option></select></span>${btn('zoom-out','Zoom out','minus')}<input id="zoom-slider" type="range" min="-3" max="3" step=".05" value="0" aria-label="Zoom slider">${btn('zoom-in','Zoom in','plus')}</footer>
@@ -71,7 +72,9 @@ const brushCursor=document.createElement('div');
 brushCursor.id='brush-cursor';brushCursor.hidden=true;brushCursor.setAttribute('aria-hidden','true');stage.append(brushCursor);
 // A ring the size of the brush follows the pointer. Dragging the Size or
 // Opacity slider shows the same brush in the middle of the workspace.
-const roundBrush=()=>BRUSHES.some(b=>b.id===state.tool);
+const roundBrush=()=>state.tool==='sj-brush'||BRUSHES.some(b=>b.id===state.tool);
+let customBrushes=loadCustomBrushes();
+const sjBrushes=()=>[...SJ_BRUSHES,...customBrushes],currentSjBrush=()=>sjBrushes().find(b=>b.id===state.sjBrush)||SJ_BRUSHES[0];
 function renderBrushCursor(){
   const rect=overlay.getBoundingClientRect(), visible=viewport.getBoundingClientRect(), diameter=state.size*state.zoom;
   const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
@@ -184,7 +187,7 @@ function updateToolState(){
   document.querySelectorAll('[data-text-align]').forEach(button=>{const active=button.dataset.textAlign===state.align;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});
   $('#tool-label').textContent=BRUSHES.find(b=>b.id===state.tool)?.label||label(state.tool);
   $('#opacity-control').hidden=['select','lasso','picker','zoom','text','wand'].includes(state.tool);{const percent=Math.round((state.tool==='eraser'?state.eraserOpacity:state.opacity)*100);$('#opacity').value=percent;$('#opacity-value').value=percent+'%';}
-  $('#tolerance-control').hidden=!['fill','wand'].includes(state.tool);$('#wand-options').hidden=state.tool!=='wand';document.querySelectorAll('[data-wand-mode]').forEach(b=>{const on=b.dataset.wandMode===state.wandMode;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#text-controls').hidden=state.tool!=='text';$('.contextbar').hidden=state.tool!=='text';
+  $('#tolerance-control').hidden=!['fill','wand'].includes(state.tool);$('#wand-options').hidden=state.tool!=='wand';$('#sj-brush-options').hidden=state.tool!=='sj-brush';$('#sj-brush-name').textContent=currentSjBrush().label;$('#sj-stabilizer').value=state.sjStabilizer;document.querySelectorAll('[data-wand-mode]').forEach(b=>{const on=b.dataset.wandMode===state.wandMode;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#text-controls').hidden=state.tool!=='text';$('.contextbar').hidden=state.tool!=='text';
   renderEraserCursor();renderBrushCursor();
   updateCursor();
 }
@@ -252,7 +255,7 @@ const beginPointer=safe(e=>{
   }
   doc.deselect();doc.begin(label(state.tool));
   if(SHAPES.includes(state.tool)){drag={kind:'shape',start:p,current:p,shift:e.shiftKey};shapePreview=[...p,...p];}
-  else{const context=doc.activeLayer.canvas.getContext('2d');stroke=state.tool==='eraser'?createEraserStroke(context,{size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary}):createStroke(context,state.tool,{color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});stroke.move(...p,pressure(e));drag={kind:'stroke'};}
+  else{const context=doc.activeLayer.canvas.getContext('2d');stroke=state.tool==='eraser'?createEraserStroke(context,{size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary}):state.tool==='sj-brush'?stabilized(createSjStroke(context,currentSjBrush(),{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity}),state.sjStabilizer*1.5/Math.max(.25,state.zoom)):createStroke(context,state.tool,{color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke'};}
   changed();
 });
 overlay.addEventListener('pointerdown',beginPointer);
@@ -263,7 +266,7 @@ overlay.addEventListener('pointermove',safe(e=>{
   if(drag?.kind==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.start[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.start[1]-e.clientY;return;}
   if(curve){curve.hover=p;changed();return;}
   if(!drag){updateCursor();return;}
-  if(drag.kind==='stroke'){const samples=e.getCoalescedEvents?.();for(const q of samples?.length?samples:[e])stroke.move(...point(q),pressure(q));}
+  if(drag.kind==='stroke'){const samples=e.getCoalescedEvents?.();for(const q of samples?.length?samples:[e])stroke.move(...point(q),pressure(q),q.timeStamp);}
   else if(drag.kind==='pending-shape')updateHeldShape(p,e.shiftKey);
   else if(drag.kind==='selection-transform')doc.updateSelectionTransform(p);
   else if(drag.kind==='shape')updateHeldShape(p,e.shiftKey);
@@ -415,7 +418,7 @@ function fit(){
 viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setZoom(state.zoom*(e.deltaY>0?.9:1.1));}},{passive:false});
 // A press on the workspace beside the canvas settles pending work. With nothing
 // pending, drag tools start there so a stroke can begin just outside the canvas edge.
-const startsOutsideCanvas=()=>state.tool!=='polygon'&&(BRUSHES.some(b=>b.id===state.tool)||SHAPES.includes(state.tool)||['eraser','select','lasso'].includes(state.tool));
+const startsOutsideCanvas=()=>state.tool!=='polygon'&&(roundBrush()||SHAPES.includes(state.tool)||['eraser','select','lasso'].includes(state.tool));
 viewport.addEventListener('pointerdown',safe(e=>{
   if(e.target!==viewport||e.button!==0||activePointerId!==null)return;
   const view=viewport.getBoundingClientRect(),onScrollbar=e.clientX-view.left-viewport.clientLeft>=viewport.clientWidth||e.clientY-view.top-viewport.clientTop>=viewport.clientHeight;
@@ -613,7 +616,7 @@ const actions={
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
   ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>openEffect(fx)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
-  vectorize:()=>withFileOperation(openVectorize),
+  vectorize:()=>withFileOperation(openVectorize),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{
     const rows=SJ_TOOLS.map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}<small>${esc(t.group)}</small></span><label><input type="checkbox" name="bar.${t.id}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('');
     const v=await dialog('Customize SJ Paint tools',`<p>Choose where each SJ Paint tool appears. The quick bar sits beside Save, Undo and Redo.</p><div class="sj-pick">${rows}</div><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label>`);
@@ -659,6 +662,29 @@ async function openEffect(fx){
   $('#fx-reset').onclick=()=>{for(const p of fx.params){if(p.type==='check')form.elements[p.name].checked=p.value;else form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
   if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
 }
+const toHex=css=>{const m=String(css).match(/\d+(\.\d+)?/g)||[0,0,0];return '#'+m.slice(0,3).map(v=>Math.round(Number(v)).toString(16).padStart(2,'0')).join('');};
+async function openBrushEditor(){
+  const start=currentSjBrush(),custom=start.group==='Custom';
+  const controls=BRUSH_FIELDS.map(f=>f.options?`<label>${esc(f.label)}<select name="${f.name}">${f.options.map(([value,title])=>`<option value="${value}"${value===start[f.name]?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
+    `<label>${esc(f.label)}<span class="fx-slider"><input type="range" name="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}"><input type="number" data-for="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}" aria-label="${esc(f.label)} value"></span></label>`).join('');
+  const pending=dialog('Edit brush',`<p class="fx-target">Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
+  const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
+  const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),id:start.id,label:form.elements.label.value.trim()||start.label});
+  const draw=()=>{const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
+  draw();
+  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
+  $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
+  const result=await pending;
+  if(!result)return;
+  if(result.alternate){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=SJ_BRUSHES[0].id;}
+  else{
+    const brush={...normalizeBrush({...result,id:start.id}),group:'Custom',label:String(result.label).trim().slice(0,40)||start.label};
+    if(custom)customBrushes=customBrushes.map(b=>b.id===start.id?brush:b);
+    else{if(customBrushes.length>=100){toast('Delete a custom brush before adding another.');return;}brush.id=`custom-${Math.max(0,...customBrushes.map(b=>Number(b.id.slice(7))))+1}`;customBrushes=[...customBrushes,brush];}
+    state.sjBrush=brush.id;
+  }
+  saveCustomBrushes(customBrushes);updateToolState();
+}
 async function openVectorize(){
   const target=doc.captureEditTarget(),canvas=doc.selection?doc.selectionCanvas():doc.composite();
   const source=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
@@ -686,17 +712,21 @@ async function executeAction(name,event){
 }
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
-  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):menus[name];
+  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?sjBrushes().flatMap((b,i,all)=>[...(i&&all[i-1].group===b.group?[]:[['',b.group]]),[b.label,'sjbrush:'+b.id]]):menus[name];
+  m.classList.toggle('menu-grid',name==='sj-brushes');
   const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible};
   m.innerHTML=entries.map(item=>{
     if(!item)return '<hr role="separator">';
+    if(!item[0])return `<div class="menu-heading" role="presentation">${esc(item[1])}</div>`;
     const [title,command,shortcut]=item,tool=command.startsWith('tool:')?command.slice(5):null;
     const shapeStyle=name==='outline'||name==='fillStyle';
-    const checked=tool?state.tool===tool:shapeStyle?state[name]===command.split(':')[1]:(toggleStates[command]??null);
-    const role=tool||shapeStyle?'menuitemradio':checked!==null?'menuitemcheckbox':'menuitem';
+    const sjBrush=command.startsWith('sjbrush:');
+    const checked=tool?state.tool===tool:sjBrush?state.sjBrush===command.slice(8):shapeStyle?state[name]===command.split(':')[1]:(toggleStates[command]??null);
+    const role=tool||shapeStyle||sjBrush?'menuitemradio':checked!==null?'menuitemcheckbox':'menuitem';
     const disabled=command==='delete-selection'&&!doc.selection;
-    return `<button type="button" role="${role}" data-command="${command}"${checked!==null?` aria-checked="${checked}"`:''}${disabled?' disabled':''}><span>${checked!==null?icon('check',14):''}${esc(title)}</span>${shapeStyle?'<canvas class="shape-style-preview" width="80" height="40" aria-hidden="true"></canvas>':name==='brushes'?'<canvas class="brush-preview" width="120" height="40" aria-hidden="true"></canvas>':`<kbd>${shortcut||''}</kbd>`}</button>`;
+    return `<button type="button" role="${role}" data-command="${command}"${checked!==null?` aria-checked="${checked}"`:''}${disabled?' disabled':''}><span>${checked!==null?icon('check',14):''}${esc(title)}</span>${shapeStyle?'<canvas class="shape-style-preview" width="80" height="40" aria-hidden="true"></canvas>':name==='brushes'||sjBrush?'<canvas class="brush-preview" width="120" height="40" aria-hidden="true"></canvas>':`<kbd>${shortcut||''}</kbd>`}</button>`;
   }).join('');
+  if(name==='sj-brushes')for(const preview of m.querySelectorAll('.brush-preview')){const brush=sjBrushes().find(b=>'sjbrush:'+b.id===preview.parentElement.dataset.command);drawBrushSample(preview.getContext('2d'),brush,{color:toHex(getComputedStyle(m).color),size:12});}
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
     const tool=preview.parentElement.dataset.command.slice(5),context=preview.getContext('2d');
     const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
@@ -721,7 +751,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
-  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const [kind,value]=cmd.split(':');state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
+  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const [kind,value]=cmd.split(':');state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color){const focus=takeTextFocus(t);state[e.shiftKey?'secondary':'primary']=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.visible){if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();const l=doc.layers.find(l=>l.id===t.dataset.visible);doc.setLayer(l.id,{visible:!l.visible});return;}
@@ -785,7 +815,7 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
 viewport.addEventListener('dragover',e=>{e.preventDefault();viewport.classList.add('drop-target');});viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
 const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
-$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});
+$('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.target.value)||0;});$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});
 renderSjTools();render();requestAnimationFrame(fit);
 // Expose the document only in development for focused browser workflow checks.
 if(import.meta.env.DEV)window.paintApp={doc,state,actions,setZoom};

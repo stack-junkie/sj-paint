@@ -1,0 +1,94 @@
+// SJ brushes: the stamp engine, presets, picker menu, stabilizer and brush editor.
+export async function verifySjBrushes(page, check) {
+  const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes') }));
+  const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  try {
+    const unit = await page.evaluate(async () => {
+      const { SJ_BRUSHES, BRUSH_FIELDS, createSjStroke, stabilized, normalizeBrush, loadCustomBrushes } = await import('/src/sj-brushes.js');
+      const brush = id => SJ_BRUSHES.find(b => b.id === id);
+      const paint = (settings, options, path = [[20, 40], [180, 40]], prepare) => { const canvas = document.createElement('canvas'); canvas.width = 200; canvas.height = 80;
+        const c = canvas.getContext('2d', { willReadFrequently: true }); prepare?.(c);
+        const stroke = createSjStroke(c, settings, { color: '#ff0000', size: 16, opacity: 1, seed: 'test', ...options });
+        for (const [x, y] of path) stroke.move(x, y, .5); stroke.end(); return c.getImageData(0, 0, 200, 80); };
+      const at = (image, x, y) => [...image.data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
+      const row = (image, y) => Array.from({ length: 200 }, (_, x) => image.data[(y * 200 + x) * 4 + 3]);
+      const runs = alphas => alphas.reduce((count, a, i) => count + (a > 128 && !(alphas[i - 1] > 128) ? 1 : 0), 0);
+      const plain = { spacing: 5, pressure: 0 };
+      const solid = paint(plain), again = paint(plain), half = paint(plain, { opacity: .5 }, [[20, 40], [180, 40], [20, 40]]);
+      const pixel = paint(brush('pixel'), {}, [[20.3, 30.7], [150.2, 52.4]]), alphas = new Set(); for (let i = 3; i < pixel.data.length; i += 4) alphas.add(pixel.data[i]);
+      const rainbow = paint(brush('rainbow'), { color: '#000000' }), hues = new Set(); for (let x = 30; x < 170; x += 10) hues.add(at(rainbow, x, 40).slice(0, 3).join());
+      const grain = paint(brush('chalk')), grainRow = row(grain, 40).slice(30, 170);
+      const kept = paint(plain, {}, [[100, 40], [140, 40]], c => { c.fillStyle = '#0000ff'; c.fillRect(0, 0, 200, 80); });
+      const moves = []; const recorder = { move: (x, y) => moves.push([x, y]), end: () => moves.push('end') }, steady = stabilized(recorder, 10);
+      for (let x = 0; x <= 100; x += 5) steady.move(x, x / 5 % 2 ? 10 : -10, .5); steady.end();
+      const smooth = moves.slice(1, -2).map(([, y]) => Math.abs(y));
+      const storage = { value: JSON.stringify([{ id: 'custom-1', label: 'Mine', tip: 'star', spacing: 9999 }, { id: 'ink-pen', label: 'Fake' }, null]), getItem() { return this.value; } };
+      return { count: SJ_BRUSHES.length, unique: new Set(SJ_BRUSHES.map(b => b.id)).size, groups: [...new Set(SJ_BRUSHES.map(b => b.group))], normalized: SJ_BRUSHES.every(b => JSON.stringify(normalizeBrush(b)) === JSON.stringify(b)),
+        clamped: normalizeBrush({ tip: 'nope', spacing: 9999, flow: -5, hardness: 'x', extra: 1 }), fields: BRUSH_FIELDS.length,
+        center: at(solid, 100, 40), outside: at(solid, 100, 10), repeat: solid.data.join() === again.data.join(), half: at(half, 100, 40),
+        dashed: runs(row(paint(brush('dashed')), 40)), dotted: runs(row(paint(brush('dotted')), 40)), pixelAlphas: [...alphas].sort((a, b) => a - b), hues: hues.size,
+        grainHoles: grainRow.filter(a => a === 0).length, grainInk: grainRow.filter(a => a > 200).length, keptCorner: at(kept, 5, 5), keptStroke: at(kept, 120, 40),
+        untouched: (() => { const c = document.createElement('canvas').getContext('2d'); const s = createSjStroke(c, plain, { opacity: 0 }); s.move(5, 5); s.end(); return c.getImageData(5, 5, 1, 1).data[3]; })(),
+        smoothMax: Math.max(...smooth), lastMove: moves.at(-2), ended: moves.at(-1), passthrough: stabilized(recorder, 0) === recorder,
+        custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
+    });
+    check('thirty SJ brushes are registered in six groups with unique ids and complete settings', unit.count === 30 && unit.unique === 30 && unit.groups.join() === 'Ink,Paint,Dry,Spray,Stamps,Effects' && unit.normalized, unit);
+    check('brush settings are clamped, defaulted and unknown ones dropped', unit.clamped.tip === 'round' && unit.clamped.spacing === 300 && unit.clamped.flow === 1 && unit.clamped.hardness === 100 && !('extra' in unit.clamped) &&
+      Object.keys(unit.clamped).length === unit.fields + 3, unit.clamped);
+    check('a stroke paints the chosen color along its path, is repeatable with a seed and leaves the rest alone', unit.center.join() === '255,0,0,255' && unit.outside[3] === 0 && unit.repeat && unit.untouched === 0 &&
+      unit.keptCorner.join() === '0,0,255,255' && unit.keptStroke.join() === '255,0,0,255', unit);
+    check('opacity applies once where a stroke overlaps itself', Math.abs(unit.half[3] - 128) <= 2 && unit.half[0] === 255, unit.half);
+    check('dashed and dotted brushes leave gaps', unit.dashed >= 2 && unit.dashed <= 4 && unit.dotted >= 4, { dashed: unit.dashed, dotted: unit.dotted });
+    check('the pixel brush paints only whole opaque pixels', unit.pixelAlphas.join() === '0,255', unit.pixelAlphas);
+    check('the rainbow brush cycles colors even from black, and chalk shows paper grain', unit.hues >= 4 && unit.grainHoles > 20 && unit.grainInk > 20, { hues: unit.hues, holes: unit.grainHoles, ink: unit.grainInk });
+    check('the stabilizer smooths a zigzag, still reaches the last point and is skipped at zero', unit.smoothMax < 6 && unit.lastMove.join() === '100,-10' && unit.ended === 'end' && unit.passthrough, unit);
+    check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
+
+    await page.evaluate(() => { localStorage.removeItem('sj-brushes'); const d = paintApp.doc; d.newDocument(200, 120); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; });
+    await frame();
+    const history = await page.evaluate(() => paintApp.doc._undo.length);
+    await page.locator('#sj-bar [data-tool="sj-brush"]').click(); await frame();
+    const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#sj-brush-options').hidden, name: document.querySelector('#sj-brush-name').textContent,
+      wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
+    check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 16 && chosen.label === 'SJ brushes', chosen);
+    await page.locator('#sj-brush-pick').click(); await frame();
+    const menu = await page.evaluate(() => { const items = [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')];
+      return { items: items.length, radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
+        headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent), drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }),
+        fits: document.querySelector('#menu').getBoundingClientRect().bottom <= innerHeight }; });
+    check('the brush menu lists every brush by group with a drawn sample and marks the current one', menu.items === 30 && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.headings.join() === 'Ink,Paint,Dry,Spray,Stamps,Effects' && menu.drawn && menu.fits, menu);
+    await page.locator('#menu [data-command="sjbrush:fineliner"]').click(); await frame();
+    const box = await page.locator('#overlay').boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 60); await page.mouse.down(); await page.mouse.move(box.x + 100, box.y + 60, { steps: 8 }); await page.mouse.move(box.x + 170, box.y + 60, { steps: 8 }); await page.mouse.up(); await frame();
+    const drawn = await page.evaluate(() => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'); return { name: document.querySelector('#sj-brush-name').textContent, on: [...c.getImageData(100, 60, 1, 1).data], off: [...c.getImageData(100, 20, 1, 1).data], undo: paintApp.doc._undo.length }; });
+    await page.evaluate(() => paintApp.doc.undo()); await frame();
+    const undone = await page.evaluate(() => paintApp.doc.activeLayer.canvas.getContext('2d').getImageData(100, 60, 1, 1).data.join());
+    check('choosing a brush and dragging paints a stroke in the primary color as one undo step', drawn.name === 'Fineliner' && drawn.on.join() === '255,0,0,255' && drawn.off.join() !== '255,0,0,255' && drawn.undo === history + 1 && undone !== '255,0,0,255', { drawn, undone });
+    await page.locator('#sj-stabilizer').fill('12'); await frame();
+    check('the stabilizer slider sets the stabilizer', await page.evaluate(() => paintApp.state.sjStabilizer === 12));
+
+    await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
+    const editor = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, name: document.querySelector('#dialog input[name="label"]').value, spacing: document.querySelector('#dialog input[name="spacing"]').value,
+      fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')) }));
+    await page.locator('#dialog select[name="tip"]').selectOption('star'); await page.locator('#dialog input[data-for="spacing"]').fill('120'); await frame();
+    const changed = await page.evaluate(() => document.querySelector('#brush-sample').toDataURL());
+    check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === 21 && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
+    await page.locator('#dialog input[name="label"]').fill('My stars'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const saved = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, stored: JSON.parse(localStorage.getItem('sj-brushes')) }));
+    check('saving adds a custom brush, selects it and stores it', saved.current === 'custom-1' && saved.name === 'My stars' && saved.stored.length === 1 && saved.stored[0].tip === 'star' && saved.stored[0].spacing === 120 && saved.stored[0].group === 'Custom', saved);
+    await page.locator('#sj-brush-pick').click(); await frame();
+    const listed = await page.evaluate(() => ({ items: document.querySelectorAll('#menu [data-command^="sjbrush:"]').length, last: [...document.querySelectorAll('#menu .menu-heading')].at(-1).textContent }));
+    await page.keyboard.press('Escape'); await frame();
+    await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
+    const reopened = await page.evaluate(() => ({ name: document.querySelector('#dialog input[name="label"]').value, remove: document.querySelector('#dialog-alternate')?.textContent }));
+    await page.locator('#dialog-alternate').click(); await frame();
+    const removed = await page.evaluate(() => ({ current: paintApp.state.sjBrush, stored: localStorage.getItem('sj-brushes') }));
+    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === 31 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
+  } finally {
+    if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
+    await page.evaluate(async initial => { if (initial.stored === null) localStorage.removeItem('sj-brushes'); else localStorage.setItem('sj-brushes', initial.stored);
+      await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
+    if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
+    await frame();
+  }
+}
