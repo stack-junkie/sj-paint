@@ -262,7 +262,7 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
 /** Export the layers as a Photoshop document. */
 export async function savePsdFile(doc, name = 'Untitled') {
   const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(layer.canvas) }));
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
   return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
 }
 async function saveExport(bytes, format, name) {
@@ -351,8 +351,8 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
   }
   const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution),
     background,
-    layers: doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity,
-      rgba: new Uint8Array(layer.canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer) })) };
+    layers: doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer),
+      rgba: new Uint8Array(doc.layerCanvas(layer).getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer) })) };
   const bytes = await writePaint(data);
   const suggestedName = filename(name, 'paint');
   const result = window.paintDesktop ? await window.paintDesktop.savePaint({ bytes, suggestedName, ...(target !== undefined ? { target } : {}) }) :

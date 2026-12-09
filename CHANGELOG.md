@@ -2,6 +2,11 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.15.0] - Unreleased
+
+- Layer masks: hide parts of a layer without erasing them. Add a mask, paint on it to hide and erase to show, then invert, apply or delete it.
+- Layer groups: put neighbouring layers in a group with its own visibility, opacity and name, and fold the group in the Layers panel.
+
 ## [0.14.0] - Unreleased
 
 - PSD files: export the layers as a Photoshop document, and open 8-bit RGB PSD files with their layers.

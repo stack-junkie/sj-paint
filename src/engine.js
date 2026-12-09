@@ -91,8 +91,17 @@ function makeSelection({ canvas, mask, layerId, transform = translation(0, 0) })
   }
   return selected;
 }
+// Apply one geometric change to a layer's pixels and to its mask.
+const remapLayer = (layer, remap) => ({ ...layer, canvas: remap(layer.canvas), mask: layer.mask ? remap(layer.mask) : null });
+// A layer's pixels with its mask applied. The mask's opaque parts are hidden.
+const shownCanvas = layer => {
+  if (!layer.mask) return layer.canvas;
+  const shown = copy(layer.canvas), ctx = context(shown);
+  ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0);
+  return shown;
+};
 const copySelection = selection => selection ? makeSelection({ ...selection, canvas: copy(selection.canvas), mask: selection.mask?.slice() }) : null;
-const stateBytes = state => state.layers.reduce((total, layer) => total + layer.canvas.width * layer.canvas.height * 4, 0) +
+const stateBytes = state => state.layers.reduce((total, layer) => total + layer.canvas.width * layer.canvas.height * (layer.mask ? 8 : 4), 0) +
   (state.selection ? state.selection.canvas.width * state.selection.canvas.height * 4 + (state.selection.mask?.byteLength ?? 0) : 0);
 
 function colorBytes(color) {
@@ -114,11 +123,13 @@ function sameCanvas(a, b) {
   return true;
 }
 
+const sameGroups = (a, b) => a.length === b.length && a.every((group, index) => ['id', 'name', 'visible', 'opacity'].every(key => group[key] === b[index][key]));
+const sameMask = (a, b) => Boolean(a) === Boolean(b) && (!a || sameCanvas(a, b));
 function sameState(a, b) {
   if (a.width !== b.width || a.height !== b.height || a.background !== b.background ||
       a.resolution.xDpi !== b.resolution.xDpi || a.resolution.yDpi !== b.resolution.yDpi ||
       a.activeLayerId !== b.activeLayerId || a.layers.length !== b.layers.length ||
-      Boolean(a.selection) !== Boolean(b.selection)) return false;
+      Boolean(a.selection) !== Boolean(b.selection) || !sameGroups(a.groups, b.groups)) return false;
   if (a.selection) {
     for (const key of ['layerId']) {
       if (a.selection[key] !== b.selection[key]) return false;
@@ -130,16 +141,16 @@ function sameState(a, b) {
   }
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
-    return ['id', 'name', 'visible', 'opacity', 'blend', 'lockAlpha', 'clip'].every(key => layer[key] === other[key]) && sameCanvas(layer.canvas, other.canvas);
+    return ['id', 'name', 'visible', 'opacity', 'blend', 'lockAlpha', 'clip', 'group'].every(key => layer[key] === other[key]) && sameMask(layer.mask, other.mask) && sameCanvas(layer.canvas, other.canvas);
   });
 }
 
 function sameSavedContent(a, b) {
   if (a.width !== b.width || a.height !== b.height || a.background !== b.background || a.layers.length !== b.layers.length ||
-      a.resolution.xDpi !== b.resolution.xDpi || a.resolution.yDpi !== b.resolution.yDpi) return false;
+      a.resolution.xDpi !== b.resolution.xDpi || a.resolution.yDpi !== b.resolution.yDpi || !sameGroups(a.groups, b.groups)) return false;
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
-    if (!['id', 'name', 'visible', 'opacity', 'blend', 'lockAlpha', 'clip'].every(key => layer[key] === other[key])) return false;
+    if (!['id', 'name', 'visible', 'opacity', 'blend', 'lockAlpha', 'clip', 'group'].every(key => layer[key] === other[key]) || !sameMask(layer.mask, other.mask)) return false;
     const firstSelection = a.selection?.layerId === layer.id ? a.selection : null;
     const secondSelection = b.selection?.layerId === other.id ? b.selection : null;
     if (!firstSelection && !secondSelection) return sameCanvas(layer.canvas, other.canvas);
@@ -178,6 +189,22 @@ function validateLoadedLayers(data) {
       ['lockAlpha', 'clip'].some(key => layer[key] !== undefined && typeof layer[key] !== 'boolean')) throw new Error('Invalid project layer.');
     ids.add(layer.id);
   }
+  // Groups are flat folders: each holds a run of neighbouring layers.
+  const groups = data.groups ?? [], groupIds = new Set(), closed = new Set();
+  if (!Array.isArray(groups) || groups.length > MAX_LAYERS) throw new Error('Invalid project groups.');
+  for (const group of groups) {
+    if (!group || typeof group.id !== 'string' || !group.id || groupIds.has(group.id) || typeof group.name !== 'string' || typeof group.visible !== 'boolean' ||
+      !Number.isFinite(group.opacity) || group.opacity < 0 || group.opacity > 1) throw new Error('Invalid project group.');
+    groupIds.add(group.id);
+  }
+  let open = null;
+  for (const layer of data.layers) {
+    const group = layer.group ?? null;
+    if (group !== null && (!groupIds.has(group) || closed.has(group))) throw new Error('Invalid project layer group.');
+    if (open !== null && group !== open) closed.add(open);
+    open = group;
+  }
+  if ([...groupIds].some(group => !data.layers.some(layer => layer.group === group))) throw new Error('A project group has no layers.');
   if (!ids.has(data.activeLayerId)) throw new Error('The project active layer is missing.');
 }
 
@@ -254,6 +281,8 @@ export class PaintDocument extends EventTarget {
   }
 
   get activeLayer() { return this.layers.find(layer => layer.id === this.activeLayerId); }
+  // Layers and layer masks, which each hold a document sized surface and count toward the document limits.
+  get _surfaces() { return this.layers.reduce((count, layer) => count + (layer.mask ? 2 : 1), 0); }
   get canUndo() { return Boolean(this._selectionSession) || this._undo.length > 0; }
   get canRedo() { return this._redo.length > 0; }
   get hasSelectionSession() { return Boolean(this._selectionSession); }
@@ -271,7 +300,7 @@ export class PaintDocument extends EventTarget {
 
   assertSelectionSize(width, height) {
     const [w, h] = dimensions(width, height);
-    assertDocumentBudget(this.width, this.height, this.layers.length, w * h);
+    assertDocumentBudget(this.width, this.height, this._surfaces, w * h);
     return [w, h];
   }
 
@@ -292,11 +321,11 @@ export class PaintDocument extends EventTarget {
   _snapshot() {
     return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
       activeLayerId: this.activeLayerId, revision: this._revision,
-      layers: this.layers.map(layer => ({ ...layer, canvas: copy(layer.canvas) })),
-      selection: copySelection(this.selection) };
+      layers: this.layers.map(layer => ({ ...layer, canvas: copy(layer.canvas), mask: layer.mask ? copy(layer.mask) : null })),
+      groups: this.groups.map(group => ({ ...group })), selection: copySelection(this.selection) };
   }
   _current() { return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
-    activeLayerId: this.activeLayerId, layers: this.layers, selection: this.selection }; }
+    activeLayerId: this.activeLayerId, layers: this.layers, groups: this.groups, selection: this.selection }; }
   _restore(state) {
     this.width = state.width;
     this.height = state.height;
@@ -306,6 +335,7 @@ export class PaintDocument extends EventTarget {
     this._revision = state.revision;
     // A restored state is removed from its stack and becomes exclusively owned by the document.
     this.layers = state.layers;
+    this.groups = state.groups;
     this.selection = state.selection;
   }
   _retainedSnapshotBytes() {
@@ -378,7 +408,7 @@ export class PaintDocument extends EventTarget {
   /** `paint` marks an edit that draws on the active layer, which is what alpha lock restricts. */
   begin(label = 'Edit', { paint = false } = {}) {
     if (this._transaction) return;
-    assertDocumentBudget(this.width, this.height, this.layers.length, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
+    assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     this._transaction = { label, before: this._snapshot(), paint: Boolean(paint) };
     this._editEpoch++;
   }
@@ -395,7 +425,7 @@ export class PaintDocument extends EventTarget {
     if (!this._transaction) return;
     const { before } = this._transaction;
     try {
-      assertDocumentBudget(this.width, this.height, this.layers.length, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
+      assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     } catch (error) { this.cancel(); throw error; }
     this._applyAlphaLock();
     if (this._selectionSession) {
@@ -529,11 +559,13 @@ export class PaintDocument extends EventTarget {
     [this.width, this.height] = assertDocumentBudget(width, height, 1);
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
-    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, canvas: createCanvas(this.width, this.height) }];
+    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: createCanvas(this.width, this.height) }];
     this.activeLayerId = this.layers[0].id;
+    this.groups = [];
     this.selection = null;
     this.selectionTransparent ??= false;
     this.selectionKeyColor ??= '#ffffff';
+    this._maskEditing = false;
     this._undo = [];
     this._redo = [];
     this._transaction = null;
@@ -565,15 +597,15 @@ export class PaintDocument extends EventTarget {
         ctx.fillRect(0, 0, this.width, this.height);
       }
       for (const layer of this.layers) {
-        if ((onlyActive && layer.id !== this.activeLayerId) || !layer.visible) continue;
-        ctx.globalAlpha = layer.opacity;
+        if ((onlyActive && layer.id !== this.activeLayerId) || !this.layerShown(layer)) continue;
+        ctx.globalAlpha = this.layerOpacity(layer);
         // A layer shown alone has nothing below it to blend with.
         ctx.globalCompositeOperation = onlyActive ? 'source-over' : blendOperation(layer.blend);
         const selection = includeSelection && this.selection?.layerId === layer.id ? this.selection : null;
         const preview = layerPreview?.layerId === layer.id ? layerPreview : null;
         const lockBase = this._lockedBase(layer), clipBase = onlyActive ? null : this._clipBase(layer);
-        if (clipBase && !clipBase.visible) continue;
-        if (preview || selection || lockBase || clipBase) {
+        if (clipBase && !this.layerShown(clipBase)) continue;
+        if (preview || selection || lockBase || clipBase || layer.mask) {
           // Rasterize temporary content within its layer before compositing.
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
@@ -595,6 +627,9 @@ export class PaintDocument extends EventTarget {
             scratch.resetTransform(); scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
             if (lockBase) scratch.drawImage(lockBase, 0, 0);
             if (clipBase) scratch.drawImage(clipBase.canvas, 0, 0);
+            scratch.globalCompositeOperation = 'destination-out';
+            if (layer.mask) scratch.drawImage(layer.mask, 0, 0);
+            if (clipBase?.mask) scratch.drawImage(clipBase.mask, 0, 0);
           } finally { scratch.restore(); }
           ctx.drawImage(combined, 0, 0);
         } else {
@@ -612,7 +647,7 @@ export class PaintDocument extends EventTarget {
   }
 
   resizeCanvas(width, height, { offsetX = 0, offsetY = 0 } = {}) {
-    const [nextWidth, nextHeight] = assertDocumentBudget(width, height, this.layers.length);
+    const [nextWidth, nextHeight] = assertDocumentBudget(width, height, this._surfaces);
     if (!Number.isSafeInteger(offsetX) || !Number.isSafeInteger(offsetY)) {
       throw new RangeError('Canvas offsets must be finite safe integers.');
     }
@@ -636,7 +671,9 @@ export class PaintDocument extends EventTarget {
         paintSelection(ctx, this.selection, offsetX, offsetY);
         ctx.restore();
       }
-      return { ...layer, canvas };
+      let mask = null;
+      if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, offsetX, offsetY); }
+      return { ...layer, canvas, mask };
     });
     this.layers = layers;
     this.selection = null;
@@ -682,31 +719,31 @@ export class PaintDocument extends EventTarget {
       }, { selection: true });
       return;
     }
-    assertDocumentBudget(nextWidth, nextHeight, this.layers.length);
+    assertDocumentBudget(nextWidth, nextHeight, this._surfaces);
     this._edit('Resize', () => {
-      this.layers = this.layers.map(layer => {
+      this.layers = this.layers.map(layer => remapLayer(layer, source => {
         const base = createCanvas(baseWidth, baseHeight);
-        if (scale) { const ctx = context(base); ctx.imageSmoothingEnabled = Boolean(smooth); ctx.drawImage(layer.canvas, 0, 0, baseWidth, baseHeight); }
-        else context(base).drawImage(layer.canvas, 0, 0);
+        if (scale) { const ctx = context(base); ctx.imageSmoothingEnabled = Boolean(smooth); ctx.drawImage(source, 0, 0, baseWidth, baseHeight); }
+        else context(base).drawImage(source, 0, 0);
         const canvas = createCanvas(nextWidth, nextHeight), ctx = context(canvas);
         ctx.setTransform(1, sy, sx, 1, sx < 0 ? -sx*baseHeight : 0, sy < 0 ? -sy*baseWidth : 0);
         ctx.drawImage(base, 0, 0);
-        return { ...layer, canvas };
-      });
+        return canvas;
+      }));
       this.width = nextWidth; this.height = nextHeight;
     });
   }
   crop() {
     if (!this.selection) return;
     const { x, y, width, height } = this.getSelectionGeometry().bounds;
-    assertDocumentBudget(width, height, this.layers.length);
+    assertDocumentBudget(width, height, this._surfaces);
     // Accept placement first. Crop has its own undo entry and keeps other layers unrotated.
     this._edit('Crop', () => {
-      const layers = this.layers.map(layer => {
+      const layers = this.layers.map(layer => remapLayer(layer, source => {
         const canvas = createCanvas(width, height);
-        context(canvas).drawImage(layer.canvas, -x, -y);
-        return { ...layer, canvas };
-      });
+        context(canvas).drawImage(source, -x, -y);
+        return canvas;
+      }));
       this.layers = layers;
       this.width = width;
       this.height = height;
@@ -726,14 +763,14 @@ export class PaintDocument extends EventTarget {
       Math.ceil(source.width * Math.abs(Math.cos(radians)) + source.height * Math.abs(Math.sin(radians)) - 1e-8),
       Math.ceil(source.width * Math.abs(Math.sin(radians)) + source.height * Math.abs(Math.cos(radians)) - 1e-8));
     const [width, height] = rotatedDimensions(this.layers[0].canvas);
-    assertDocumentBudget(width, height, this.layers.length);
+    assertDocumentBudget(width, height, this._surfaces);
     this._edit('Rotate', () => {
-      this.layers = this.layers.map(layer => {
+      this.layers = this.layers.map(layer => remapLayer(layer, source => {
         const canvas = createCanvas(width, height), ctx = context(canvas);
         ctx.translate(width / 2, height / 2); ctx.rotate(radians);
-        ctx.drawImage(layer.canvas, -layer.canvas.width / 2, -layer.canvas.height / 2);
-        return { ...layer, canvas };
-      });
+        ctx.drawImage(source, -source.width / 2, -source.height / 2);
+        return canvas;
+      }));
       this.width = width; this.height = height;
       if (angle === 90 || angle === 270) {
         this.resolution = normalizeResolution({ xDpi: this.resolution.yDpi, yDpi: this.resolution.xDpi });
@@ -748,13 +785,13 @@ export class PaintDocument extends EventTarget {
       return;
     }
     this._edit('Flip', () => {
-      this.layers = this.layers.map(layer => {
-        const canvas = createCanvas(layer.canvas.width, layer.canvas.height), ctx = context(canvas);
+      this.layers = this.layers.map(layer => remapLayer(layer, source => {
+        const canvas = createCanvas(source.width, source.height), ctx = context(canvas);
         ctx.translate(horizontal ? canvas.width : 0, horizontal ? 0 : canvas.height);
         ctx.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
-        ctx.drawImage(layer.canvas, 0, 0);
-        return { ...layer, canvas };
-      });
+        ctx.drawImage(source, 0, 0);
+        return canvas;
+      }));
     });
   }
   clear() {
@@ -806,14 +843,14 @@ export class PaintDocument extends EventTarget {
   }
   insertGeneratedImage(target, image, name) {
     if (!this.matchesEditTarget(target) || this._transaction) throw new Error('The drawing changed while AI was working.');
-    assertDocumentBudget(this.width, this.height, this.layers.length + 1);
+    assertDocumentBudget(this.width, this.height, this._surfaces + 1);
     const canvas = createCanvas(this.width, this.height), ctx = context(canvas);
     const scale = Math.min(1, this.width / image.width, this.height / image.height);
     const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
     ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height);
     this._edit(name, () => {
       this._stampSelection();
-      const layer = { id: id(), name, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, canvas };
+      const layer = { id: id(), name, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas };
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
     });
@@ -851,10 +888,10 @@ export class PaintDocument extends EventTarget {
 
   addLayer(name) {
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
-    assertDocumentBudget(this.width, this.height, this.layers.length + 1);
+    assertDocumentBudget(this.width, this.height, this._surfaces + 1);
     return this._edit('Add layer', () => {
       this._stampSelection();
-      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, canvas: createCanvas(this.width, this.height) };
+      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas: createCanvas(this.width, this.height) };
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;
@@ -865,10 +902,11 @@ export class PaintDocument extends EventTarget {
     if (index < 0) return;
     this._edit('Delete layer', () => {
       this._stampSelection();
-      if (this.layers.length === 1) context(this.layers[0].canvas).clearRect(0, 0, this.width, this.height);
+      if (this.layers.length === 1) { context(this.layers[0].canvas).clearRect(0, 0, this.width, this.height); this.layers[0].mask = null; }
       else {
         this.layers.splice(index, 1);
         if (this.activeLayerId === layerId) this.activeLayerId = this.layers[Math.min(index, this.layers.length - 1)].id;
+        this._pruneGroups();
       }
     });
   }
@@ -876,11 +914,11 @@ export class PaintDocument extends EventTarget {
     const index = this.layers.findIndex(layer => layer.id === layerId);
     if (index < 0) return;
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
-    assertDocumentBudget(this.width, this.height, this.layers.length + 1);
+    assertDocumentBudget(this.width, this.height, this._surfaces + (this.layers[index].mask ? 2 : 1));
     return this._edit('Duplicate layer', () => {
       this._stampSelection();
       const original = this.layers[index];
-      const layer = { ...original, id: id(), name: `${original.name} copy`, canvas: copy(original.canvas) };
+      const layer = { ...original, id: id(), name: `${original.name} copy`, canvas: copy(original.canvas), mask: original.mask ? copy(original.mask) : null };
       this.layers.splice(index + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;
@@ -895,6 +933,8 @@ export class PaintDocument extends EventTarget {
       const above = this.layers[index];
       const canvas = createCanvas(this.width, this.height);
       const ctx = context(canvas);
+      // Masks are baked into the merged pixels.
+      for (const layer of [below, above]) { layer.canvas = shownCanvas(layer); layer.mask = null; }
       if (above.clip && !below.clip) {
         // Merging a clipped layer into its base keeps only what the clip showed.
         const clipped = copy(above.canvas), clippedContext = context(clipped);
@@ -911,14 +951,70 @@ export class PaintDocument extends EventTarget {
       below.visible = below.visible || above.visible;
       this.layers.splice(index, 1);
       this.activeLayerId = below.id;
+      this._pruneGroups();
     });
   }
+  /**
+   * Move a layer up (positive) or down one place at a time. A step that would cross the edge of a group
+   * moves the layer into or out of that group instead, so groups stay together.
+   */
   moveLayer(layerId, delta) {
-    const index = this.layers.findIndex(layer => layer.id === layerId);
-    if (index < 0 || !Number.isFinite(delta)) return;
-    const target = Math.max(0, Math.min(this.layers.length - 1, index + Math.round(delta)));
-    if (target === index) return;
-    this._edit('Reorder layer', () => this.layers.splice(target, 0, this.layers.splice(index, 1)[0]));
+    const start = this.layers.findIndex(layer => layer.id === layerId);
+    if (start < 0 || !Number.isFinite(delta) || !Math.round(delta)) return;
+    const direction = Math.sign(delta), steps = Math.abs(Math.round(delta));
+    const plan = this.layers.map(layer => ({ layer, group: layer.group }));
+    let index = start, moved = false;
+    for (let step = 0; step < steps; step++) {
+      const next = plan[index + direction], item = plan[index];
+      if (item.group !== null) {
+        // At the edge of its group a layer leaves the group and stays where it is.
+        if (!next || next.group !== item.group) item.group = null;
+        else { plan[index] = next; plan[index + direction] = item; index += direction; }
+      } else if (!next) break;
+      else if (next.group !== null) item.group = next.group;
+      else { plan[index] = next; plan[index + direction] = item; index += direction; }
+      moved = true;
+    }
+    if (!moved) return;
+    this._edit('Reorder layer', () => {
+      for (const item of plan) item.layer.group = item.group;
+      this.layers = plan.map(item => item.layer);
+      this._pruneGroups();
+    });
+  }
+  _pruneGroups() { this.groups = this.groups.filter(group => this.layers.some(layer => layer.group === group.id)); }
+  group(groupId) { return this.groups.find(group => group.id === groupId) ?? null; }
+  /** Whether a layer is drawn: it and its group are both visible. */
+  layerShown(layer) { return layer.visible && (layer.group === null || this.group(layer.group)?.visible !== false); }
+  /** A layer's opacity multiplied by its group's. */
+  layerOpacity(layer) { return layer.opacity * (layer.group === null ? 1 : this.group(layer.group)?.opacity ?? 1); }
+  /** Put a layer that is not in a group into a new group of its own. Returns the group, or null. */
+  groupLayer(layerId = this.activeLayerId, name) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer || layer.group !== null) return null;
+    return this._edit('Group layer', () => {
+      const group = { id: id(), name: typeof name === 'string' && name ? name : `Group ${this.groups.length + 1}`, visible: true, opacity: 1 };
+      this.groups.push(group); layer.group = group.id;
+      return group;
+    });
+  }
+  /** Take every layer out of a group and remove the group. The layers keep their own settings. */
+  ungroup(groupId) {
+    if (!this.group(groupId)) return false;
+    this._edit('Ungroup', () => {
+      for (const layer of this.layers) if (layer.group === groupId) layer.group = null;
+      this._pruneGroups();
+    });
+    return true;
+  }
+  setGroup(groupId, changes) {
+    const group = this.group(groupId);
+    if (!group || (typeof changes.name !== 'string' && typeof changes.visible !== 'boolean' && !Number.isFinite(changes.opacity))) return;
+    this._edit('Group properties', () => {
+      if (typeof changes.name === 'string') group.name = changes.name;
+      if (typeof changes.visible === 'boolean') group.visible = changes.visible;
+      if (Number.isFinite(changes.opacity)) group.opacity = Math.max(0, Math.min(1, changes.opacity));
+    });
   }
   setLayer(layerId, changes) {
     const layer = this.layers.find(item => item.id === layerId);
@@ -934,8 +1030,68 @@ export class PaintDocument extends EventTarget {
       for (const key of flags) layer[key] = changes[key];
     });
   }
+  /**
+   * Give a layer a mask. Painted parts of a mask hide the layer. The mask starts empty, or with
+   * `fromSelection` it hides everything outside the current selection, or with `hide` it hides the whole layer.
+   */
+  addLayerMask(layerId = this.activeLayerId, { fromSelection = false, hide = false } = {}) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer || layer.mask) return false;
+    assertDocumentBudget(this.width, this.height, this._surfaces + 1);
+    let hidden = null;
+    if (fromSelection && this.selection) {
+      const selected = this.selection, inv = inverse(selected.transform);
+      hidden = new ImageData(this.width, this.height);
+      for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) if (!ownsDocumentPoint(selected, x + .5, y + .5, inv)) hidden.data[(y * this.width + x) * 4 + 3] = 255;
+    }
+    this._edit('Add layer mask', () => {
+      this._stampSelection();
+      const mask = createCanvas(this.width, this.height), ctx = context(mask);
+      if (hidden) ctx.putImageData(hidden, 0, 0);
+      else if (hide) { ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, this.width, this.height); }
+      layer.mask = mask;
+    });
+    return true;
+  }
+  /** Remove a layer's mask. With `apply` the hidden parts are erased from the layer first. */
+  removeLayerMask(layerId = this.activeLayerId, { apply = false } = {}) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer?.mask) return false;
+    this._edit(apply ? 'Apply layer mask' : 'Delete layer mask', () => {
+      this._stampSelection();
+      if (apply) layer.canvas = shownCanvas(layer);
+      layer.mask = null;
+    });
+    if (!this.activeLayer?.mask) this._maskEditing = false;
+    return true;
+  }
+  /** Swap the hidden and shown parts of a layer's mask. */
+  invertLayerMask(layerId = this.activeLayerId) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer?.mask) return false;
+    this._edit('Invert layer mask', () => {
+      const inverted = createCanvas(this.width, this.height), ctx = context(inverted);
+      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, this.width, this.height);
+      ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0);
+      layer.mask = inverted;
+    });
+    return true;
+  }
+  /** While true, brush strokes on the active layer paint its mask: paint hides and the eraser reveals. */
+  get maskEditing() { return Boolean(this._maskEditing && this.activeLayer?.mask); }
+  set maskEditing(value) {
+    const next = Boolean(value) && Boolean(this.activeLayer?.mask);
+    if (next === this.maskEditing) return;
+    if (this._transaction) this.commit();
+    this._maskEditing = next; this._editEpoch++; this._changed();
+  }
+  /** The surface a brush stroke paints: the active layer's mask while mask editing, otherwise its pixels. */
+  get paintCanvas() { return this.maskEditing ? this.activeLayer.mask : this.activeLayer.canvas; }
+  /** A layer's pixels with its mask applied, for thumbnails and for formats that have no masks. */
+  layerCanvas(layer) { return shownCanvas(layer); }
   selectLayer(layerId) {
     if (!this.layers.some(layer => layer.id === layerId) || this.activeLayerId === layerId) return;
+    this._maskEditing = false;
     if (this.selection) this.deselect();
     this.activeLayerId = layerId;
     this._editEpoch++;
@@ -1120,7 +1276,7 @@ export class PaintDocument extends EventTarget {
     const { width, height } = selectionGeometry(selection).bounds;
     const [w, h] = dimensions(width, height);
     const sourcePixels = selection.canvas.width * selection.canvas.height;
-    assertDocumentBudget(this.width, this.height, this.layers.length, Math.max(sourcePixels, w*h));
+    assertDocumentBudget(this.width, this.height, this._surfaces, Math.max(sourcePixels, w*h));
     return selection;
   }
   _setSelectionTransform(transform, label = 'Transform selection') {
@@ -1183,7 +1339,7 @@ export class PaintDocument extends EventTarget {
     const width = growCanvas ? Math.max(this.width, x + canvas.width) : this.width;
     const height = growCanvas ? Math.max(this.height, y + canvas.height) : this.height;
     const [pastedWidth, pastedHeight] = dimensions(canvas.width, canvas.height);
-    assertDocumentBudget(width, height, this.layers.length, pastedWidth * pastedHeight);
+    assertDocumentBudget(width, height, this._surfaces, pastedWidth * pastedHeight);
     this._startSelection('Paste', () => {
       this._stampSelection();
       if (width !== this.width || height !== this.height) this._replaceCanvasSurfaces(width, height);
@@ -1221,6 +1377,7 @@ export class PaintDocument extends EventTarget {
   serialize() {
     return { format: PROJECT.format, version: PROJECT.schemaVersion, width: this.width, height: this.height,
       background: this.background, resolution: this.resolution, activeLayerId: this.activeLayerId,
+      ...(this.groups.length ? { groups: this.groups.map(group => ({ ...group })) } : {}),
       layers: this.layers.map(layer => {
         let canvas = layer.canvas;
         if (this.selection?.layerId === layer.id) {
@@ -1228,14 +1385,15 @@ export class PaintDocument extends EventTarget {
           paintSelection(context(canvas), this.selection);
         }
         return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, ...(layer.blend && layer.blend !== 'normal' ? { blend: layer.blend } : {}),
-          ...(layer.lockAlpha ? { lockAlpha: true } : {}), ...(layer.clip ? { clip: true } : {}), png: canvas.toDataURL('image/png') };
+          ...(layer.lockAlpha ? { lockAlpha: true } : {}), ...(layer.clip ? { clip: true } : {}), ...(layer.group ? { group: layer.group } : {}), ...(layer.mask ? { mask: layer.mask.toDataURL('image/png') } : {}), png: canvas.toDataURL('image/png') };
       }) };
   }
-  _publishLoaded({ width, height, background, resolution, layers, activeLayerId }) {
+  _publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups = [] }) {
     this.width = width; this.height = height; this.background = background;
     this.resolution = resolution;
+    this.groups = groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
     this.layers = layers; this.activeLayerId = activeLayerId; this.selection = null;
-    this._transaction = null; this._selectionSession = null; this._settlement = null;
+    this._transaction = null; this._selectionSession = null; this._settlement = null; this._maskEditing = false;
     this._undo = []; this._redo = []; this._compositeScratch = null;
     this._editEpoch++;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
@@ -1257,9 +1415,9 @@ export class PaintDocument extends EventTarget {
       const pixels = ctx.createImageData(width, height);
       pixels.data.set(layer.rgba);
       ctx.putImageData(pixels, 0, 0);
-      return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, canvas };
+      return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, group: layer.group ?? null, mask: null, canvas };
     });
-    this._publishLoaded({ width, height, background, resolution, layers, activeLayerId });
+    this._publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups: data.groups });
   }
   async load(data) {
     const target = this.captureEditTarget();
@@ -1270,7 +1428,7 @@ export class PaintDocument extends EventTarget {
     const [width, height] = dimensions(data.width, data.height);
     const resolution = normalizeResolution(data.resolution);
     validateLoadedLayers(data);
-    assertDocumentBudget(width, height, data.layers.length);
+    assertDocumentBudget(width, height, data.layers.reduce((count, layer) => count + (layer.mask === undefined ? 1 : 2), 0));
     const layers = [];
     let encodedBytes = 0;
     // Check every encoded header before allocating any layer canvas or decoding images.
@@ -1279,6 +1437,12 @@ export class PaintDocument extends EventTarget {
       encodedBytes += layer.png.length;
       if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
       checkPngDimensions(layer.png, width, height);
+      if (layer.mask !== undefined) {
+        if (typeof layer.mask !== 'string' || !layer.mask.startsWith('data:image/png;base64,')) throw new Error('Invalid project layer mask.');
+        encodedBytes += layer.mask.length;
+        if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
+        checkPngDimensions(layer.mask, width, height);
+      }
     }
     // Decode sequentially, and publish the new document only after every layer is valid.
     for (const layer of data.layers) {
@@ -1287,9 +1451,17 @@ export class PaintDocument extends EventTarget {
       if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error('Project layer dimensions do not match the document.');
       const canvas = createCanvas(width, height);
       context(canvas).drawImage(image, 0, 0);
-      layers.push({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, canvas });
+      let mask = null;
+      if (layer.mask !== undefined) {
+        const picture = await imageFromURL(layer.mask);
+        ensureCurrent();
+        if (picture.naturalWidth !== width || picture.naturalHeight !== height) throw new Error('Project layer mask dimensions do not match the document.');
+        mask = createCanvas(width, height);
+        context(mask).drawImage(picture, 0, 0);
+      }
+      layers.push({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, group: layer.group ?? null, mask, canvas });
     }
     ensureCurrent();
-    this._publishLoaded({ width, height, background: data.background, resolution, layers, activeLayerId: data.activeLayerId });
+    this._publishLoaded({ width, height, background: data.background, resolution, layers, activeLayerId: data.activeLayerId, groups: data.groups });
   }
 }

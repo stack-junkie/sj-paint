@@ -88,3 +88,11 @@ body.collapsed .tool-rail{display:flex}
 .history-step{justify-content:flex-start;flex-shrink:0;width:100%;min-height:26px;padding:2px 8px;border:1px solid transparent;border-radius:4px;background:none;color:var(--text);font-size:12px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .history-step:hover{background:var(--hover)}.history-step[aria-selected="true"]{background:var(--hover);border-color:var(--accent)}.history-step.undone{opacity:.5;font-style:italic}
 @media(max-width:1000px){.history-panel{width:160px}}
+.layer-mask{gap:3px;padding:0 0 6px;font-size:11px}.layer-mask-label{margin-right:auto}.layer-mask button{min-width:0;padding:3px}.layer-mask button:disabled{opacity:.35}
+.layer.masked .layer-select canvas{outline:2px dashed var(--accent);outline-offset:1px}.layer.mask-editing .layer-select canvas{outline-style:solid}
+.layer-flags button[data-action="group-layer"]{margin-left:auto;min-width:0;padding:3px}
+.layer-group{display:flex;align-items:center;gap:3px;min-width:0;padding:3px 2px;margin-bottom:4px;border-bottom:1px solid var(--border);font-size:12px}
+.layer-group .sj-badge{margin-right:0}.layer-group button{min-width:0;padding:2px}.layer-group .group-fold{width:18px;font-size:11px}
+.layer-group .group-name{flex:1;min-width:0;justify-content:flex-start;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:none;border:0;color:var(--text);font-weight:600}
+.layer-group .group-opacity{width:44px;min-width:0;padding:1px 2px;font-size:11px}
+.layer.grouped{margin-left:14px}

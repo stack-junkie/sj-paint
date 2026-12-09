@@ -27,3 +27,11 @@ _Avoid_: extra brushes, custom brush tool
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
+
+**Layer mask**:
+A second surface on a layer. Where the mask is painted the layer is hidden, and the layer's own pixels are not changed.
+_Avoid_: alpha mask, stencil
+
+**Layer group**:
+A named run of neighbouring layers with its own visibility and opacity. Groups do not contain other groups.
+_Avoid_: folder, layer set
