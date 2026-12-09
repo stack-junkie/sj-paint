@@ -646,15 +646,15 @@ async function openEffect(fx){
   const full=createCanvas(source.width,source.height);full.getContext('2d').putImageData(source,0,0);
   const small=createCanvas(pw,ph),sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(full,0,0,pw,ph);
   const base=sc.getImageData(0,0,pw,ph);
-  const controls=fx.params.map(p=>p.options?`<label>${esc(p.label)}<select name="${p.name}">${p.options.map(([value,title])=>`<option value="${value}"${value===p.value?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
+  const controls=fx.params.map(p=>p.type==='color'?`<label>${esc(p.label)}<input type="color" name="${p.name}" value="${p.value}"></label>`:p.type==='check'?`<label class="fx-check"><input type="checkbox" name="${p.name}"${p.value?' checked':''}>${esc(p.label)}</label>`:p.options?`<label>${esc(p.label)}<select name="${p.name}">${p.options.map(([value,title])=>`<option value="${value}"${value===p.value?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
     `<label>${esc(p.label)}<span class="fx-slider"><input type="range" name="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}"><input type="number" data-for="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}" aria-label="${esc(p.label)} value"></span></label>`).join('');
   const pending=dialog(fx.label,`<p class="fx-target">${doc.selection?'Changes the selection.':'Changes the active layer.'}</p><div class="fx-preview"><figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure><figure><canvas id="fx-after" width="${pw}" height="${ph}"></canvas><figcaption>After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Apply');
   const form=$('#dialog form'),after=$('#fx-after').getContext('2d');
-  const read=()=>Object.fromEntries(fx.params.map(p=>{const el=form.elements[p.name];return [p.name,p.options?el.value:Math.max(p.min,Math.min(p.max,Number(el.value)||0))];}));
-  let latest;const draw=()=>{latest=read();const copy=new ImageData(new Uint8ClampedArray(base.data),pw,ph);fx.apply(copy,latest);after.putImageData(copy,0,0);};
+  const read=()=>Object.fromEntries(fx.params.map(p=>{const el=form.elements[p.name];return [p.name,p.type==='check'?el.checked:p.options||p.type==='color'?el.value:Math.max(p.min,Math.min(p.max,Number(el.value)||0))];}));
+  let latest;const draw=()=>{latest=read();const copy=new ImageData(new Uint8ClampedArray(base.data),pw,ph);fx.apply(copy,latest,scale);after.putImageData(copy,0,0);};
   $('#fx-before').getContext('2d').putImageData(base,0,0);draw();
-  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});
-  $('#fx-reset').onclick=()=>{for(const p of fx.params){form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
+  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
+  $('#fx-reset').onclick=()=>{for(const p of fx.params){if(p.type==='check')form.elements[p.name].checked=p.value;else form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
   if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
 }
 async function executeAction(name,event){

@@ -3,7 +3,7 @@
 import { EFFECTS } from './sj-effects.js';
 export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
-  ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: 'Adjust', icon: effect.icon, action: `fx-${effect.id}` })),
+  ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
