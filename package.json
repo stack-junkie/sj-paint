@@ -6,9 +6,7 @@
   "description": "Stack Junkie Paint: an independent Microsoft Paint-inspired editor for Windows and Linux.",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1",
     "desktop": "electron .",
     "package:linux": "npm run build && electron-builder --linux dir",
     "test": "node scripts/verify.mjs",

@@ -39,7 +39,6 @@ Use the Node.js version in `.nvmrc`.
 
 ```sh
 npm ci
-npm run dev        # editor in a browser
 npm run build && npm run desktop   # desktop app
 ```
 

@@ -4,7 +4,9 @@
 
 SJ Paint should work and feel like Microsoft Paint on Windows 11. SJ Paint tools (anything Paint does not have) are added on top, labeled as SJ Paint tools and kept apart from Paint features in the interface. Where each SJ Paint tool goes is decided case by case with the owner. Terms are defined in `GLOSSARY.md`.
 
-Windows is the primary platform. Keep Linux desktop support and the browser-based editor used for development and tests.
+Windows is the primary platform. Keep Linux desktop support.
+
+SJ Paint is a desktop app only. Do not build, serve, publish or document a web or browser version. The test runners load the editor in a headless browser engine; that is the only browser use allowed.
 
 ## Rules
 
