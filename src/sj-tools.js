@@ -3,8 +3,10 @@
 import { EFFECTS } from './sj-effects.js';
 export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
+  { id: 'magic-select', label: 'Magic select', group: 'Select', icon: 'magic-select', action: 'magic-select' },
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
+  { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
 ];

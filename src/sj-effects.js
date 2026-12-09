@@ -160,7 +160,7 @@ const check = (name, label, value) => ({ name, label, value, type: 'check' });
 const px = (value, scale) => value * scale;
 
 /** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). */
-function chamfer(width, height, seed) {
+export function chamfer(width, height, seed) {
   const distance = new Float32Array(width * height);
   for (let p = 0; p < distance.length; p++) distance[p] = seed(p) ? 0 : 1e9;
   const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };

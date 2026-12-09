@@ -93,6 +93,13 @@ export async function verifySjTools(page, check) {
     check('the View menu shows and hides the SJ bar', hidden.hidden && hidden.saved === false && unchecked === 'false' && await page.evaluate(() => !document.querySelector('#sj-bar').hidden), { hidden, unchecked });
     await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog-cancel').click(); await frame();
     check('cancelling Customize changes nothing', await page.evaluate(() => document.querySelectorAll('#sj-quick [data-tool="wand"]').length === 1 && document.querySelectorAll('#sj-bar-items [data-tool="wand"]').length === 0));
+    // Magic select needs the desktop app and its local models, which the test runner does not have.
+    const undoBefore = await page.evaluate(() => paintApp.doc._undo.length);
+    await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog input[name="bar.magic-select"]').check(); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const magic = await page.evaluate(() => { const b = document.querySelector('#sj-bar-items [data-action="magic-select"]'); return b && [b.getAttribute('aria-label'), b.querySelector('svg').getBoundingClientRect().width]; });
+    await page.locator('#sj-bar-items [data-action="magic-select"]').click(); await frame();
+    const refused = await page.evaluate(() => ({ toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent, selection: Boolean(paintApp.doc.selection), undo: paintApp.doc._undo.length }));
+    check('Magic select is on the SJ bar, and without the desktop app it reports that and changes nothing', magic?.[0] === 'Magic select' && magic[1] === 16 && /desktop/i.test(refused.toast) && !refused.selection && refused.undo === undoBefore, { magic, refused });
   } finally {
     // Put the in-memory layout back before restoring what was stored.
     await page.evaluate(() => { void paintApp.actions['sj-customize'](); });
