@@ -20,6 +20,7 @@ import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasteri
 import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, loadSjLayout, saveSjLayout } from './sj-tools.js';
+import { EFFECTS } from './sj-effects.js';
 import { openImageFile, saveImageFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
@@ -609,6 +610,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>openEffect(fx)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'sj-customize':async()=>{
     const rows=SJ_TOOLS.map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}<small>${esc(t.group)}</small></span><label><input type="checkbox" name="bar.${t.id}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('');
@@ -637,6 +639,24 @@ const menus={
 };
 // These commands change presentation or pending style, so the shape stays editable.
 const pendingCommands=new Set(['undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','rotate-menu','flip-menu']);
+// One dialog serves every SJ adjustment: before and after previews, the effect's controls, Apply and Cancel.
+async function openEffect(fx){
+  if(!doc.activeLayer.visible){toast('Show the active layer before changing it.');return;}
+  const source=doc.editableImage(),scale=Math.min(1,300/source.width,220/source.height),pw=Math.max(1,Math.round(source.width*scale)),ph=Math.max(1,Math.round(source.height*scale));
+  const full=createCanvas(source.width,source.height);full.getContext('2d').putImageData(source,0,0);
+  const small=createCanvas(pw,ph),sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(full,0,0,pw,ph);
+  const base=sc.getImageData(0,0,pw,ph);
+  const controls=fx.params.map(p=>p.options?`<label>${esc(p.label)}<select name="${p.name}">${p.options.map(([value,title])=>`<option value="${value}"${value===p.value?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
+    `<label>${esc(p.label)}<span class="fx-slider"><input type="range" name="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}"><input type="number" data-for="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}" aria-label="${esc(p.label)} value"></span></label>`).join('');
+  const pending=dialog(fx.label,`<p class="fx-target">${doc.selection?'Changes the selection.':'Changes the active layer.'}</p><div class="fx-preview"><figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure><figure><canvas id="fx-after" width="${pw}" height="${ph}"></canvas><figcaption>After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Apply');
+  const form=$('#dialog form'),after=$('#fx-after').getContext('2d');
+  const read=()=>Object.fromEntries(fx.params.map(p=>{const el=form.elements[p.name];return [p.name,p.options?el.value:Math.max(p.min,Math.min(p.max,Number(el.value)||0))];}));
+  let latest;const draw=()=>{latest=read();const copy=new ImageData(new Uint8ClampedArray(base.data),pw,ph);fx.apply(copy,latest);after.putImageData(copy,0,0);};
+  $('#fx-before').getContext('2d').putImageData(base,0,0);draw();
+  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});
+  $('#fx-reset').onclick=()=>{for(const p of fx.params){form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
+  if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
+}
 async function executeAction(name,event){
   if(!pendingCommands.has(name)){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();}
   return actions[name]?.(event);

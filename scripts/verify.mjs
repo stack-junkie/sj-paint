@@ -65,6 +65,7 @@ import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
+import { verifySjEffects } from './verify-sj-effects.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -138,6 +139,7 @@ try{
  await verifySmallPaint(page,check);
  await verifyCopyShown(page,check);
  await verifySjTools(page,check);
+ await verifySjEffects(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

@@ -1,7 +1,9 @@
 // SJ Paint tools: the registry behind the SJ bar and the quick bar, and the saved layout.
 // Each entry sets `tool` (a drawing tool id) or `action` (a command id).
+import { EFFECTS } from './sj-effects.js';
 export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
+  ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: 'Adjust', icon: effect.icon, action: `fx-${effect.id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;

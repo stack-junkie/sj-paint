@@ -2,6 +2,12 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.5.0] - Unreleased
+
+- SJ adjustments: brightness and contrast, hue and saturation, temperature and tint, black and white, sepia, threshold and posterize. Each opens a dialog with before and after previews.
+- Reduce colors: bring the picture down to a chosen number of colors, from 2 to 256, with optional diffusion or pattern dither.
+- Adjustments change the selection when there is one, otherwise the active layer.
+
 ## [0.4.0] - Unreleased
 
 - SJ Paint tools have their own compact bar below the Paint ribbon. Customize chooses which tools show in it and which are pinned to a quick bar beside Save, Undo and Redo. View > SJ Paint tools bar shows or hides it.
