@@ -62,6 +62,8 @@ Then describe the change under the new heading in `CHANGELOG.md`. CI checks this
 
 The owner creates releases. CI builds the Windows installer and zip and the Linux `.deb` and tarball as workflow artifacts, each with a `.sha256` file.
 
+To publish, wait for CI on `main` to pass, then run the **Release** workflow from the Actions tab on `main`. It tags `v<VERSION>` and attaches the packages CI built for that commit. It uses `docs/releases/v<VERSION>.md` as the notes if the file exists.
+
 ## Code rules
 
 - The document engine (`src/engine.js`) owns editing, limits, undo/redo and saved state. Do not duplicate its checks elsewhere.

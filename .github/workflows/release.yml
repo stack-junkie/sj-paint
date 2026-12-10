@@ -1,0 +1,40 @@
+name: Release
+
+# Run by the owner from the Actions tab. Publishes the packages that CI
+# already built and verified for the current main commit.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Publish release from verified CI packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          version=$(cat VERSION)
+          case "$version" in ''|*[!0-9A-Za-z.+-]*) echo 'Invalid VERSION' >&2; exit 1;; esac
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists." >&2; exit 1; fi
+          run_id=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$run_id" || { echo "No successful CI run for $GITHUB_SHA. Wait for CI on main to pass, then run this again." >&2; exit 1; }
+          mkdir packages
+          gh run download "$run_id" --name windows-portable --dir packages
+          gh run download "$run_id" --name linux-portable --dir packages
+          cd packages
+          for name in "sj-paint-$version-windows-x64-setup.exe" "sj-paint-$version-windows-x64.zip" "sj-paint-$version-linux-amd64.deb" "sj-paint-$version-linux-x64.tar.gz"; do
+            test -f "$name" && test -f "$name.sha256" || { echo "Missing $name or its checksum." >&2; exit 1; }
+            sha256sum -c "$name.sha256"
+          done
+          notes="../docs/releases/$tag.md"
+          if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "SJ Paint $tag" "$@" sj-paint-"$version"-*
