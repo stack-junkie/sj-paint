@@ -4,6 +4,10 @@ Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. Th
 
 SJ Paint is independent. It is not affiliated with Microsoft and ships no Microsoft code, icons or models.
 
+![A recreation of The Scream: a figure in black screams in front of a slanted fence under a streaked orange and grey sky](docs/showcase/the-scream.webp)
+
+*The Scream, redrawn in SJ Paint.*
+
 ![Stack Junkie Paint with the SJ bar and the Layers panel open](docs/sj-paint.png)
 
 ## Install
