@@ -2,8 +2,6 @@
 
 Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. The goal is to work and feel like Microsoft Paint on Windows 11, then add SJ Paint tools on top. It is not finished: open [issues](https://github.com/stack-junkie/sj-paint/issues) track what does not match Paint yet.
 
-SJ Paint is independent. It is not affiliated with Microsoft and ships no Microsoft code, icons or models.
-
 ![A recreation of The Scream: a figure in black screams in front of a slanted fence under a streaked orange and grey sky](docs/showcase/the-scream.webp)
 
 *The Scream, redrawn in SJ Paint.*
