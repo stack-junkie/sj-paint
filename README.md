@@ -8,8 +8,6 @@ SJ Paint is independent. It is not affiliated with Microsoft and ships no Micros
 
 *The Scream, redrawn in SJ Paint.*
 
-![Stack Junkie Paint with the SJ bar and the Layers panel open](docs/sj-paint.png)
-
 ## Install
 
 Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. There is no automatic update; install a newer release over the old one.
@@ -92,6 +90,8 @@ Remove background, Object select, Magic select and Generative erase run on your 
 After setup, images stay on your computer. No account is needed. Model sources and licenses are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## Features
+
+![Stack Junkie Paint with the SJ bar and the Layers panel open](docs/sj-paint.png)
 
 ### Paint features
 
