@@ -5,6 +5,9 @@ export async function verifySjLayerDrag(page, check) {
   const order = () => page.evaluate(() => paintApp.doc.layers.map(layer => layer.name + (layer.group ? '*' : '')).join());
   const rowBox = name => page.evaluate(name => { const d = paintApp.doc, id = d.layers.find(layer => layer.name === name).id, r = document.querySelector(`#layer-list [data-layer="${CSS.escape(id)}"] .layer-select`).getBoundingClientRect(); return { x: r.x + r.width / 2, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 }; }, name);
   const drag = async (name, toY, { drop = true } = {}) => { const from = await rowBox(name); await page.mouse.move(from.x, from.mid); await page.mouse.down(); await page.mouse.move(from.x, (from.mid + toY) / 2, { steps: 4 }); await page.mouse.move(from.x, toY, { steps: 4 }); if (drop) { await page.mouse.up(); await frame(); } };
+  // The layer list scrolls. A taller window keeps the four test rows in view so a drag can reach each of them.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: viewport.width, height: viewport.height + 120 });
   try {
     const engine = await page.evaluate(async () => {
       const { PaintDocument } = await import('/src/engine.js');
@@ -52,6 +55,7 @@ export async function verifySjLayerDrag(page, check) {
     check('the active layer row carries a visible tag', /Painting here/.test(tag), tag);
   } finally {
     await page.mouse.up();
+    await page.setViewportSize(viewport);
     await page.evaluate(async ({ project, state }) => { await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.doc.markSaved(); }, initial);
   }
 }

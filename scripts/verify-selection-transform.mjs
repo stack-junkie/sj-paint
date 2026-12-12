@@ -136,7 +136,8 @@ export async function verifySelectionTransform(page, check) {
     const invalidProject = project(invalid), invalidTransform = invalid.selection.transform, undoCount = invalid._undo.length;
     let rejected = false; try { invalid.resizeSelection(16384, 16384); } catch (error) { rejected = error instanceof RangeError; }
     record('oversized transformed selection rejects before mutating its source, transform, or history', rejected && project(invalid) === invalidProject && invalid.selection.transform === invalidTransform && invalid._undo.length === undoCount);
-    const allocationLimited = fixture(); allocationLimited.selectRect(20, 20, 8, 6);
+    // The document is made large first so that the selection, not a layer, crosses the budget.
+    const allocationLimited = fixture(); allocationLimited.resizeCanvas(6000, 5000); allocationLimited.selectRect(20, 20, 8, 6);
     const originalCreateElement = document.createElement;
     let invalidAllocations = 0, capacityRejected = false;
     document.createElement = function (tag, ...args) {

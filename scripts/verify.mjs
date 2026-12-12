@@ -224,7 +224,7 @@ try{
    d.selectPolygon([[4,4],[27,5],[18,29]]);d.deselect();const selectionUnchanged=d.composite().toDataURL()===initial&&!d.dirty;
    d.begin();d.activeLayer.canvas.getContext('2d').fillRect(30,5,10,10);d.commit();d.markSaved();d.undo();const undoDirty=d.dirty;d.redo();const redoClean=!d.dirty;
    const savedRevision=d.revision;d.begin();d.activeLayer.canvas.getContext('2d').fillRect(45,5,5,5);d.commit();d.markSaved(savedRevision);const asynchronousSaveDirty=d.dirty;
-   let budget=false;try{assertDocumentBudget(4096,4096,3);}catch{budget=true;}
+   let budget=false;try{assertDocumentBudget(4096,4096,5);}catch{budget=true;}
    const data=d.serialize();const e=new PaintDocument(1,1);await e.load(data);const loaded=!e.dirty&&e.composite().toDataURL()===d.composite().toDataURL();
    const {drawShape}=await import('/src/shapes.js');const styles=['solid','crayon','marker','oil','natural-pencil','watercolor'];const hashes=styles.map(style=>{const c=document.createElement('canvas');c.width=c.height=80;drawShape(c.getContext('2d'),'rectangle',10,10,70,70,{outline:style,fillStyle:style,fill:'#ed1c24',opacity:.5});return c.toDataURL();});
    return {selectionUnchanged,undoDirty,redoClean,asynchronousSaveDirty,budget,loaded,distinctTextures:new Set(hashes).size===styles.length};

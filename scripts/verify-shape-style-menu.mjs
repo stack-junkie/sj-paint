@@ -19,7 +19,9 @@ export async function verifyShapeStyleMenuDesktop(page, check) {
       let images;
       for (let iteration = 0; iteration < 3; iteration++) {
         times.push(await button.evaluate(b => { const start = performance.now(); b.click(); return performance.now() - start; }));
-        const rows = await menu.evaluate(m => [...m.querySelectorAll('button')].map(b => ({
+        // The Outline menu lists SJ brushes after the Paint styles. This test covers the Paint styles.
+        const last = await menu.evaluate(m => [...m.querySelectorAll('button')].at(-1).dataset.command);
+        const rows = await menu.evaluate(m => [...m.querySelectorAll('button')].filter(b => !/^outline:sj-/.test(b.dataset.command)).map(b => ({
           title: b.textContent.trim(), checked: b.getAttribute('aria-checked'), role: b.getAttribute('role'),
           preview: b.querySelector('canvas')?.toDataURL(), command: b.dataset.command,
         })));
@@ -31,13 +33,14 @@ export async function verifyShapeStyleMenuDesktop(page, check) {
           images = rows.map(r => r.preview);
         } else check(`${title} preview pixels repeat exactly on opening ${iteration + 1}`, JSON.stringify(images) === JSON.stringify(rows.map(r => r.preview)));
         await page.keyboard.press('End');
-        check(`${title} keyboard End reaches the last style`, await page.locator(`#menu [data-command="${kind}:watercolor"]`).evaluate(b => b === document.activeElement));
+        check(`${title} keyboard End reaches the last style`, await page.locator(`#menu [data-command="${last}"]`).evaluate(b => b === document.activeElement));
+        if (iteration === 0) check(`${title} menu ends with ${kind === 'outline' ? 'an SJ brush' : 'watercolor'}`, kind === 'outline' ? last.startsWith('outline:sj-') : last === 'fillStyle:watercolor', last);
         await page.keyboard.press('Escape');
         check(`${title} Escape returns focus to its button`, await button.evaluate(b => b === document.activeElement));
       }
       timings[kind] = { firstOpenMs: times[0], repeatOpenMs: times.slice(1) };
       check(`${title} inspection leaves document and history untouched`, JSON.stringify(before) === JSON.stringify(await snapshot()));
-      await button.click(); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await frame();
+      await button.click(); await page.locator(`#menu [data-command="${kind}:watercolor"]`).focus(); await page.keyboard.press('Enter'); await frame();
       check(`${title} keyboard activation selects the style and closes the menu`, await menu.isHidden() && await button.evaluate(b => b.value) === 'watercolor');
       await chooseShapeStyle(page, kind, kind === 'outline' ? initial.outline : initial.fill);
     }
@@ -91,7 +94,7 @@ export async function verifyShapeStyleMenu(page, check) {
     const geometry = await target.locator('#menu').evaluate(m => { const r=m.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight}; });
     check('Style menu stays inside a short viewport', geometry.left>=0&&geometry.top>=0&&geometry.right<=geometry.width&&geometry.bottom<=geometry.height,geometry);
     await target.keyboard.press('End');
-    check('Last style remains keyboard reachable in a short viewport', await target.locator('#menu [data-command="outline:watercolor"]').evaluate(b => b===document.activeElement));
+    check('Last style remains keyboard reachable in a short viewport', await target.locator('#menu').evaluate(m => { const last=[...m.querySelectorAll('button')].at(-1), r=last.getBoundingClientRect(), box=m.getBoundingClientRect(); return last===document.activeElement&&r.top>=box.top&&r.bottom<=box.bottom+1; }));
     await target.keyboard.press('Escape');
     return result;
   } finally { await context.close(); }
