@@ -150,3 +150,7 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu-outline>button:not(.sj-outline){grid-column:1/-1}
 .menu-outline .menu-heading{display:flex;align-items:center;gap:6px;border-top:1px solid var(--border);margin-top:5px;padding-top:8px}
 .menu-outline .sj-outline{gap:8px;padding:4px 8px}
+/* Crunch recorder (issue #71). */
+.crunch-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.crunch-row button{border:1px solid var(--border);padding:5px 12px;min-height:30px}
+#crunch-status{color:var(--muted)}

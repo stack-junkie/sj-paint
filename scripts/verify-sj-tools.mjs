@@ -27,9 +27,9 @@ export async function verifySjTools(page, check) {
         old: m.loadSjLayout(store(JSON.stringify({ visible: false, bar: m.SJ_TOOLS.map(t => t.id), quick: ['wand'], seen: m.SJ_TOOLS.map(t => t.id) }))),
         kept: m.loadSjLayout(store(JSON.stringify({ version: 2, position: 'left', size: 99, bar: ['brightness', 'nope'], quick: [], seen: m.SJ_TOOLS.map(t => t.id) }))) }; });
     const bar = await page.evaluate(() => [...document.querySelectorAll('#sj-bar-items button')].map(b => b.getAttribute('aria-label')));
-    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'Pixel pen', 'Palette from picture', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'pixel-pen', 'palette-from-picture', 'history']) &&
+    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'Pixel pen', 'Palette from picture', 'Crunch recorder', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'pixel-pen', 'palette-from-picture', 'crunch-recorder', 'history']) &&
       unit.fresh.position === 'top' && unit.fresh.size === 20, { bar, fresh: unit.fresh });
-    check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 7 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
+    check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 8 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
     check('a saved layout keeps its shortcuts and position, and an icon size out of range is clamped', same(unit.kept.bar, ['brightness']) && unit.kept.position === 'left' && unit.kept.size === 48, unit.kept);
     await page.locator('[data-menu="sj"]').click(); await frame();
     const menu = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu button')].map(b => [b.textContent.trim(), b.dataset.command]), headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent),

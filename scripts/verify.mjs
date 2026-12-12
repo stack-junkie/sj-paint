@@ -67,6 +67,7 @@ import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifySjEffects } from './verify-sj-effects.mjs';
 import { verifySjShapeOutline } from './verify-sj-shape-outline.mjs';
+import { verifySjCrunch } from './verify-sj-crunch.mjs';
 import { verifySjVectorize } from './verify-sj-vectorize.mjs';
 import { verifySjBrushes } from './verify-sj-brushes.mjs';
 import { verifySjGradient } from './verify-sj-gradient.mjs';
@@ -155,6 +156,7 @@ try{
  await verifySjTools(page,check);
  await verifySjEffects(page,check);
  await verifySjShapeOutline(page,check);
+ await verifySjCrunch(page,check);
  await verifySjVectorize(page,check);
  await verifySjBrushes(page,check);
  await verifySjGradient(page,check);

@@ -12,6 +12,7 @@ export const SJ_TOOLS = [
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
   { id: 'palette-from-picture', label: 'Palette from picture', group: 'Pixel art', icon: 'palette', action: 'palette-from-picture' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
+  { id: 'crunch-recorder', label: 'Crunch recorder', group: 'Audio', icon: 'crunch', action: 'crunch-recorder' },
   { id: 'history', label: 'History', group: 'Edit', icon: 'history', action: 'history' },
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
   { id: 'export-ico', label: 'Export icon (ICO)', group: 'Export', icon: 'export-ico', action: 'export-ico' },
@@ -21,7 +22,7 @@ const STORAGE_KEY = 'sj-tools';
 // Layouts saved before version 2 had every tool on the bar. Those bars are replaced with the short default.
 const LAYOUT_VERSION = 2;
 export const SJ_GROUPS = [...new Set(SJ_TOOLS.map(tool => tool.group))];
-export const SJ_DEFAULT_BAR = ['sj-brush', 'pixel-pen', 'wand', 'gradient', 'line-fill', 'palette-from-picture', 'history'];
+export const SJ_DEFAULT_BAR = ['sj-brush', 'pixel-pen', 'wand', 'gradient', 'line-fill', 'palette-from-picture', 'crunch-recorder', 'history'];
 export const SJ_ICON_SIZE = { min: 16, max: 48, initial: 20 };
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
 const iconSize = value => Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(SJ_ICON_SIZE.max, Math.max(SJ_ICON_SIZE.min, Math.round(Number(value)))) : SJ_ICON_SIZE.initial;

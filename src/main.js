@@ -27,7 +27,8 @@ import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
 import { SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
-import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
+import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -772,6 +773,7 @@ const actions={
     const factor=Number(v.factor);if(!PIXEL_SCALES.some(([value])=>value===factor))return;
     doc.resize(scaledSize(doc.width,factor),scaledSize(doc.height,factor),{scale:true,target:'document',smooth:false});fit();
   },
+  'crunch-recorder':openCrunchRecorder,
   'palette-from-picture':()=>{
     const canvas=doc.composite(),image=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
     const colors=buildPalette(image,customColorSlots.length).map(([r,g,b])=>'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join(''));
@@ -835,6 +837,64 @@ async function openEffect(fx){
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const p of fx.params){if(p.type==='check')form.elements[p.name].checked=p.value;else form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
   if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
+}
+// Crunch recorder: record the microphone, play it back crushed with a visualizer, and stamp the sound's shape on the picture.
+async function openCrunchRecorder(){
+  const shapes=CRUNCH_SHAPES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('');
+  const pending=dialog('Crunch recorder',`<p class="fx-target">Record a sound, then play it back crunched. Stamp puts the shape of the sound on the picture as a pasted selection you can move and resize.</p><div class="fx-preview"><canvas id="crunch-view" width="560" height="150" aria-label="Sound shape"></canvas></div><div class="crunch-row"><button type="button" id="crunch-record">${icon('crunch',16)}<span>Record</span></button><button type="button" id="crunch-play" disabled>Play</button><button type="button" id="crunch-save" disabled>Save audio</button><span id="crunch-status" role="status">Nothing recorded yet.</span></div><div class="fx-controls"><label>Crunch<span class="fx-slider"><input type="range" id="crunch-amount" min="0" max="100" value="70"><output id="crunch-amount-value">70</output></span></label><label>Shape<select id="crunch-shape">${shapes}</select></label></div>`,'Stamp on picture');
+  const form=$('#dialog form'),view=$('#crunch-view'),status=$('#crunch-status'),stamp=form.querySelector('button[type=submit]'),record=$('#crunch-record'),play=$('#crunch-play'),save=$('#crunch-save'),amount=$('#crunch-amount'),shape=$('#crunch-shape');
+  const ink=toHex(getComputedStyle(view).color),paper=view.getContext('2d');
+  stamp.disabled=true;
+  let audio=null,stream=null,recorder=null,analyser=null,source=null,raw=null,rate=0,crushed=null,timer=0,frame=0,closed=false;
+  const context=()=>audio??=new AudioContext();
+  const draw=()=>{paper.clearRect(0,0,view.width,view.height);if(crushed)drawPeaks(paper,waveformPeaks(crushed,140),{shape:shape.value,color:ink,width:view.width,height:view.height});};
+  // While recording or playing, the view shows the live spectrum instead of the whole sound.
+  const live=()=>{if(closed||!analyser)return;const bins=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(bins);paper.clearRect(0,0,view.width,view.height);
+    drawPeaks(paper,Float32Array.from({length:70},(_,i)=>bins[Math.floor(i*bins.length*.6/70)]/255),{shape:shape.value,color:ink,width:view.width,height:view.height});frame=requestAnimationFrame(live);};
+  const watch=node=>{analyser=context().createAnalyser();analyser.fftSize=512;node.connect(analyser);cancelAnimationFrame(frame);live();};
+  const quiet=()=>{cancelAnimationFrame(frame);analyser=null;if(source){source.onended=null;try{source.stop();}catch{}source=null;}play.textContent='Play';};
+  const recrush=()=>{if(!raw)return;crushed=crunch(raw,rate,Number(amount.value));if(!analyser)draw();};
+  const ready=()=>{recrush();play.disabled=save.disabled=stamp.disabled=!raw;};
+  const stopRecording=()=>{clearTimeout(timer);if(recorder?.state==='recording')recorder.stop();};
+  record.onclick=safe(async()=>{
+    if(recorder?.state==='recording'){stopRecording();return;}
+    quiet();
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+    catch(error){status.textContent=error?.name==='NotFoundError'?'No microphone was found.':'The microphone could not be used. Check that a microphone is connected and allowed for this app.';return;}
+    if(closed){for(const track of stream.getTracks())track.stop();return;}
+    const chunks=[];recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    recorder.onstop=safe(async()=>{
+      for(const track of stream.getTracks())track.stop();
+      cancelAnimationFrame(frame);analyser=null;record.querySelector('span').textContent='Record';
+      if(closed)return;
+      try{const decoded=await context().decodeAudioData(await new Blob(chunks,{type:recorder.mimeType}).arrayBuffer());rate=decoded.sampleRate;raw=decoded.getChannelData(0).slice(0,Math.floor(rate*CRUNCH_LIMITS.maxSeconds));}
+      catch{status.textContent='That recording could not be read. Try again.';return;}
+      status.textContent=`Recorded ${(raw.length/rate).toFixed(1)} seconds.`;ready();
+    });
+    watch(context().createMediaStreamSource(stream));recorder.start();
+    record.querySelector('span').textContent='Stop';status.textContent=`Recording. It stops after ${CRUNCH_LIMITS.maxSeconds} seconds.`;
+    timer=setTimeout(stopRecording,CRUNCH_LIMITS.maxSeconds*1000);
+  });
+  play.onclick=()=>{
+    if(source){quiet();draw();return;}
+    if(!crushed)return;
+    const buffer=context().createBuffer(1,crushed.length,rate);buffer.copyToChannel(crushed,0);
+    source=context().createBufferSource();source.buffer=buffer;source.connect(context().destination);watch(source);
+    source.onended=()=>{quiet();draw();};source.start();play.textContent='Stop';
+  };
+  amount.oninput=()=>{$('#crunch-amount-value').textContent=amount.value;recrush();};
+  shape.onchange=()=>{if(!analyser)draw();};
+  save.onclick=safe(async()=>{if(!crushed)return;const saved=await saveWavFile(encodeWav(crushed,rate),'Crunch recording');if(saved)status.textContent=`Saved ${saved.name}.`;});
+  draw();
+  const result=await pending;
+  closed=true;stopRecording();quiet();if(stream)for(const track of stream.getTracks())track.stop();
+  const picture=result&&crushed?{samples:crushed,shape:shape.value}:null;
+  if(audio)void audio.close();
+  if(!picture)return;
+  const width=Math.max(64,Math.min(CRUNCH_LIMITS.stampWidth,Math.round(doc.width*.8))),height=Math.max(24,Math.min(Math.round(width/3.5),doc.height)),canvas=createCanvas(width,height);
+  drawPeaks(canvas.getContext('2d'),waveformPeaks(picture.samples,Math.max(16,Math.round(width/8))),{shape:picture.shape,color:state.primary,width,height});
+  await placePaste(canvas);
 }
 const toHex=css=>{const m=String(css).match(/\d+(\.\d+)?/g)||[0,0,0];return '#'+m.slice(0,3).map(v=>Math.round(Number(v)).toString(16).padStart(2,'0')).join('');};
 async function openBrushEditor(){

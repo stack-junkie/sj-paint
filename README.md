@@ -128,6 +128,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Layer names and layer opacity.
 - Blend modes, alpha lock and clipping.
 - Layer masks and layer groups.
+- Drag layers to reorder them.
 - History panel: click a step to go back to it.
 
 ![The Layers panel with a group, and the History panel](docs/panels.png)
@@ -145,6 +146,10 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Pixel scale and palette from picture.
 
 ![A small sprite drawn with the pixel pen](docs/pixel-art.png)
+
+**Sound**
+
+- Crunch recorder: record the microphone, play the sound back crushed and distorted, save it as a WAV file, and stamp the shape of the sound on the picture.
 
 **Files**
 

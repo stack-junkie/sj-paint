@@ -9,6 +9,7 @@ Changes are grouped by version. New headings created by the version helper remai
 - Layers: drag a layer to reorder it, including into and out of a group. The active layer is tagged "Painting here".
 - Effects: the dialog says when the layer or selection has no paint for the effect to change.
 - SJ brushes: the library grows to more than 70 brushes in nine groups, with search and favorites. New brushes include airbrushes, TV static, Blur and Smudge. The Pixel brush now paints hard squares on a grid, and Pixel pen is listed under Pixel.
+- Crunch recorder: record the microphone, play the sound back crushed with a live view, save it as a WAV file, and stamp the shape of the sound on the picture. The desktop app now allows microphone audio for the editor window only.
 - Shapes: the Outline menu has a labeled SJ section, so a shape outline can be drawn with an SJ brush.
 - SJ menu: an SJ Paint tools menu in the menu bar lists every SJ Paint tool by group.
 - SJ bar: it now holds a short set of shortcuts, can dock under the ribbon or on the left edge, and has an icon size setting from 16 to 48 px. Adjustments and filters moved to the SJ menu.
