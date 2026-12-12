@@ -99,3 +99,4 @@ body.collapsed .tool-rail{display:flex}
 .layer{cursor:grab}.layer.dragging{opacity:.45}.layer.active{border-width:2px;padding:5px}
 .layer.active .layer-select span::after{content:"Painting here";display:block;width:max-content;margin-top:3px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:10px;line-height:15px}
 #layer-list .drop-before{box-shadow:0 -4px 0 -1px var(--accent)}#layer-list .drop-after{box-shadow:0 4px 0 -1px var(--accent)}
+.fx-empty{margin:0 0 10px;padding:6px 8px;border:1px solid var(--accent);border-radius:4px}

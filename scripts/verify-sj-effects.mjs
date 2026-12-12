@@ -129,6 +129,17 @@ export async function verifySjEffects(page, check) {
     await page.locator('#dialog button[type="submit"]').click(); await frame();
     const ring = await pixel(18, 30), body = await pixel(30, 30), beyond = await pixel(10, 30);
     check('Outline previews and applies with its color and width controls', preview.join() === '0,255,0,255' && ring.join() === '0,255,0,255' && body.join() === '255,0,0,255' && beyond[3] === 0, { preview, ring, body, beyond });
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(60, 60); paintApp.actions['fx-noise'](); }); await frame();
+    const empty = await page.evaluate(() => ({ note: document.querySelector('#dialog .fx-empty')?.textContent ?? '', same: document.querySelector('#fx-before').toDataURL() === document.querySelector('#fx-after').toDataURL() }));
+    await page.locator('#dialog-cancel').click(); await frame();
+    await page.evaluate(() => { const d = paintApp.doc; d.begin('Paint'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#808080'; c.fillRect(0, 0, 60, 60); d.commit(); paintApp.actions['fx-emboss'](); }); await frame();
+    await page.locator('#dialog button[type="submit"]').click(); await frame();
+    await page.evaluate(() => { paintApp.actions['fx-noise'](); }); await frame();
+    const second = await page.evaluate(() => { const d = paintApp.doc, before = document.querySelector('#fx-before'), after = document.querySelector('#fx-after');
+      return { note: document.querySelectorAll('#dialog .fx-empty').length, layer: [...d.activeLayer.canvas.getContext('2d').getImageData(30, 30, 1, 1).data].join(), before: [...before.getContext('2d').getImageData(30, 30, 1, 1).data].join(), changed: before.toDataURL() !== after.toDataURL() }; });
+    await page.locator('#dialog-cancel').click(); await frame();
+    check('an effect opened on a layer with no paint says there is nothing to change', /no paint yet/.test(empty.note) && empty.same, empty);
+    check('an effect opened after another was applied previews the layer as it is now', second.note === 0 && second.before === second.layer && second.changed, second);
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
     await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);

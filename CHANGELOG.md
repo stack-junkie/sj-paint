@@ -7,6 +7,7 @@ Changes are grouped by version. New headings created by the version helper remai
 - Undo: history keeps only what each step changed, so many more steps fit in the same memory.
 - Paste: an image too large for the picture is offered at the largest size that fits. The picture memory limit is now 256 MiB.
 - Layers: drag a layer to reorder it, including into and out of a group. The active layer is tagged "Painting here".
+- Effects: the dialog says when the layer or selection has no paint for the effect to change.
 
 ## [0.15.0] - Unreleased
 
