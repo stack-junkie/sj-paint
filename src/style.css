@@ -128,3 +128,20 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .sj-pick{gap:0 16px}
 #dialog .sj-pick input[type=checkbox],#dialog .sj-pick-layout input[type=checkbox]{margin:0}
 #dialog .sj-pick-layout select,#dialog .sj-pick-layout input[type=range]{width:auto;margin:0}
+/* Brush library (issue #69). */
+.menu.brush-lib{display:flex;flex-direction:column;width:min(660px,calc(100vw - 20px));max-height:min(620px,calc(100vh - 20px));overflow:hidden;padding:8px}
+.brush-lib-head{display:flex;flex-direction:column;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.brush-lib-head input{width:100%;min-height:30px;padding:4px 8px}
+.brush-lib-groups{display:flex;flex-wrap:wrap;gap:4px}
+.menu .brush-lib-groups button{width:auto;min-height:26px;padding:2px 9px;border:1px solid var(--border);border-radius:13px;font-size:12px}
+.menu .brush-lib-groups button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.brush-lib-list{overflow:auto;min-height:0;flex:1}
+.brush-lib-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 6px}
+.brush-item{display:flex;align-items:center;min-width:0}
+.brush-item>[data-command]{flex:1;min-width:0;gap:8px;padding:4px 8px}
+.brush-item>[data-command]>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu .brush-fav{width:30px;flex-shrink:0;padding:0;justify-content:center;font-size:16px;color:var(--muted)}
+.menu .brush-fav[aria-pressed=true]{color:#e0a800}
+.brush-tool-note{display:flex;align-items:center;gap:6px;width:120px;justify-content:center;font-size:12px;color:var(--muted)}
+.brush-lib-note{margin:8px 10px;color:var(--muted)}
+@media (max-width:640px){.brush-lib-items{grid-template-columns:1fr}}

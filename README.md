@@ -109,7 +109,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 30 SJ brushes in ink, paint, dry media, spray, stamp and effect groups, with a brush editor for your own brushes.
+- More than 70 SJ brushes in sketch, ink, paint, airbrush, texture, effect, pixel, stamp and blend groups, with search, favorites and a brush editor for your own brushes. Blur and Smudge brushes work on paint already on the layer.
 - Stroke stabilizer and symmetry.
 - Gradients.
 - Snap shapes: hold still at the end of a stroke to turn it into a clean shape.

@@ -30,7 +30,25 @@ export async function verifySjBrushes(page, check) {
       const symmetry = { modes: SYMMETRY_MODES.map(([id]) => [id, symmetryMatrices(id, 200, 80)?.length ?? 0]), leftRight: same(leftRight, (x, y) => [199 - x, y]), notTopBottom: same(leftRight, (x, y) => [x, 79 - y]),
         four: same(four, (x, y) => [199 - x, y]) + same(four, (x, y) => [x, 79 - y]), rightSide: ink(leftRight) > ink(paint(SJ_BRUSHES.find(b => b.id === 'splatter'), { size: 14 }, [[20, 15], [70, 30]])) * 1.8 };
       const storage = { value: JSON.stringify([{ id: 'custom-1', label: 'Mine', tip: 'star', spacing: 9999 }, { id: 'ink-pen', label: 'Fake' }, null]), getItem() { return this.value; } };
-      return { count: SJ_BRUSHES.length, unique: new Set(SJ_BRUSHES.map(b => b.id)).size, groups: [...new Set(SJ_BRUSHES.map(b => b.group))], normalized: SJ_BRUSHES.every(b => JSON.stringify(normalizeBrush(b)) === JSON.stringify(b)),
+      // The new brush kinds.
+      const { searchBrushes, loadBrushFavorites, SJ_BRUSH_GROUPS, BRUSH_TIPS } = await import('/src/sj-brushes.js');
+      const stat = paint(brush('tv-static'), { size: 28 }), grays = new Set(); let colored = 0, inked = 0;
+      for (let i = 0; i < stat.data.length; i += 4) if (stat.data[i + 3]) { inked++; grays.add(stat.data[i]); if (stat.data[i] !== stat.data[i + 1] || stat.data[i] !== stat.data[i + 2]) colored++; }
+      const colorStat = paint(brush('color-static'), { size: 28 }); let tinted = 0; for (let i = 0; i < colorStat.data.length; i += 4) if (colorStat.data[i + 3] && colorStat.data[i] !== colorStat.data[i + 1]) tinted++;
+      const grid = paint(brush('pixel'), { size: 8 }, [[13, 13], [150, 61]]); let offGrid = 0, gridInk = 0;
+      for (let cy = 0; cy < 80; cy += 8) for (let cx = 0; cx < 200; cx += 8) { const first = at(grid, cx, cy)[3]; gridInk += first ? 1 : 0; for (let y = cy; y < cy + 8; y++) for (let x = cx; x < cx + 8; x++) if (at(grid, x, y)[3] !== first) offGrid++; }
+      const bars = c => { c.fillStyle = '#000000'; c.fillRect(0, 0, 100, 80); c.fillStyle = '#ffffff'; c.fillRect(100, 0, 100, 80); };
+      const untouched = paint(plain, { opacity: 0 }, undefined, bars), blurred = paint(brush('blur-strong'), { size: 30 }, [[60, 40], [140, 40], [60, 40], [140, 40]], bars);
+      const smudged = paint(brush('smudge'), { size: 30 }, [[60, 40], [150, 40]], bars);
+      const clear = paint(brush('blur-strong'), { size: 30 }, [[60, 40], [140, 40]]), edge = paint(brush('blur-strong'), { size: 30 }, [[30, 40], [30, 41], [30, 40], [30, 41]], c => { c.fillStyle = '#ff0000'; c.fillRect(0, 0, 30, 80); });
+      const half2 = paint(brush('blur-strong'), { size: 30, opacity: 0 }, [[60, 40], [140, 40]], bars);
+      const kinds = { staticGray: inked > 500 && grays.size > 40 && colored === 0, staticColor: tinted > 300, grid: gridInk > 10 && offGrid === 0,
+        blur: [at(untouched, 97, 40)[0], at(blurred, 97, 40)[0], at(blurred, 103, 40)[0], at(blurred, 97, 5)[0], at(blurred, 20, 40)[0], at(blurred, 97, 40)[3]],
+        smudge: [at(smudged, 110, 40)[0], at(smudged, 110, 5)[0], at(smudged, 110, 40)[3]], blurNothing: !clear.data.some(v => v), spread: at(edge, 33, 40)[3], faded: at(edge, 27, 40)[3], zero: at(half2, 97, 40)[0],
+        tips: BRUSH_TIPS.every(([tip]) => { const image = paint({ tip, spacing: 300, pressure: 0 }, { size: 30 }, [[100, 40]]); return image.data.some(v => v); }),
+        search: [searchBrushes(SJ_BRUSHES, 'air fine').map(b => b.id).join(), searchBrushes(SJ_BRUSHES, 'BLEND').length, searchBrushes(SJ_BRUSHES, '  ').length, searchBrushes(SJ_BRUSHES, 'zzz').length],
+        favorites: [loadBrushFavorites({ getItem: () => '["blur","blur",5,"stars"]' }).join(), loadBrushFavorites({ getItem: () => '{bad' }).length], order: SJ_BRUSH_GROUPS.join() };
+      return { kinds, count: SJ_BRUSHES.length, unique: new Set(SJ_BRUSHES.map(b => b.id)).size, groups: [...new Set(SJ_BRUSHES.map(b => b.group))], normalized: SJ_BRUSHES.every(b => JSON.stringify(normalizeBrush(b)) === JSON.stringify(b)),
         clamped: normalizeBrush({ tip: 'nope', spacing: 9999, flow: -5, hardness: 'x', extra: 1 }), fields: BRUSH_FIELDS.length,
         center: at(solid, 100, 40), outside: at(solid, 100, 10), repeat: solid.data.join() === again.data.join(), half: at(half, 100, 40),
         dashed: runs(row(paint(brush('dashed')), 40)), dotted: runs(row(paint(brush('dotted')), 40)), pixelAlphas: [...alphas].sort((a, b) => a - b), hues: hues.size,
@@ -40,7 +58,15 @@ export async function verifySjBrushes(page, check) {
         symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
-    check('thirty SJ brushes are registered in six groups with unique ids and complete settings', unit.count === 30 && unit.unique === 30 && unit.groups.join() === 'Ink,Paint,Dry,Spray,Stamps,Effects' && unit.normalized, unit);
+    check('the SJ brush library has at least sixty brushes in nine groups with unique ids and complete settings', unit.count >= 60 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Texture,Effects,Pixel,Stamps,Blend' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    const k = unit.kinds;
+    check('TV static paints gray cells and Color static paints colored cells', k.staticGray && k.staticColor, k);
+    check('the Pixel brush paints whole hard squares on a grid', k.grid, k);
+    check('every brush tip draws', k.tips);
+    check('the Blur brush mixes neighbouring paint under the stroke and leaves the rest alone', k.blur[0] === 0 && k.blur[1] > 40 && k.blur[1] < 215 && k.blur[2] > 40 && k.blur[2] < 215 && k.blur[3] === 0 && k.blur[4] === 0 && k.blur[5] === 255 && k.zero === 0, k);
+    check('the Blur brush adds nothing to an empty layer and softens an edge into transparent pixels', k.blurNothing && k.spread > 0 && k.spread < 255 && k.faded < 255, k);
+    check('the Smudge brush drags paint along the stroke', k.smudge[0] < 200 && k.smudge[1] === 255 && k.smudge[2] === 255, k);
+    check('brush search matches every word against name and group, and saved favorites load sanitized', k.search[0] === 'airbrush-fine' && k.search[1] === 4 && k.search[2] === unit.count && k.search[3] === 0 && k.favorites[0] === 'blur,stars' && k.favorites[1] === 0, k);
     check('brush settings are clamped, defaulted and unknown ones dropped', unit.clamped.tip === 'round' && unit.clamped.spacing === 300 && unit.clamped.flow === 1 && unit.clamped.hardness === 100 && !('extra' in unit.clamped) &&
       Object.keys(unit.clamped).length === unit.fields + 3, unit.clamped);
     check('a stroke paints the chosen color along its path, is repeatable with a seed and leaves the rest alone', unit.center.join() === '255,0,0,255' && unit.outside[3] === 0 && unit.repeat && unit.untouched === 0 &&
@@ -66,7 +92,24 @@ export async function verifySjBrushes(page, check) {
       return { items: items.length, radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
         headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent), drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }),
         fits: document.querySelector('#menu').getBoundingClientRect().bottom <= innerHeight }; });
-    check('the brush menu lists every brush by group with a drawn sample and marks the current one', menu.items === 30 && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.headings.join() === 'Ink,Paint,Dry,Spray,Stamps,Effects' && menu.drawn && menu.fits, menu);
+    check('the brush menu lists every brush by group with a drawn sample and marks the current one', menu.items === unit.count && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.headings.join() === unit.groups.join() && menu.drawn && menu.fits, menu);
+    // Search, groups, favorites and the Pixel pen entry.
+    await page.locator('#brush-search').fill('static'); await frame();
+    const searched = await page.evaluate(() => [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')].map(b => b.dataset.command.slice(8)).join());
+    await page.locator('#brush-search').fill(''); await page.locator('[data-brush-group="Pixel"]').click(); await frame();
+    const pixelGroup = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), pressed: document.querySelector('[data-brush-group="Pixel"]').getAttribute('aria-pressed'), open: !document.querySelector('#menu').hidden }));
+    check('searching and choosing a group narrow the brush library, and Pixel pen is listed under Pixel', searched === 'tv-static,color-static' && pixelGroup.items === 'sjbrush:pixel,sjbrush:pixel-spray,sjbrush:pixel-rainbow,sjbrush:pixel-dashes,tool:pixel-pen' && pixelGroup.pressed === 'true' && pixelGroup.open, { searched, pixelGroup });
+    await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
+    await page.locator('[data-brush-group="Favorites"]').click(); await frame();
+    const starred = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), heading: document.querySelector('#menu .menu-heading').textContent, stored: localStorage.getItem('sj-brush-favorites'),
+      pressed: document.querySelector('[data-brush-fav="pixel-spray"]').getAttribute('aria-pressed') }));
+    await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
+    const unstarred = await page.evaluate(() => ({ note: document.querySelector('#menu .brush-lib-note')?.textContent, stored: localStorage.getItem('sj-brush-favorites') }));
+    check('a starred brush is kept under Favorites and can be unstarred', starred.items === 'sjbrush:pixel-spray' && starred.heading === 'Favorites' && starred.stored === '["pixel-spray"]' && starred.pressed === 'true' && /star/i.test(unstarred.note || '') && unstarred.stored === '[]', { starred, unstarred });
+    await page.locator('[data-brush-group="Pixel"]').click(); await page.locator('#menu [data-command="tool:pixel-pen"]').click(); await frame();
+    const pen = await page.evaluate(() => ({ tool: paintApp.state.tool, closed: document.querySelector('#menu').hidden }));
+    check('choosing Pixel pen in the brush library switches to the Pixel pen tool', pen.tool === 'pixel-pen' && pen.closed, pen);
+    await page.locator('#sj-bar [data-tool="sj-brush"]').click(); await page.locator('#sj-brush-pick').click(); await frame();
     await page.locator('#menu [data-command="sjbrush:fineliner"]').click(); await frame();
     const box = await page.locator('#overlay').boundingBox();
     await page.mouse.move(box.x + 30, box.y + 60); await page.mouse.down(); await page.mouse.move(box.x + 100, box.y + 60, { steps: 8 }); await page.mouse.move(box.x + 170, box.y + 60, { steps: 8 }); await page.mouse.up(); await frame();
@@ -91,7 +134,7 @@ export async function verifySjBrushes(page, check) {
       fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')) }));
     await page.locator('#dialog select[name="tip"]').selectOption('star'); await page.locator('#dialog input[data-for="spacing"]').fill('120'); await frame();
     const changed = await page.evaluate(() => document.querySelector('#brush-sample').toDataURL());
-    check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === 21 && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
+    check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === unit.fields && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
     await page.locator('#dialog input[name="label"]').fill('My stars'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const saved = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, stored: JSON.parse(localStorage.getItem('sj-brushes')) }));
     check('saving adds a custom brush, selects it and stores it', saved.current === 'custom-1' && saved.name === 'My stars' && saved.stored.length === 1 && saved.stored[0].tip === 'star' && saved.stored[0].spacing === 120 && saved.stored[0].group === 'Custom', saved);
@@ -102,10 +145,10 @@ export async function verifySjBrushes(page, check) {
     const reopened = await page.evaluate(() => ({ name: document.querySelector('#dialog input[name="label"]').value, remove: document.querySelector('#dialog-alternate')?.textContent }));
     await page.locator('#dialog-alternate').click(); await frame();
     const removed = await page.evaluate(() => ({ current: paintApp.state.sjBrush, stored: localStorage.getItem('sj-brushes') }));
-    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === 31 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
+    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === unit.count + 1 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
-    await page.evaluate(async initial => { if (initial.stored === null) localStorage.removeItem('sj-brushes'); else localStorage.setItem('sj-brushes', initial.stored);
+    await page.evaluate(async initial => { localStorage.removeItem('sj-brush-favorites'); if (initial.stored === null) localStorage.removeItem('sj-brushes'); else localStorage.setItem('sj-brushes', initial.stored);
       await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();

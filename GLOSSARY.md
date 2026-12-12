@@ -28,6 +28,10 @@ _Avoid_: second ribbon, extras bar
 The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own brushes stay in the Brushes menu on the ribbon.
 _Avoid_: extra brushes, custom brush tool
 
+**Brush library**:
+The picker for **SJ brushes**. It lists every SJ brush by group, with search and favorites.
+_Avoid_: brush menu, brush list
+
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
