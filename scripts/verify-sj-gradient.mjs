@@ -27,7 +27,7 @@ export async function verifySjGradient(page, check) {
     await page.locator('#sj-bar [data-tool="gradient"]').click(); await frame();
     const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#gradient-options').hidden, brush: document.querySelector('#sj-brush-options').hidden,
       icon: document.querySelector('#sj-bar [data-tool="gradient"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
-    check('Gradient is a tool on the SJ bar with its own options', chosen.tool === 'gradient' && chosen.options && chosen.brush && chosen.icon === 16 && chosen.label === 'Gradient', chosen);
+    check('Gradient is a tool on the SJ bar with its own options', chosen.tool === 'gradient' && chosen.options && chosen.brush && chosen.icon === 20 && chosen.label === 'Gradient', chosen);
     const box = await page.locator('#overlay').boundingBox(), pixel = (x, y) => page.evaluate(([px, py]) => [...paintApp.doc.activeLayer.canvas.getContext('2d').getImageData(px, py, 1, 1).data], [x, y]);
     await page.mouse.move(box.x + 20, box.y + 50); await page.mouse.down(); await page.mouse.move(box.x + 100, box.y + 50, { steps: 4 });
     const during = await pixel(190, 50);

@@ -8,6 +8,8 @@ Changes are grouped by version. New headings created by the version helper remai
 - Paste: an image too large for the picture is offered at the largest size that fits. The picture memory limit is now 256 MiB.
 - Layers: drag a layer to reorder it, including into and out of a group. The active layer is tagged "Painting here".
 - Effects: the dialog says when the layer or selection has no paint for the effect to change.
+- SJ menu: an SJ Paint tools menu in the menu bar lists every SJ Paint tool by group.
+- SJ bar: it now holds a short set of shortcuts, can dock under the ribbon or on the left edge, and has an icon size setting from 16 to 48 px. Adjustments and filters moved to the SJ menu.
 
 ## [0.15.0] - Unreleased
 

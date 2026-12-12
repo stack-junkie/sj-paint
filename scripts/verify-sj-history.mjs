@@ -46,7 +46,7 @@ export async function verifySjHistory(page, check) {
     const closed = await page.evaluate(() => document.querySelector('#history-panel').hidden);
     await button.click(); await frame();
     const opened = { hidden: await page.evaluate(() => document.querySelector('#history-panel').hidden), badge: await page.locator('#history-panel .sj-badge').count(), icon: await button.locator('svg').evaluate(svg => svg.getBoundingClientRect().width), rows: await rows() };
-    check('History opens from the SJ bar as an SJ labeled panel listing every step', closed && !opened.hidden && opened.badge === 1 && opened.icon === 16 && opened.rows.map(row => row.label).join() === 'Start,Red,Green,Blue' &&
+    check('History opens from the SJ bar as an SJ labeled panel listing every step', closed && !opened.hidden && opened.badge === 1 && opened.icon === 20 && opened.rows.map(row => row.label).join() === 'Start,Red,Green,Blue' &&
       opened.rows[3].current && opened.rows.every(row => !row.undone), opened);
     await page.locator('#history-list .history-step').nth(1).click(); await frame();
     const jumped = { rows: await rows(), red: await pixel(5, 5), green: await pixel(15, 5), redo: await page.evaluate(() => paintApp.doc.canRedo) };

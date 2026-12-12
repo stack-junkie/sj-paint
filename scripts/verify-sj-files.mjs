@@ -43,13 +43,13 @@ export async function verifySjFiles(page, check) {
       paint('one', '#ff0000', 4, 4, 30, 20); d.setLayer(d.activeLayerId, { name: 'Base' }); d.addLayer(); paint('two', '#0000ff', 20, 10, 30, 30); d.setLayer(d.activeLayerId, { name: 'Shade', opacity: .5, blend: 'multiply', clip: true }); paintApp.state.name = 'Art'; });
     await frame();
     const before = await page.evaluate(() => ({ undo: paintApp.doc.history.index, dirty: paintApp.doc.dirty }));
-    const buttons = { psd: await page.locator('#sj-bar [data-action="export-psd"]').count(), ico: await page.locator('#sj-bar [data-action="export-ico"]').count() };
+    await page.locator('[data-menu="sj"]').click(); const buttons = { psd: await page.locator('#menu [data-command="export-psd"]').count(), ico: await page.locator('#menu [data-command="export-ico"]').count() }; await page.keyboard.press('Escape');
     const [psdFile] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { paintApp.actions['export-psd'](); })]);
     const psd = await readFile(await psdFile.path());
     const [icoFile] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { paintApp.actions['export-ico'](); })]);
     const ico = await readFile(await icoFile.path()); await frame();
     const after = await page.evaluate(() => ({ undo: paintApp.doc.history.index, dirty: paintApp.doc.dirty, name: paintApp.state.name }));
-    check('Export PSD and Export icon are on the SJ bar and save files without changing the drawing', buttons.psd === 1 && buttons.ico === 1 && psdFile.suggestedFilename() === 'Art.psd' && icoFile.suggestedFilename() === 'Art.ico' &&
+    check('Export PSD and Export icon are in the SJ menu and save files without changing the drawing', buttons.psd === 1 && buttons.ico === 1 && psdFile.suggestedFilename() === 'Art.psd' && icoFile.suggestedFilename() === 'Art.ico' &&
       psd.subarray(0, 4).toString('latin1') === '8BPS' && ico.readUInt16LE(2) === 1 && ico.readUInt16LE(4) === 5 && after.undo === before.undo && after.dirty === before.dirty && after.name === 'Art',
       { buttons, names: [psdFile.suggestedFilename(), icoFile.suggestedFilename()], entries: ico.readUInt16LE(4), before, after });
 

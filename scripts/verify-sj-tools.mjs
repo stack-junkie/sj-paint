@@ -18,8 +18,31 @@ export async function verifySjTools(page, check) {
       const button = document.querySelector('#sj-bar [data-tool="wand"]'), svg = button?.querySelector('svg').getBoundingClientRect();
       return { below: bar.top >= ribbon.bottom - 1, height: bar.height, label: button?.getAttribute('aria-label'), icon: svg && [svg.width, svg.height],
         inRibbon: Boolean(document.querySelector('.toolbar [data-tool="wand"]')), quick: document.querySelector('#sj-quick').children.length }; });
-    check('the SJ bar sits below the Paint ribbon, is compact and holds the magic wand', layout.below && layout.height <= 36 && layout.label === 'Magic wand' &&
-      same(layout.icon, [16, 16]) && !layout.inRibbon && layout.quick === 0, layout);
+    check('the SJ bar sits below the Paint ribbon, is compact and holds the magic wand', layout.below && layout.height <= 40 && layout.label === 'Magic wand' &&
+      same(layout.icon, [20, 20]) && !layout.inRibbon && layout.quick === 0, layout);
+
+    // SJ menu and the default shortcuts.
+    const unit = await page.evaluate(async () => { const m = await import('/src/sj-tools.js'); const store = value => ({ getItem: () => value, setItem() {} });
+      return { tools: m.SJ_TOOLS.map(t => [t.label, t.tool ? `tool:${t.tool}` : t.action]), groups: m.SJ_GROUPS, fresh: m.loadSjLayout(store(null)),
+        old: m.loadSjLayout(store(JSON.stringify({ visible: false, bar: m.SJ_TOOLS.map(t => t.id), quick: ['wand'], seen: m.SJ_TOOLS.map(t => t.id) }))),
+        kept: m.loadSjLayout(store(JSON.stringify({ version: 2, position: 'left', size: 99, bar: ['brightness', 'nope'], quick: [], seen: m.SJ_TOOLS.map(t => t.id) }))) }; });
+    const bar = await page.evaluate(() => [...document.querySelectorAll('#sj-bar-items button')].map(b => b.getAttribute('aria-label')));
+    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'Pixel pen', 'Palette from picture', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'pixel-pen', 'palette-from-picture', 'history']) &&
+      unit.fresh.position === 'top' && unit.fresh.size === 20, { bar, fresh: unit.fresh });
+    check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 7 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
+    check('a saved layout keeps its shortcuts and position, and an icon size out of range is clamped', same(unit.kept.bar, ['brightness']) && unit.kept.position === 'left' && unit.kept.size === 48, unit.kept);
+    await page.locator('[data-menu="sj"]').click(); await frame();
+    const menu = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu button')].map(b => [b.textContent.trim(), b.dataset.command]), headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent),
+      icons: [...document.querySelectorAll('#menu .menu-glyph svg')].length, inMenubar: Boolean(document.querySelector('.menubar [data-menu="sj"] .sj-badge')), fits: document.querySelector('#menu').getBoundingClientRect().right <= innerWidth }));
+    check('the SJ menu in the menu bar lists every SJ Paint tool by group with its icon', menu.inMenubar && menu.fits && same(menu.items.slice(0, unit.tools.length), unit.tools) && same(menu.headings, [...unit.groups, 'SJ bar']) && menu.icons === unit.tools.length, menu);
+    await page.locator('#menu [data-command="fx-brightness"]').click(); await frame();
+    const fromMenu = await page.evaluate(() => document.querySelector('#dialog').open && document.querySelector('#dialog-title').textContent);
+    await page.locator('#dialog-cancel').click(); await frame();
+    await page.locator('[data-menu="sj"]').click(); await page.locator('#menu [data-command="tool:gradient"]').click(); await frame();
+    await page.locator('[data-menu="sj"]').click();
+    const picked = await page.evaluate(() => ({ tool: paintApp.state.tool, checked: document.querySelector('#menu [data-command="tool:gradient"]').getAttribute('aria-checked'), role: document.querySelector('#menu [data-command="tool:gradient"]').getAttribute('role') }));
+    await page.keyboard.press('Escape');
+    check('SJ menu entries run their command or choose their tool, and the chosen tool is checked', /brightness/i.test(fromMenu || '') && picked.tool === 'gradient' && picked.checked === 'true' && picked.role === 'menuitemradio', { fromMenu, picked });
 
     // Magic wand.
     await page.locator('#sj-bar [data-tool="wand"]').click(); await frame();
@@ -85,12 +108,35 @@ export async function verifySjTools(page, check) {
     await customize(async d => { await d.locator('input[name="bar.wand"]').uncheck(); });
     const removed = await page.evaluate(() => ({ bar: document.querySelectorAll('#sj-bar-items [data-tool="wand"]').length, quick: document.querySelectorAll('#sj-quick [data-tool="wand"]').length }));
     check('a tool removed from the SJ bar stays in the quick bar', removed.bar === 0 && removed.quick === 1, removed);
-    await page.locator('[data-menu="view"]').click(); await page.locator('[data-command="sj-bar"]').click(); await frame();
-    const hidden = await page.evaluate(() => ({ hidden: document.querySelector('#sj-bar').hidden, saved: JSON.parse(localStorage.getItem('sj-tools')).visible }));
-    await page.locator('[data-menu="view"]').click();
+    await page.locator('[data-menu="sj"]').click(); await page.locator('[data-command="sj-bar"]').click(); await frame();
+    const hidden = await page.evaluate(() => ({ shortcuts: document.querySelector('#sj-shortcuts').hidden, options: !document.querySelector('#sj-bar').hidden && !document.querySelector('#wand-options').hidden, saved: JSON.parse(localStorage.getItem('sj-tools')).visible }));
+    await page.locator('[data-tool="pencil"]').click(); await frame();
+    const gone = await page.evaluate(() => document.querySelector('#sj-bar').hidden);
+    await page.locator('[data-menu="sj"]').click();
     const unchecked = await page.locator('[data-command="sj-bar"]').getAttribute('aria-checked');
     await page.locator('[data-command="sj-bar"]').click(); await frame();
-    check('the View menu shows and hides the SJ bar', hidden.hidden && hidden.saved === false && unchecked === 'false' && await page.evaluate(() => !document.querySelector('#sj-bar').hidden), { hidden, unchecked });
+    check('the SJ menu shows and hides the SJ bar, and a hidden bar still shows the options of an SJ Paint tool', hidden.shortcuts && hidden.options && gone && hidden.saved === false && unchecked === 'false' &&
+      await page.evaluate(() => !document.querySelector('#sj-bar').hidden && !document.querySelector('#sj-shortcuts').hidden), { hidden, gone, unchecked });
+
+    // Position and icon size.
+    await customize(async d => { await d.locator('select[name="position"]').selectOption('left'); await d.locator('input[name="size"]').fill('40'); });
+    await page.locator('#sj-side [data-tool="gradient"]').click(); await frame();
+    const side = await page.evaluate(() => { const rect = s => document.querySelector(s).getBoundingClientRect(), side = rect('#sj-side'), rail = rect('#tool-rail'), strip = rect('#sj-bar'), ribbon = rect('.toolbar'), view = rect('#viewport');
+      const buttons = [...document.querySelectorAll('#sj-side .sj-items button')].map(b => b.getBoundingClientRect()), svg = rect('#sj-side [data-tool="gradient"] svg');
+      return { leftOfRail: side.right <= rail.left + 1 && side.left === 0, stacked: buttons.every((b, i) => !i || b.top >= buttons[i - 1].bottom - 1), icon: [svg.width, svg.height], pressed: document.querySelector('#sj-side [data-tool="gradient"]').getAttribute('aria-pressed'),
+        options: !document.querySelector('#gradient-options').hidden && strip.top >= ribbon.bottom - 1 && strip.bottom <= view.top + 1 && !document.querySelector('#sj-bar #sj-shortcuts'), ribbonIcon: rect('.toolbar [data-tool="pencil"] svg').width,
+        saved: JSON.parse(localStorage.getItem('sj-tools')) }; });
+    check('the SJ bar can dock on the left edge with larger icons, with tool options in a strip under the ribbon', side.leftOfRail && side.stacked && same(side.icon, [40, 40]) && side.pressed === 'true' && side.options &&
+      side.saved.position === 'left' && side.saved.size === 40, side);
+    await page.locator('[data-tool="pencil"]').click(); await frame();
+    const noStrip = await page.evaluate(() => document.querySelector('#sj-bar').hidden && !document.querySelector('#sj-side').hidden);
+    await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog input[name="size"]').fill('16'); await frame();
+    const live = await page.evaluate(() => document.querySelector('#sj-side [data-tool="gradient"] svg').getBoundingClientRect().width);
+    await page.locator('#dialog-cancel').click(); await frame();
+    const reverted = await page.evaluate(() => document.querySelector('#sj-side [data-tool="gradient"] svg').getBoundingClientRect().width);
+    check('the strip goes away when no SJ Paint tool is chosen, the size slider previews live and Cancel restores the size', noStrip && live === 16 && reverted === 40 && side.ribbonIcon === await page.evaluate(() => document.querySelector('.toolbar [data-tool="pencil"] svg').getBoundingClientRect().width), { noStrip, live, reverted });
+    await customize(async d => { await d.locator('select[name="position"]').selectOption('top'); await d.locator('input[name="size"]').fill('20'); });
+    check('the SJ bar returns under the ribbon', await page.evaluate(() => document.querySelector('#sj-side').hidden && Boolean(document.querySelector('#sj-bar #sj-shortcuts')) && !document.querySelector('#sj-bar').hidden));
     await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog-cancel').click(); await frame();
     check('cancelling Customize changes nothing', await page.evaluate(() => document.querySelectorAll('#sj-quick [data-tool="wand"]').length === 1 && document.querySelectorAll('#sj-bar-items [data-tool="wand"]').length === 0));
     // Magic select needs the desktop app and its local models, which the test runner does not have.
@@ -99,11 +145,12 @@ export async function verifySjTools(page, check) {
     const magic = await page.evaluate(() => { const b = document.querySelector('#sj-bar-items [data-action="magic-select"]'); return b && [b.getAttribute('aria-label'), b.querySelector('svg').getBoundingClientRect().width]; });
     await page.locator('#sj-bar-items [data-action="magic-select"]').click(); await frame();
     const refused = await page.evaluate(() => ({ toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent, selection: Boolean(paintApp.doc.selection), undo: paintApp.doc._undo.length }));
-    check('Magic select is on the SJ bar, and without the desktop app it reports that and changes nothing', magic?.[0] === 'Magic select' && magic[1] === 16 && /desktop/i.test(refused.toast) && !refused.selection && refused.undo === undoBefore, { magic, refused });
+    check('Magic select is on the SJ bar, and without the desktop app it reports that and changes nothing', magic?.[0] === 'Magic select' && magic[1] === 20 && /desktop/i.test(refused.toast) && !refused.selection && refused.undo === undoBefore, { magic, refused });
   } finally {
     // Put the in-memory layout back before restoring what was stored.
     await page.evaluate(() => { void paintApp.actions['sj-customize'](); });
-    for (const [name, on] of [['bar.wand', true], ['quick.wand', false], ['visible', true]]) await page.locator(`#dialog input[name="${name}"]`).setChecked(on);
+    for (const [name, on] of [['bar.wand', true], ['bar.magic-select', false], ['quick.wand', false], ['visible', true]]) await page.locator(`#dialog input[name="${name}"]`).setChecked(on);
+    await page.locator('#dialog select[name="position"]').selectOption('top'); await page.locator('#dialog input[name="size"]').fill('20');
     await page.locator('#dialog button[type="submit"]').click();
     await page.evaluate(async initial => {
       if (initial.stored === null) localStorage.removeItem('sj-tools'); else localStorage.setItem('sj-tools', initial.stored);

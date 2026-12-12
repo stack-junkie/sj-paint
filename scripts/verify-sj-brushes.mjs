@@ -60,7 +60,7 @@ export async function verifySjBrushes(page, check) {
     await page.locator('#sj-bar [data-tool="sj-brush"]').click(); await frame();
     const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#sj-brush-options').hidden, name: document.querySelector('#sj-brush-name').textContent,
       wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
-    check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 16 && chosen.label === 'SJ brushes', chosen);
+    check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 20 && chosen.label === 'SJ brushes', chosen);
     await page.locator('#sj-brush-pick').click(); await frame();
     const menu = await page.evaluate(() => { const items = [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')];
       return { items: items.length, radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),

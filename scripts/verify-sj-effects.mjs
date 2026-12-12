@@ -82,9 +82,10 @@ export async function verifySjEffects(page, check) {
       c.fillStyle = '#646464'; c.fillRect(0, 0, 40, 60); c.fillStyle = '#c86432'; c.fillRect(40, 0, 20, 60); d.commit(); });
     await frame();
     const pixel = (x, y) => page.evaluate(([px, py]) => [...paintApp.doc.composite({ onlyActive: true }).getContext('2d').getImageData(px, py, 1, 1).data], [x, y]);
-    const buttons = await page.evaluate(() => [...document.querySelectorAll('#sj-bar-items [data-action^="fx-"]')].map(b => [b.dataset.action, b.getAttribute('aria-label'), b.querySelector('svg').getBoundingClientRect().width]));
-    check('every adjustment has a labeled icon in the SJ bar', buttons.length === unit.ids.length && buttons.every(([action, label, width], i) => action === `fx-${unit.ids[i]}` && label && width === 16), buttons);
-    await page.locator('#sj-bar [data-action="fx-brightness"]').click(); await frame();
+    await page.locator('[data-menu="sj"]').click(); const buttons = await page.evaluate(() => [...document.querySelectorAll('#menu [data-command^="fx-"]')].map(b => [b.dataset.command, b.textContent.trim(), b.querySelector('.menu-glyph svg').getBoundingClientRect().width]));
+    const offBar = await page.locator('#sj-bar-items [data-action^="fx-"]').count(); await page.keyboard.press('Escape');
+    check('every adjustment and filter has a labeled icon in the SJ menu and none is on the SJ bar by default', offBar === 0 && buttons.length === unit.ids.length && buttons.every(([action, label, width], i) => action === `fx-${unit.ids[i]}` && label && width === 16), buttons);
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"fx-brightness\"]').click(); await frame();
     const opened = await page.evaluate(() => { const before = document.querySelector('#fx-before'), after = document.querySelector('#fx-after');
       return { title: document.querySelector('#dialog-title').textContent, size: [before.width, before.height], same: before.toDataURL() === after.toDataURL(), target: document.querySelector('.fx-target').textContent,
         submit: document.querySelector('#dialog button[type="submit"]').textContent }; });
@@ -98,14 +99,14 @@ export async function verifySjEffects(page, check) {
     check('Reset returns the controls and preview to the start', await page.evaluate(() => document.querySelector('#dialog input[name="brightness"]').value === '0' && document.querySelector('#fx-before').toDataURL() === document.querySelector('#fx-after').toDataURL()));
     await page.locator('#dialog-cancel').click(); await frame();
     check('Cancel leaves the picture and history unchanged', (await pixel(5, 5)).join() === '100,100,100,255' && await page.evaluate(() => paintApp.doc._undo.length === 1));
-    await page.locator('#sj-bar [data-action="fx-brightness"]').click(); await page.locator('#dialog input[data-for="brightness"]').fill('20'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"fx-brightness\"]').click(); await page.locator('#dialog input[data-for="brightness"]').fill('20'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const applied = await pixel(5, 5);
     await page.evaluate(() => paintApp.doc.undo()); await frame();
     check('Apply changes the active layer in one undo step', applied.join() === '151,151,151,255' && (await pixel(5, 5)).join() === '100,100,100,255', applied);
 
     // Selection only.
     await page.evaluate(() => paintApp.doc.selectRect(0, 0, 10, 10)); await frame();
-    await page.locator('#sj-bar [data-action="fx-threshold"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"fx-threshold\"]').click(); await frame();
     const target = await page.evaluate(() => ({ text: document.querySelector('.fx-target').textContent, size: [document.querySelector('#fx-before').width, document.querySelector('#fx-before').height] }));
     await page.locator('#dialog button[type="submit"]').click(); await frame();
     const inside = await pixel(5, 5), outside = await pixel(20, 20), stillSelected = await page.evaluate(() => Boolean(paintApp.doc.selection));
@@ -115,7 +116,7 @@ export async function verifySjEffects(page, check) {
     check("undo after deselecting restores the pixels an adjustment changed", (await pixel(5, 5)).join() === "100,100,100,255");
 
     // Reduce colors through the dialog.
-    await page.locator('#sj-bar [data-action="fx-reduce-colors"]').click(); await page.locator('#dialog input[data-for="colors"]').fill('2');
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"fx-reduce-colors\"]').click(); await page.locator('#dialog input[data-for="colors"]').fill('2');
     await page.locator('#dialog select[name="dither"]').selectOption('none'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const counted = await page.evaluate(() => { const d = paintApp.doc.activeLayer.canvas.getContext('2d').getImageData(0, 0, 80, 60).data, colors = new Set(); let clear = 0;
       for (let i = 0; i < d.length; i += 4) { if (d[i + 3]) colors.add(d.slice(i, i + 3).join()); else clear++; } return { colors: [...colors].sort(), clear }; });
@@ -123,7 +124,7 @@ export async function verifySjEffects(page, check) {
     // A filter with a color and a width, through the dialog.
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(60, 60); d.begin('Shape'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(20, 20, 20, 20); d.commit(); });
     await frame();
-    await page.locator('#sj-bar [data-action="fx-outline"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"fx-outline\"]').click(); await frame();
     await page.locator('#dialog input[name="color"]').fill('#00ff00'); await page.locator('#dialog input[data-for="width"]').fill('3'); await frame();
     const preview = await page.evaluate(() => [...document.querySelector('#fx-after').getContext('2d').getImageData(18, 30, 1, 1).data]);
     await page.locator('#dialog button[type="submit"]').click(); await frame();

@@ -16,8 +16,12 @@ _Avoid_: parity feature, baseline feature
 A tool, command or option that **Paint** does not have. It is labeled as an SJ Paint tool and kept apart from **Paint features** in the interface. Where each one lives is decided case by case.
 _Avoid_: extra, extension, bonus feature
 
+**SJ menu**:
+The "SJ Paint tools" menu in the menu bar. It lists every **SJ Paint tool** by group and is always complete.
+_Avoid_: extras menu, tools menu
+
 **SJ bar**:
-The compact bar below the Paint ribbon that holds **SJ Paint tools**. The owner chooses which tools it shows.
+The bar of shortcuts to **SJ Paint tools**. It sits under the Paint ribbon or on the left edge of the workspace. The owner chooses its shortcuts, position and icon size.
 _Avoid_: second ribbon, extras bar
 
 **SJ brushes**:

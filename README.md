@@ -105,7 +105,7 @@ These follow Microsoft Paint on Windows 11.
 
 ### SJ Paint tools
 
-These are things Microsoft Paint does not have. In the app they carry an SJ mark and live on the SJ bar, the row under the ribbon. **Customize SJ Paint tools** at the end of the bar chooses which tools show there and on the quick bar.
+These are things Microsoft Paint does not have. In the app they carry an SJ mark. The **SJ Paint tools** menu in the menu bar lists all of them. The SJ bar holds shortcuts to the ones you use most. **Customize the SJ bar** chooses the shortcuts, puts the bar under the ribbon or on the left edge, and sets its icon size.
 
 **Drawing**
 

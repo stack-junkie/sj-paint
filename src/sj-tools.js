@@ -1,4 +1,4 @@
-// SJ Paint tools: the registry behind the SJ bar and the quick bar, and the saved layout.
+// SJ Paint tools: the registry behind the SJ menu, the SJ bar and the quick bar, and the saved layout.
 // Each entry sets `tool` (a drawing tool id) or `action` (a command id).
 import { EFFECTS } from './sj-effects.js';
 export const SJ_TOOLS = [
@@ -18,17 +18,28 @@ export const SJ_TOOLS = [
   { id: 'export-psd', label: 'Export Photoshop file (PSD)', group: 'Export', icon: 'export-psd', action: 'export-psd' },
 ];
 const STORAGE_KEY = 'sj-tools';
+// Layouts saved before version 2 had every tool on the bar. Those bars are replaced with the short default.
+const LAYOUT_VERSION = 2;
+export const SJ_GROUPS = [...new Set(SJ_TOOLS.map(tool => tool.group))];
+export const SJ_DEFAULT_BAR = ['sj-brush', 'pixel-pen', 'wand', 'gradient', 'line-fill', 'palette-from-picture', 'history'];
+export const SJ_ICON_SIZE = { min: 16, max: 48, initial: 20 };
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
-
-/** Read the saved layout. Tools added after the layout was saved appear in the bar. */
+const iconSize = value => Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(SJ_ICON_SIZE.max, Math.max(SJ_ICON_SIZE.min, Math.round(Number(value)))) : SJ_ICON_SIZE.initial;
+/** Bring a layout into its valid form: known tools in registry order, a position and an icon size in range. */
+export function normalizeSjLayout(layout) {
+  const bar = known(layout?.bar) ?? SJ_DEFAULT_BAR;
+  return { visible: layout?.visible !== false, position: layout?.position === 'left' ? 'left' : 'top', size: iconSize(layout?.size),
+    bar: SJ_TOOLS.map(tool => tool.id).filter(id => bar.includes(id)), quick: known(layout?.quick) ?? [] };
+}
+/** Read the saved layout. The SJ menu always lists every tool, so tools added later stay off the bar unless they are in the default set. */
 export function loadSjLayout(storage = localStorage) {
   let saved = null;
   try { saved = JSON.parse(storage.getItem(STORAGE_KEY) || 'null'); } catch {}
-  const seen = known(saved?.seen) ?? [];
-  const bar = known(saved?.bar) ?? [];
-  for (const tool of SJ_TOOLS) if (!seen.includes(tool.id)) bar.push(tool.id);
-  return { visible: saved?.visible !== false, bar: SJ_TOOLS.map(tool => tool.id).filter(id => bar.includes(id)), quick: known(saved?.quick) ?? [] };
+  if (saved?.version !== LAYOUT_VERSION) return normalizeSjLayout({ visible: saved?.visible, quick: saved?.quick });
+  const seen = known(saved.seen) ?? [], bar = known(saved.bar) ?? [];
+  for (const id of SJ_DEFAULT_BAR) if (!seen.includes(id) && !bar.includes(id)) bar.push(id);
+  return normalizeSjLayout({ ...saved, bar });
 }
 export function saveSjLayout(layout, storage = localStorage) {
-  try { storage.setItem(STORAGE_KEY, JSON.stringify({ ...layout, seen: SJ_TOOLS.map(tool => tool.id) })); } catch {}
+  try { storage.setItem(STORAGE_KEY, JSON.stringify({ ...normalizeSjLayout(layout), version: LAYOUT_VERSION, seen: SJ_TOOLS.map(tool => tool.id) })); } catch {}
 }

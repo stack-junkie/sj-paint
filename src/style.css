@@ -100,3 +100,31 @@ body.collapsed .tool-rail{display:flex}
 .layer.active .layer-select span::after{content:"Painting here";display:block;width:max-content;margin-top:3px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:10px;line-height:15px}
 #layer-list .drop-before{box-shadow:0 -4px 0 -1px var(--accent)}#layer-list .drop-after{box-shadow:0 4px 0 -1px var(--accent)}
 .fx-empty{margin:0 0 10px;padding:6px 8px;border:1px solid var(--accent);border-radius:4px}
+/* SJ menu and SJ bar layout (issue #68). --sj-icon is the shortcut icon size chosen in Customize. */
+body{--sj-icon:20px}
+.menubar [data-menu=sj] .sj-badge{margin-right:2px}
+.sj-bar{height:auto;min-height:calc(var(--sj-icon) + 18px)}
+.sj-shortcuts{display:flex;align-items:center;gap:4px;flex-shrink:1;min-width:0}
+.sj-shortcuts[hidden]{display:none}
+.sj-shortcuts .sj-items svg{width:var(--sj-icon);height:var(--sj-icon)}
+.sj-shortcuts .sj-items button{min-width:calc(var(--sj-icon) + 12px);min-height:calc(var(--sj-icon) + 10px)}
+.sj-side{display:flex;flex-shrink:0;padding:6px 4px;border-right:1px solid var(--border);background:var(--panel);overflow-y:auto;scrollbar-width:none;user-select:none}
+.sj-side[hidden]{display:none}
+.sj-side .sj-shortcuts{flex-direction:column;gap:6px}
+.sj-side .sj-items{flex-direction:column;overflow:visible}
+.sj-side .sj-sep{width:18px;height:1px;margin:5px 0}
+.sj-side .sj-empty{white-space:normal;max-width:72px;font-size:11px;text-align:center}
+.sj-side .sj-shortcuts>button{min-width:28px;min-height:26px;padding:3px}
+body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
+.menu-sj{display:grid;grid-template-columns:repeat(3,minmax(190px,auto));max-height:calc(100vh - 60px);overflow:auto}
+.menu-sj button{gap:8px}
+.menu-sj kbd:empty{display:none}
+.menu-glyph{display:flex}
+.sj-pick{max-height:46vh;overflow:auto;padding-right:6px}
+.sj-pick h3{grid-column:1/-1;margin:8px 0 0;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.sj-pick-layout{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+#dialog .sj-pick-layout label{display:flex;flex-direction:row;align-items:center;gap:6px}
+@media (max-width:760px){.menu-sj{grid-template-columns:repeat(2,minmax(150px,auto))}}
+.sj-pick{gap:0 16px}
+#dialog .sj-pick input[type=checkbox],#dialog .sj-pick-layout input[type=checkbox]{margin:0}
+#dialog .sj-pick-layout select,#dialog .sj-pick-layout input[type=range]{width:auto;margin:0}
