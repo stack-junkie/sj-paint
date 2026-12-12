@@ -1,3 +1,5 @@
+import { createSjStroke } from './sj-brushes.js';
+
 const TEXTURED_STYLES = new Set(['crayon', 'marker', 'oil', 'natural-pencil', 'watercolor']);
 const patternCaches = new WeakMap();
 const TEXTURE_SIZE = 64;
@@ -80,6 +82,50 @@ function shapePaint(ctx, style, color) {
 }
 
 /** Draw a Paint-style shape in document coordinates. */
+/**
+ * Forward path calls to a context and keep each subpath as a list of points.
+ * Curves are flattened into short segments, which is enough for brush stamps.
+ */
+function pathTracer(ctx) {
+  const subpaths = [];
+  let current = null, start = null;
+  const begin = (x, y) => { current = [[x, y]]; start = [x, y]; subpaths.push(current); };
+  const to = (x, y) => { if (!current) begin(x, y); else current.push([x, y]); };
+  const last = () => current?.at(-1) ?? [0, 0];
+  const segments = length => Math.max(8, Math.min(200, Math.ceil(length / 4)));
+  return {
+    subpaths,
+    moveTo(x, y) { ctx.moveTo(x, y); begin(x, y); },
+    lineTo(x, y) { ctx.lineTo(x, y); to(x, y); },
+    closePath() { ctx.closePath(); if (current && start) { current.push([...start]); const [x, y] = start; begin(x, y); } },
+    bezierCurveTo(ax, ay, bx, by, x, y) {
+      ctx.bezierCurveTo(ax, ay, bx, by, x, y);
+      const [sx, sy] = last(), count = segments(Math.hypot(ax - sx, ay - sy) + Math.hypot(bx - ax, by - ay) + Math.hypot(x - bx, y - by));
+      for (let i = 1; i <= count; i++) { const t = i / count, u = 1 - t; to(u * u * u * sx + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * x, u * u * u * sy + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * y); }
+    },
+    quadraticCurveTo(ax, ay, x, y) {
+      ctx.quadraticCurveTo(ax, ay, x, y);
+      const [sx, sy] = last(), count = segments(Math.hypot(ax - sx, ay - sy) + Math.hypot(x - ax, y - ay));
+      for (let i = 1; i <= count; i++) { const t = i / count, u = 1 - t; to(u * u * sx + 2 * u * t * ax + t * t * x, u * u * sy + 2 * u * t * ay + t * t * y); }
+    },
+    // Only full, unrotated ellipses are used by the shapes.
+    ellipse(cx, cy, rx, ry, rotation, from, until) {
+      ctx.ellipse(cx, cy, rx, ry, rotation, from, until);
+      const count = segments(Math.PI * (rx + ry));
+      current = null;
+      for (let i = 0; i <= count; i++) { const a = from + (until - from) * i / count; to(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry); }
+    },
+    rect(x, y, width, height) { ctx.rect(x, y, width, height); begin(x, y); to(x + width, y); to(x + width, y + height); to(x, y + height); to(x, y); },
+    roundRect(x, y, width, height, radius) {
+      ctx.roundRect(x, y, width, height, radius);
+      const r = Math.min(radius, width / 2, height / 2), corner = (cx, cy, from) => { for (let i = 0; i <= 8; i++) { const a = from + Math.PI / 2 * i / 8; to(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } };
+      current = null;
+      corner(x + width - r, y + r, -Math.PI / 2); corner(x + width - r, y + height - r, 0); corner(x + r, y + height - r, Math.PI / 2); corner(x + r, y + r, Math.PI);
+      to(x + width - r, y);
+    },
+  };
+}
+
 export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
   const { stroke = '#000000', fill = '#ffffff', lineWidth = 2,
     outline = 'solid', fillStyle = 'none', constrain = false, opacity = 1 } = options;
@@ -94,13 +140,16 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
       x1 = x0 + (x1 < x0 ? -size : size); y1 = y0 + (y1 < y0 ? -size : size);
     }
   }
+  // An SJ brush outline needs the outline as points, so the path is traced while it is built.
+  const brushOutline = outline.startsWith('sj-') && options.outlineBrush ? options.outlineBrush : null;
+  const path = brushOutline ? pathTracer(ctx) : ctx;
   const left = Math.min(x0, x1), top = Math.min(y0, y1);
   const width = Math.abs(x1 - x0), height = Math.abs(y1 - y0);
   const px = x => left + x * width, py = y => top + y * height;
-  const move = (x, y) => ctx.moveTo(px(x), py(y));
-  const line = (x, y) => ctx.lineTo(px(x), py(y));
-  const bezier = (a, b, c, d, e, f) => ctx.bezierCurveTo(px(a), py(b), px(c), py(d), px(e), py(f));
-  const polygon = points => { points.forEach(([x, y], index) => index ? line(x, y) : move(x, y)); ctx.closePath(); };
+  const move = (x, y) => path.moveTo(px(x), py(y));
+  const line = (x, y) => path.lineTo(px(x), py(y));
+  const bezier = (a, b, c, d, e, f) => path.bezierCurveTo(px(a), py(b), px(c), py(d), px(e), py(f));
+  const polygon = points => { points.forEach(([x, y], index) => index ? line(x, y) : move(x, y)); path.closePath(); };
   const regular = (sides, radius = 0.5, rotation = -Math.PI / 2) => {
     polygon(Array.from({ length: sides }, (_, i) => {
       const angle = rotation + i * Math.PI * 2 / sides;
@@ -125,25 +174,25 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
   let open = false;
   switch (type) {
     case 'line':
-      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); open = true; break;
+      path.moveTo(x0, y0); path.lineTo(x1, y1); open = true; break;
     case 'curve': {
-      ctx.moveTo(x0, y0);
+      path.moveTo(x0, y0);
       const controls = options.controlPoints;
-      if (controls?.length >= 2) ctx.bezierCurveTo(controls[0].x, controls[0].y, controls[1].x, controls[1].y, x1, y1);
-      else if (controls?.length === 1) ctx.quadraticCurveTo(controls[0].x, controls[0].y, x1, y1);
-      else ctx.bezierCurveTo(x0 + (x1 - x0) / 3, y0, x0 + (x1 - x0) * 2 / 3, y1, x1, y1);
+      if (controls?.length >= 2) path.bezierCurveTo(controls[0].x, controls[0].y, controls[1].x, controls[1].y, x1, y1);
+      else if (controls?.length === 1) path.quadraticCurveTo(controls[0].x, controls[0].y, x1, y1);
+      else path.bezierCurveTo(x0 + (x1 - x0) / 3, y0, x0 + (x1 - x0) * 2 / 3, y1, x1, y1);
       open = true; break;
     }
-    case 'oval': ctx.ellipse(px(0.5), py(0.5), width / 2, height / 2, 0, 0, Math.PI * 2); break;
-    case 'rectangle': ctx.rect(left, top, width, height); break;
+    case 'oval': path.ellipse(px(0.5), py(0.5), width / 2, height / 2, 0, 0, Math.PI * 2); break;
+    case 'rectangle': path.rect(left, top, width, height); break;
     case 'rounded-rectangle': {
       const radius = Math.min(width, height) * 0.18;
-      ctx.roundRect(left, top, width, height, radius); break;
+      path.roundRect(left, top, width, height, radius); break;
     }
     case 'polygon':
       if (options.points?.length >= 3) {
         options.points.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x, point.y));
-        ctx.closePath();
+        path.closePath();
       } else polygon([[0.15, 0], [0.85, 0.12], [1, 0.7], [0.55, 1], [0, 0.7]]);
       break;
     case 'triangle': polygon([[0.5, 0], [1, 1], [0, 1]]); break;
@@ -164,7 +213,7 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
       bezier(0.78, 0.78, 1, 0.61, 1, 0.38);
       bezier(1, 0.16, 0.78, 0, 0.5, 0);
       bezier(0.22, 0, 0, 0.16, 0, 0.38);
-      bezier(0, 0.53, 0.12, 0.66, 0.3, 0.71); ctx.closePath(); break;
+      bezier(0, 0.53, 0.12, 0.66, 0.3, 0.71); path.closePath(); break;
     case 'cloud-callout':
       move(0.2, 0.65);
       bezier(-0.03, 0.7, -0.05, 0.4, 0.08, 0.33);
@@ -173,21 +222,30 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
       bezier(0.85, 0.02, 1.02, 0.16, 0.92, 0.32);
       bezier(1.09, 0.42, 0.99, 0.66, 0.82, 0.65);
       bezier(0.75, 0.83, 0.51, 0.78, 0.45, 0.7);
-      bezier(0.38, 0.81, 0.2, 0.78, 0.2, 0.65); ctx.closePath();
-      ctx.moveTo(px(0.29), py(0.85)); ctx.ellipse(px(0.23), py(0.85), width * 0.06, height * 0.05, 0, 0, Math.PI * 2);
-      ctx.moveTo(px(0.16), py(0.97)); ctx.ellipse(px(0.13), py(0.97), width * 0.03, height * 0.025, 0, 0, Math.PI * 2); break;
+      bezier(0.38, 0.81, 0.2, 0.78, 0.2, 0.65); path.closePath();
+      path.moveTo(px(0.29), py(0.85)); path.ellipse(px(0.23), py(0.85), width * 0.06, height * 0.05, 0, 0, Math.PI * 2);
+      path.moveTo(px(0.16), py(0.97)); path.ellipse(px(0.13), py(0.97), width * 0.03, height * 0.025, 0, 0, Math.PI * 2); break;
     case 'heart':
       move(0.5, 1);
       bezier(0.42, 0.86, 0, 0.56, 0, 0.28);
       bezier(0, -0.05, 0.35, -0.1, 0.5, 0.2);
       bezier(0.65, -0.1, 1, -0.05, 1, 0.28);
-      bezier(1, 0.56, 0.58, 0.86, 0.5, 1); ctx.closePath(); break;
+      bezier(1, 0.56, 0.58, 0.86, 0.5, 1); path.closePath(); break;
     case 'lightning': polygon([[0.4, 0], [0.9, 0], [0.57, 0.4], [1, 0.4], [0.16, 1], [0.38, 0.57], [0, 0.57]]); break;
     default:
       ctx.restore();
       throw new Error(`Unknown shape: ${type}`);
   }
   if (!open && fillStyle !== 'none') ctx.fill();
-  if (outline !== 'none') ctx.stroke();
+  if (brushOutline) {
+    const seed = `shape:${brushOutline.id}`;
+    for (const points of path.subpaths) {
+      if (points.length < 2) continue;
+      // A closed outline has no start, so the tapered start of pen brushes is left out.
+      const stroke_ = createSjStroke(ctx, { ...brushOutline, taper: 0 }, { color: stroke, size: Math.max(1, lineWidth), opacity: 1, seed });
+      for (const [x, y] of points) stroke_.move(x, y, .5);
+      stroke_.end();
+    }
+  } else if (outline !== 'none') ctx.stroke();
   ctx.restore();
 }
