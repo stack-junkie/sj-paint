@@ -164,6 +164,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Platform**
 
 - Linux support.
+- Update notice: at startup the app asks GitHub whether a newer release exists and shows a notice with a Download button. It installs nothing. Settings turns the check off.
 
 ## License
 

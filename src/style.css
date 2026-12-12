@@ -154,3 +154,11 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .crunch-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
 .crunch-row button{border:1px solid var(--border);padding:5px 12px;min-height:30px}
 #crunch-status{color:var(--muted)}
+/* Update notice (issue #73). */
+.update-notice{display:flex;align-items:center;gap:10px;flex-shrink:0;padding:5px 10px;background:var(--panel);border-top:1px solid var(--border)}
+.update-notice[hidden]{display:none}
+.update-notice span{flex:1}
+.update-notice button{min-height:26px;padding:2px 12px}
+#dialog .settings-check{display:flex;flex-direction:row;align-items:center;gap:6px}
+.settings-update{display:flex;align-items:center;gap:10px;margin-top:6px}
+.settings-update button{border:1px solid var(--border);padding:4px 12px}

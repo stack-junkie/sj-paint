@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, session, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, screen, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -9,9 +9,11 @@ const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
 const { createAiController } = require('./ai-controller.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
+const { createUpdateCheck } = require('./update-check.cjs');
 const PROJECT = require('../src/project-format.json');
 
 app.setName(PROJECT.productName);
+const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion() });
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
@@ -176,6 +178,15 @@ function registerHandlers() {
       filters: [{ name: `${PROJECT.productName} project`, extensions: [PROJECT.extension] }],
     }, JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
   }));
+  // The update check reads the public release list. The renderer gets a version number, never a URL,
+  // and the only page that can be opened is the release page the check itself found.
+  handle('check-for-update', () => updateCheck.check());
+  handle('open-update-page', async () => {
+    const page = updateCheck.page();
+    if (!page) return false;
+    await shell.openExternal(page);
+    return true;
+  });
   handle('set-title', (title) => {
     if (typeof title !== 'string' || title.length > 500 || /[\u0000-\u001f]/.test(title)) throw new Error('Invalid title.');
     mainWindow.setTitle(title);

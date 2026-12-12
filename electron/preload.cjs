@@ -40,5 +40,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     ipcRenderer.on('paint:close-requested', listener);
     return () => ipcRenderer.removeListener('paint:close-requested', listener);
   },
+  checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
+  openUpdatePage: () => ipcRenderer.invoke('paint:open-update-page'),
   finishClose: (request) => ipcRenderer.invoke('paint:finish-close', request),
 }));

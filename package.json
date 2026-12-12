@@ -14,7 +14,7 @@
     "test:verification": "node --test scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs",
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
     "test:linux": "node scripts/verify-linux.mjs",
-    "test:files": "node --test electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs",
+    "test:files": "node --test electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs",
     "test:display": "node --test electron/owned-query.test.cjs electron/display-metrics.test.cjs scripts/verify-default-dimensions.mjs",
     "test:paint-format": "node --test scripts/verify-paint-format.mjs",
     "test:tiff": "node --test scripts/verify-tiff.mjs",
