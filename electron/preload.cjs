@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
   localAiStatus: () => ipcRenderer.invoke('paint:local-ai-status'),
   localAiProbe: request => ipcRenderer.invoke('paint:local-ai-probe', request),
   localAiRun: request => ipcRenderer.invoke('paint:local-ai-run', request),
+  localAiUpscale: request => ipcRenderer.invoke('paint:local-ai-upscale', request),
   localAiCancel: request => ipcRenderer.invoke('paint:local-ai-cancel', request),
   localAiSetupPlan: request => ipcRenderer.invoke('paint:local-ai-setup-plan', request),
   localAiSetup: request => ipcRenderer.invoke('paint:local-ai-setup', request),

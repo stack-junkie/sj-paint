@@ -11,6 +11,9 @@ const COLORING_MODEL = 'sdxl-coloring';
 const BASE_COMPONENT_PROFILE = 'base-unet-shared-clip-fp16-fixed-vae';
 const COLORING_ADAPTER = Object.freeze({ name: 'ColoringBookRedmond-V2', revision: '0e67e0de2b603db085e525e7f6194b24dc60033d', sha256: '94eb17068a45df06a9e6ab0bcbbd5c381e03f09320da46839c1ed0cee733af31' });
 const REMOVAL_MODEL = 'migan', REMOVAL_SHA256 = '6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b';
+const UPSCALE_MODEL = 'swin2sr-x2', UPSCALE_SHA256 = '6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd';
+// 2x accepts a larger picture than 4x, which runs the model twice.
+const UPSCALE_BOUNDS = Object.freeze({ factors: Object.freeze([2, 4]), maxSide: SELECTION_MAX_SIDE, maxPixels: Object.freeze({ 2: 1024 * 1024, 4: 512 * 512 }), maxPngBytes: SELECTION_MAX_PNG_BYTES });
 const FLOAT32_EPSILON = 2 ** -23;
 const GENERATIVE_BOUNDS = Object.freeze({ maxSide: 1024, minSide: 64, dimensionMultiple: 8, maxPngBytes: 8 * 1024 * 1024,
   maxPromptBytes: 1536, maxNegativePromptBytes: 512, minSteps: 1, maxSteps: 50, maxCandidates: 4 });
@@ -80,6 +83,15 @@ function response(frame, feature, operation, width, height, requestedAccelerator
     throw failure(header.code, header.message);
   }
   const m = header.metadata;
+  if (feature === UPSCALE_MODEL) {
+    if (!m || m.model !== UPSCALE_MODEL || m.modelSha256 !== UPSCALE_SHA256 || m.provider !== 'CPUExecutionProvider' ||
+        typeof m.runtimeVersion !== 'string' || !/^\d+\.\d+\.\d+[\w.+-]*$/.test(m.runtimeVersion) || !Number.isFinite(m.elapsedMs) || m.elapsedMs < 0) throw failure('PROTOCOL', 'The upscale worker returned invalid model metadata.');
+    if (operation === 'probe') { if (payload.length) throw failure('PROTOCOL', 'The readiness probe returned unexpected bytes.'); return m; }
+    // `width` and `height` are the requested output size.
+    if (operation !== 'upscale' || header.width !== width || header.height !== height || !UPSCALE_BOUNDS.factors.includes(header.factor)) throw failure('PROTOCOL', 'The upscale worker returned invalid dimensions.');
+    try { validateInput(payload, width, height); } catch { throw failure('PROTOCOL', 'The upscale worker returned an invalid PNG.'); }
+    return { png: Uint8Array.from(payload), width, height, factor: header.factor, metadata: m };
+  }
   if (feature === REMOVAL_MODEL) {
     if (!m || m.model !== REMOVAL_MODEL || m.modelSha256 !== REMOVAL_SHA256 || m.provider !== 'CPUExecutionProvider' ||
         typeof m.runtimeVersion !== 'string' || !/^\d+\.\d+\.\d+[\w.+-]*$/.test(m.runtimeVersion) || !Number.isFinite(m.elapsedMs) || m.elapsedMs < 0 ||
@@ -143,10 +155,10 @@ function response(frame, feature, operation, width, height, requestedAccelerator
   return { mask, width, height, metadata: m, ...(selection ? { candidates, scores: header.scores, selectedCandidate: header.selectedCandidate } : {}) };
 }
 /** Trusted main-process configuration only; process supervision has one owner. */
-function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', encoderPath, decoderPath, removalModelPath, basePythonPath, baseModelPath, baseAccelerator = 'auto', coloringPythonPath, coloringModelPath, coloringAccelerator = 'auto',
+function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', encoderPath, decoderPath, removalModelPath, upscaleModelPath, basePythonPath, baseModelPath, baseAccelerator = 'auto', coloringPythonPath, coloringModelPath, coloringAccelerator = 'auto',
   timeoutMs = 30_000, generationTimeoutMs = 600_000 } = {}, dependencies = {}) {
-  if (![baseAccelerator, coloringAccelerator].every(value => ['auto', 'cpu', 'cuda'].includes(value)) || !Object.hasOwn(BACKGROUND_MODELS, backgroundModelId) || [pythonPath, modelPath, encoderPath, decoderPath, removalModelPath, basePythonPath, baseModelPath, coloringPythonPath, coloringModelPath].some(value => value !== undefined && (typeof value !== 'string' || !path.isAbsolute(value))) ||
-      !(pythonPath && (modelPath || removalModelPath || (encoderPath && decoderPath))) && !(basePythonPath && baseModelPath) && !(coloringPythonPath && coloringModelPath) ||
+  if (![baseAccelerator, coloringAccelerator].every(value => ['auto', 'cpu', 'cuda'].includes(value)) || !Object.hasOwn(BACKGROUND_MODELS, backgroundModelId) || [pythonPath, modelPath, encoderPath, decoderPath, removalModelPath, upscaleModelPath, basePythonPath, baseModelPath, coloringPythonPath, coloringModelPath].some(value => value !== undefined && (typeof value !== 'string' || !path.isAbsolute(value))) ||
+      !(pythonPath && (modelPath || removalModelPath || upscaleModelPath || (encoderPath && decoderPath))) && !(basePythonPath && baseModelPath) && !(coloringPythonPath && coloringModelPath) ||
       !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000 ||
       !Number.isInteger(generationTimeoutMs) || generationTimeoutMs < 1 || generationTimeoutMs > 600_000) throw failure('CONFIG', 'Configure absolute Python/model paths and bounded operation deadlines.');
   let active = false, worker = null, workerFeature = null, retained = null;
@@ -167,14 +179,14 @@ function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', en
   }
   async function start(feature, signal) {
     const generative = [BASE_MODEL, COLORING_MODEL].includes(feature);
-    const paths = generative ? [feature === COLORING_MODEL ? coloringModelPath : baseModelPath] : feature === REMOVAL_MODEL ? [removalModelPath] : Object.hasOwn(BACKGROUND_MODELS, feature) ? [modelPath] : [encoderPath, decoderPath];
+    const paths = generative ? [feature === COLORING_MODEL ? coloringModelPath : baseModelPath] : feature === REMOVAL_MODEL ? [removalModelPath] : feature === UPSCALE_MODEL ? [upscaleModelPath] : Object.hasOwn(BACKGROUND_MODELS, feature) ? [modelPath] : [encoderPath, decoderPath];
     const runtime = generative ? (feature === COLORING_MODEL ? coloringPythonPath : basePythonPath) : pythonPath;
     if (!runtime || paths.some(value => !value)) throw failure('CONFIG', 'This local model is not configured.');
     let script;
     try { script = await readFile(path.join(__dirname, generative ? 'generative-worker.py' : 'local-ai-worker.py'), 'utf8'); }
     catch { throw failure('WORKER', 'The local worker source could not be read.'); }
     if (signal?.aborted) throw failure('ABORTED', 'The local image operation was cancelled.');
-    worker = createWorkerProcess({ pythonPath: runtime, script, args: [feature, ...paths, ...(generative ? [feature === COLORING_MODEL ? coloringAccelerator : baseAccelerator] : [])], timeoutMs: generative ? generationTimeoutMs : timeoutMs }, dependencies);
+    worker = createWorkerProcess({ pythonPath: runtime, script, args: [feature, ...paths, ...(generative ? [feature === COLORING_MODEL ? coloringAccelerator : baseAccelerator] : [])], timeoutMs: generative || feature === UPSCALE_MODEL ? generationTimeoutMs : timeoutMs }, dependencies);
     workerFeature = feature;
   }
   async function execute(operation, request = {}) {
@@ -184,12 +196,21 @@ function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', en
     if (active) throw failure('BUSY', 'The local image worker is already running.');
     if (signal?.aborted) throw failure('ABORTED', 'The local image operation was cancelled.');
     const requestedFeature = operation === 'probe' ? request.feature || 'u2netp' : null;
-    const feature = operation === 'generate' ? generationModel(request.mode) : operation === 'prepare' || operation === 'select' ? 'efficientsam-ti' : operation === 'probe' && requestedFeature !== 'u2netp' ? requestedFeature : backgroundModelId;
-    if (![backgroundModelId, 'efficientsam-ti', BASE_MODEL, COLORING_MODEL, REMOVAL_MODEL].includes(feature)) throw failure('INPUT', 'Unknown local model.');
+    const feature = operation === 'upscale' ? UPSCALE_MODEL : operation === 'generate' ? generationModel(request.mode) : operation === 'prepare' || operation === 'select' ? 'efficientsam-ti' : operation === 'probe' && requestedFeature !== 'u2netp' ? requestedFeature : backgroundModelId;
+    if (![backgroundModelId, 'efficientsam-ti', BASE_MODEL, COLORING_MODEL, REMOVAL_MODEL, UPSCALE_MODEL].includes(feature)) throw failure('INPUT', 'Unknown local model.');
     if (retained && operation !== 'select') throw failure('BUSY', 'Release the current selection session before starting another model operation.');
     let payload = Buffer.alloc(0), fields = {}, width = request.width, height = request.height;
     if (operation === 'generate') ({ payload, fields } = generationRequest(request));
     if (operation === 'generate' && fields.mode === 'sticker' && (!pythonPath || !modelPath)) throw failure('CONFIG', 'Sticker generation also requires the local background-removal model.');
+    if (operation === 'upscale') {
+      const { factor } = request;
+      if (!UPSCALE_BOUNDS.factors.includes(factor) || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width * height > UPSCALE_BOUNDS.maxPixels[factor]) {
+        throw failure('INPUT', 'Upscale accepts 2x up to 1024 by 1024 pixels in area and 4x up to 512 by 512.');
+      }
+      payload = validateInput(request.png, width, height, true); fields = { width, height, factor };
+      // From here on the response is checked against the output size.
+      width *= factor; height *= factor;
+    }
     if (operation === 'run' || operation === 'prepare') { payload = validateInput(request.png, width, height, operation === 'prepare'); fields = { width, height }; }
     if (operation === 'select') {
       if (!retained || retained.sessionId !== sessionId || retained.targetToken !== targetToken) throw failure('SESSION_EXPIRED', 'That image selection session is no longer available.');
@@ -201,7 +222,7 @@ function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', en
       if (worker && workerFeature !== feature) await dispose();
       if (!worker) await start(feature, signal);
       if (signal?.aborted) throw failure('ABORTED', 'The local image operation was cancelled.');
-      const frame = await worker.request(operation, fields, payload, operation === 'generate' ? GENERATIVE_BOUNDS.maxPngBytes : operation === 'select' ? 3 * width * height : operation === 'run' ? width * height : 0, signal, request.onProgress);
+      const frame = await worker.request(operation, fields, payload, operation === 'generate' ? GENERATIVE_BOUNDS.maxPngBytes : operation === 'upscale' ? MAX_PNG_BYTES : operation === 'select' ? 3 * width * height : operation === 'run' ? width * height : 0, signal, request.onProgress);
       let result = response(frame, feature, operation, width, height, feature === COLORING_MODEL ? coloringAccelerator : baseAccelerator);
       if (operation === 'generate' && (result.targetToken !== fields.targetToken || result.mode !== fields.mode || result.seed !== fields.seed || ([BASE_MODEL, COLORING_MODEL].includes(feature) && result.metadata.requestedStrength !== fields.strength))) throw failure('PROTOCOL', 'The generated result does not match its request.');
       if (signal?.aborted) throw failure('ABORTED', 'The local image operation was cancelled.');
@@ -220,7 +241,7 @@ function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', en
       }
       if (['prepare', 'select', 'generate'].includes(operation) && (!worker.state().owned || worker.state().closing)) throw worker.state().error || failure('WORKER', 'The local worker closed before its session could be retained.');
       if (operation === 'prepare') retained = { sessionId, targetToken, width, height };
-      if (operation === 'run' || operation === 'probe') await dispose();
+      if (operation === 'run' || operation === 'probe' || operation === 'upscale') await dispose();
       return result;
     } catch (error) {
       // Preserve the failed operation's reason; state() separately exposes an
@@ -229,10 +250,10 @@ function createLocalAi({ pythonPath, modelPath, backgroundModelId = 'u2netp', en
       throw signal?.aborted && error?.code === 'CLEANUP' ? failure('ABORTED', 'The local image operation was cancelled.') : error;
     } finally { active = false; }
   }
-  return { probe: request => execute('probe', request), run: request => execute('run', request), generate: request => execute('generate', request), prepareSelection: request => execute('prepare', request), selectObject: request => execute('select', request),
+  return { probe: request => execute('probe', request), run: request => execute('run', request), upscale: request => execute('upscale', request), generate: request => execute('generate', request), prepareSelection: request => execute('prepare', request), selectObject: request => execute('select', request),
     releaseSelection: async () => { if (active) throw failure('BUSY', 'Cancel the active operation before releasing its image.'); await dispose(); },
     state: () => { reconcileClosedWorker(); const state = worker?.state(); return {
       retained: state?.owned && !state.closing ? retained : null, feature: state?.owned && !state.closing ? workerFeature : null, blocked: !!state?.blocked, owned: !!state?.owned }; } };
 }
 module.exports = { createLocalAi, LocalAiError, MODEL_SHA256, BACKGROUND_MODELS, MAX_PIXELS, MAX_PNG_BYTES, SELECTION_HASHES, SELECTION_MAX_SIDE, SELECTION_MAX_PNG_BYTES,
-  BASE_MODEL, BASE_REVISION, BASE_COMPONENT_PROFILE, COLORING_MODEL, COLORING_ADAPTER, generationPipeline, GENERATIVE_BOUNDS, GENERATIVE_MODES, GENERATION_MODELS, GENERATION_REQUIREMENTS, GENERATION_DEFAULTS, generationModel, REMOVAL_MODEL, REMOVAL_SHA256 };
+  BASE_MODEL, BASE_REVISION, BASE_COMPONENT_PROFILE, COLORING_MODEL, COLORING_ADAPTER, generationPipeline, GENERATIVE_BOUNDS, GENERATIVE_MODES, GENERATION_MODELS, GENERATION_REQUIREMENTS, GENERATION_DEFAULTS, generationModel, REMOVAL_MODEL, REMOVAL_SHA256, UPSCALE_MODEL, UPSCALE_SHA256, UPSCALE_BOUNDS };

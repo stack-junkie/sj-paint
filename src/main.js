@@ -27,6 +27,7 @@ import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
 import { SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { aiUpscale } from './sj-upscale.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
@@ -774,6 +775,7 @@ const actions={
     const factor=Number(v.factor);if(!PIXEL_SCALES.some(([value])=>value===factor))return;
     doc.resize(scaledSize(doc.width,factor),scaledSize(doc.height,factor),{scale:true,target:'document',smooth:false});fit();
   },
+  'ai-upscale':async()=>{commitText();finishPending();if(await aiUpscale(doc))fit();},
   'crunch-recorder':openCrunchRecorder,
   'palette-from-picture':()=>{
     const canvas=doc.composite(),image=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);

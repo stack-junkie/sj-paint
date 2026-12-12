@@ -101,6 +101,7 @@ function registerHandlers() {
   handle('local-ai-status', () => localAi.status());
   handle('local-ai-probe', request => localAi.probe(request));
   handle('local-ai-run', request => localAi.run(request));
+  handle('local-ai-upscale', request => localAi.upscale(request));
   handle('local-ai-cancel', request => localAi.cancel(request));
   handle('local-ai-setup-plan', request => localAi.plan(request));
   handle('local-ai-setup', request => localAi.install(request));

@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { createLocalAi, MODEL_SHA256, BACKGROUND_MODELS, SELECTION_HASHES, REMOVAL_SHA256, generationModel } = require('./local-ai.cjs');
+const { createLocalAi, MODEL_SHA256, BACKGROUND_MODELS, SELECTION_HASHES, REMOVAL_SHA256, UPSCALE_SHA256, UPSCALE_BOUNDS, generationModel } = require('./local-ai.cjs');
 
 const config = { pythonPath: process.execPath, modelPath: path.resolve('local-test-model.onnx') };
 const metadata = { model: 'u2netp', modelSha256: MODEL_SHA256, provider: 'CPUExecutionProvider', runtimeVersion: '1.24.4' };
@@ -38,6 +38,32 @@ test('erase uses the owned ONNX worker without SDXL and rejects prompts and forg
   const backend=createLocalAi({pythonPath:process.execPath,removalModelPath:path.resolve('migan.onnx')},{spawnProcess(){spawned=true;}});
   for (const patch of [{prompt:'wall'},{negativePrompt:'no objects'},{prompt:' '}]) await assert.rejects(backend.generate({...input,...patch}),{code:'INPUT'});
   assert.equal(spawned,false); assert.equal(generationModel('erase'),'migan'); assert.equal(generationModel('fill'),undefined);
+});
+
+test('upscale sends one bounded PNG to its own model, checks the output size and releases the worker', async t => {
+  const upscaleMetadata = { model: 'swin2sr-x2', modelSha256: UPSCALE_SHA256, provider: 'CPUExecutionProvider', runtimeVersion: '1.24.4', elapsedMs: 5 };
+  const options = { modelPath: undefined, upscaleModelPath: path.resolve('swin2sr.onnx') };
+  const reply = (patch = {}, size = [128, 96], headerPatch = {}) => (child, payload, request) => {
+    assert.equal(request.operation, 'upscale'); assert.deepEqual([request.width, request.height, request.factor], [64, 48, 2]); assert.equal(payload.length, png(64, 48).length);
+    const output = png(...size);
+    child.stdout.write(header({ id: request.id, operation: 'upscale', width: 128, height: 96, factor: 2, payloadLength: output.length, metadata: { ...upscaleMetadata, ...patch }, ...headerPatch }));
+    child.stdout.write(output);
+  };
+  const input = { png: png(64, 48), width: 64, height: 48, factor: 2 };
+  const f = fakeWorker(t, reply(), options), result = await f.backend.upscale(input);
+  assert.deepEqual([result.width, result.height, result.factor, result.metadata.model], [128, 96, 2, 'swin2sr-x2']);
+  assert.equal(result.png.length, png(128, 96).length);
+  assert.deepEqual(f.spawnArgs[1].slice(5), ['swin2sr-x2', path.resolve('swin2sr.onnx')]);
+  assert.equal(f.backend.state().owned, false, 'The worker is released after one upscale');
+  for (const [patch, size, headerPatch] of [[{ model: 'u2netp' }], [{ modelSha256: MODEL_SHA256 }], [{ provider: 'CUDAExecutionProvider' }], [{}, [64, 48]], [{}, [128, 96], { width: 64 }], [{}, [128, 96], { factor: 3 }]]) {
+    await assert.rejects(fakeWorker(t, reply(patch, size, headerPatch), options).backend.upscale(input), { code: 'PROTOCOL' });
+  }
+  let spawned = false;
+  const backend = createLocalAi({ pythonPath: process.execPath, upscaleModelPath: path.resolve('swin2sr.onnx') }, { spawnProcess() { spawned = true; } });
+  for (const bad of [{ factor: 3 }, { factor: '2' }, { width: 0 }, { png: png(600, 600), width: 600, height: 600, factor: 4 }, { png: png(32, 32) }]) await assert.rejects(backend.upscale({ ...input, ...bad }), { code: 'INPUT' });
+  assert.equal(spawned, false, 'Invalid requests never start a worker');
+  await assert.rejects(createLocalAi(config, { spawnProcess() { spawned = true; } }).upscale(input), { code: 'CONFIG' });
+  assert.deepEqual(UPSCALE_BOUNDS.maxPixels, { 2: 1024 * 1024, 4: 512 * 512 });
 });
 
 function fakeWorker(t, onInput, options = {}) {

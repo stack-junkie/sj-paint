@@ -867,6 +867,27 @@ export class PaintDocument extends EventTarget {
     this._edit('Remove background', () => { this.activeLayer.canvas = canvas; });
   }
 
+  /** Whether this document, with its current layers, may be resized to the given size. */
+  fitsSize(width, height) {
+    try { assertDocumentBudget(width, height, this._surfaces); return true; } catch { return false; }
+  }
+  /** Replaces every layer with a rendering of it at a new document size, as one undo step. `canvases` follow layer order. Masks are scaled smoothly. */
+  resizeWithLayers(target, width, height, canvases, label = 'Resize') {
+    if (!this.matchesEditTarget(target) || this.selection || this._transaction) throw new Error(`${label} canceled because the drawing changed.`);
+    const [nextWidth, nextHeight] = dimensions(width, height);
+    if (!Array.isArray(canvases) || canvases.length !== this.layers.length ||
+        canvases.some(canvas => canvas?.width !== nextWidth || canvas?.height !== nextHeight)) throw new RangeError('Every layer needs one canvas at the new size.');
+    assertDocumentBudget(nextWidth, nextHeight, this._surfaces);
+    this._edit(label, () => {
+      this.layers = this.layers.map((layer, index) => {
+        let mask = null;
+        if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, 0, 0, nextWidth, nextHeight); }
+        return { ...layer, canvas: copy(canvases[index]), mask };
+      });
+      this.width = nextWidth; this.height = nextHeight;
+    });
+  }
+
   activeLayerImage() {
     const canvas = copy(this.activeLayer.canvas);
     if (this.selection?.layerId === this.activeLayerId) paintSelection(context(canvas), this.selection);

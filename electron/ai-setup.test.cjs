@@ -36,7 +36,7 @@ async function fixture(t, unsafeArchive) {
   const manifest = { schemaVersion: 1, artifacts, runtimes: { 'win32-x64-onnx': {
     platform: 'win32', arch: 'x64', python: ids[0], executable: 'python.exe', wheels: [ids[1]], packages: { fixture: '1' }, probe: 'onnx' } },
     models: { u2net: { files: [{ artifact: ids[2], path: 'u2net.onnx' }] }, u2netp: model, 'efficientsam-ti': model, sdxl: model, 'sdxl-base': model, 'sdxl-coloring': model,
-      migan: { files: [{ artifact: ids[2], path: 'migan_pipeline_v2.onnx' }] } } };
+      migan: { files: [{ artifact: ids[2], path: 'migan_pipeline_v2.onnx' }] }, 'swin2sr-x2': { files: [{ artifact: ids[2], path: 'swin2sr-classical-x2.onnx' }] } } };
   const processes = [];
   const createWorkerProcess = config => {
     let owned = true;
@@ -58,7 +58,7 @@ test('released Windows/Linux profiles pin portable ONNX dependencies without dif
   assert.equal(Object.keys(published.runtimes).length, 6, 'Legacy runtime definitions remain preserved');
   for (const platform of ['win32', 'linux']) {
     const selected = selectProfiles(published, {}, platform, 'x64');
-    assert.equal(selected.selections.length, 3);
+    assert.equal(selected.selections.length, 4);
     assert(selected.selections.every(item => item.runtimeId === `${platform}-x64-onnx`));
     assert(selected.artifacts.every(item => /^[a-f0-9]{64}$/.test(item.sha256) && item.url.startsWith('https://') && item.bytes > 0));
     assert(selected.artifacts.some(item => item.filename.includes('cpython-3.12.15')));
@@ -86,6 +86,13 @@ test('removal setup uses the installed ONNX runtime without generation dependenc
   assert.equal(descriptor.pythonPath,background.pythonPath);
   assert.equal(path.basename(descriptor.removalModelPath),'migan_pipeline_v2.onnx');
   assert.equal(f.processes.length,workers,'An already verified runtime needs no reinstall or import');
+  await manager.setup({id:'upscale',features:['swin2sr-x2']});
+  const upscale=await manager.resolve('swin2sr-x2');
+  assert.equal(upscale.pythonPath,background.pythonPath);
+  assert.equal(path.basename(upscale.upscaleModelPath),'swin2sr-classical-x2.onnx');
+  const pinned=selectProfiles(published,{features:['swin2sr-x2']},'win32','x64');
+  assert(pinned.artifacts.some(value=>value.filename==='swin2sr-classical-x2.onnx'&&value.license==='Apache-2.0'&&value.url.includes('/resolve/71e28a83cfb61f5dc95bafdeebf2815167914f2b/')));
+  assert(pinned.artifacts.some(value=>value.filename==='swin2sr-x2-MODEL-CARD.md'));
   await assert.rejects(manager.resolve('sdxl-base'), { code: 'INPUT' });
   assert.deepEqual(await manager.resolve('u2netp'),background);
   await manager.close();

@@ -3,12 +3,14 @@
     "u2net",
     "u2netp",
     "efficientsam-ti",
-    "migan"
+    "migan",
+    "swin2sr-x2"
   ],
   "defaultFeatures": [
     "u2net",
     "efficientsam-ti",
-    "migan"
+    "migan",
+    "swin2sr-x2"
   ],
   "generation": {
     "erase": {

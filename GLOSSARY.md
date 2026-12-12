@@ -32,6 +32,10 @@ _Avoid_: extra brushes, custom brush tool
 The **SJ Paint tool** that records the microphone, plays the sound back crushed and distorted, and stamps the shape of the sound on the picture.
 _Avoid_: audio recorder, deep fryer
 
+**AI upscale**:
+The **SJ Paint tool** that makes the whole picture 2x or 4x larger with a local model.
+_Avoid_: enhance, super resolution
+
 **Brush library**:
 The picker for **SJ brushes**. It lists every SJ brush by group, with search and favorites.
 _Avoid_: brush menu, brush list

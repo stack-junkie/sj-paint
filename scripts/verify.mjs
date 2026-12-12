@@ -68,6 +68,7 @@ import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifySjEffects } from './verify-sj-effects.mjs';
 import { verifySjShapeOutline } from './verify-sj-shape-outline.mjs';
 import { verifySjCrunch } from './verify-sj-crunch.mjs';
+import { verifySjUpscale } from './verify-sj-upscale.mjs';
 import { verifyUpdateNotice } from './verify-update-notice.mjs';
 import { verifySjVectorize } from './verify-sj-vectorize.mjs';
 import { verifySjBrushes } from './verify-sj-brushes.mjs';
@@ -158,6 +159,7 @@ try{
  await verifySjEffects(page,check);
  await verifySjShapeOutline(page,check);
  await verifySjCrunch(page,check);
+ await verifySjUpscale(page,check);
  await verifyUpdateNotice(page,check);
  await verifySjVectorize(page,check);
  await verifySjBrushes(page,check);

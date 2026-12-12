@@ -149,6 +149,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Sound**
 
+- AI upscale: make the whole picture 2x or 4x larger with a local model that redraws detail. Works on pictures of up to 1024 x 1024 pixels in area for 2x and 512 x 512 for 4x. Needs the local AI setup download; the picture stays on the computer.
 - Crunch recorder: record the microphone, play the sound back crushed and distorted, save it as a WAV file, and stamp the shape of the sound on the picture.
 
 **Files**

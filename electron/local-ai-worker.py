@@ -20,6 +20,10 @@ BACKGROUND_MODELS = {'u2netp': (MODEL_BYTES, MODEL_SHA256), 'u2net': (175997641,
 REMOVAL_MODEL = 'migan'
 REMOVAL_SPEC = (28079181, '6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b')
 REMOVAL_MARGIN = 1 + 2  # Upstream keep-mask max-pool radius plus Gaussian radius.
+UPSCALE_MODEL = 'swin2sr-x2'
+UPSCALE_SPEC = (54428699, '6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd')
+UPSCALE_MAX_PIXELS = {2: 1024 * 1024, 4: 512 * 512}
+UPSCALE_TILE, UPSCALE_CONTEXT = 128, 16  # Tile and context sizes are multiples of the model's window of 8.
 MAX_PIXELS = 16_000_000
 MAX_PNG_BYTES = 64 * 1024 * 1024
 
@@ -119,6 +123,56 @@ def removal_inputs(request, payload):
     if mask.getextrema()[1] == 0 or mask.getextrema()[0] > 0:
         raise WorkerError('INPUT', 'Select an object while leaving surrounding context for removal.')
     return source, mask
+
+
+def upscale_inputs(request, payload):
+    width, height, factor = request.get('width'), request.get('height'), request.get('factor')
+    if (type(factor) is not int or factor not in UPSCALE_MAX_PIXELS or type(width) is not int or type(height) is not int
+            or width < 1 or height < 1 or width * height > UPSCALE_MAX_PIXELS[factor]):
+        raise WorkerError('INPUT', 'Upscale accepts 2x up to 1024 by 1024 pixels in area and 4x up to 512 by 512.')
+    source = png_source(payload, width, height, True)
+    if source.getchannel('A').getextrema()[1] == 0:
+        raise WorkerError('INPUT', 'The image is fully transparent.')
+    return source, factor
+
+
+def upscale_twice(session, rgb, np):
+    """Double an RGB float image in [0, 1] of shape (3, H, W), one overlapping tile at a time."""
+    _, height, width = rgb.shape
+    tile, context = UPSCALE_TILE, UPSCALE_CONTEXT
+    output = np.empty((3, height * 2, width * 2), dtype=np.float32)
+    for top in range(0, height, tile):
+        for left in range(0, width, tile):
+            bottom, right = min(top + tile, height), min(left + tile, width)
+            y0, x0, y1, x1 = max(0, top - context), max(0, left - context), min(height, bottom + context), min(width, right + context)
+            patch = rgb[:, y0:y1, x0:x1]
+            # The model works in windows of 8. Repeating the edge pixels keeps picture edges free of dark borders.
+            pad_y, pad_x = -patch.shape[1] % 8, -patch.shape[2] % 8
+            if pad_y or pad_x:
+                patch = np.pad(patch, ((0, 0), (0, pad_y), (0, pad_x)), mode='edge')
+            values = session.run(None, {'pixel_values': np.ascontiguousarray(patch[None], dtype=np.float32)})
+            if (len(values) != 1 or values[0].dtype != np.float32 or values[0].shape != (1, 3, patch.shape[1] * 2, patch.shape[2] * 2)
+                    or not np.isfinite(values[0]).all()):
+                raise WorkerError('RUNTIME', 'The upscale model returned an invalid image.')
+            doubled = values[0][0]
+            output[:, top * 2:bottom * 2, left * 2:right * 2] = doubled[:, (top - y0) * 2:(bottom - y0) * 2, (left - x0) * 2:(right - x0) * 2]
+    return np.clip(output, 0, 1)
+
+
+def upscale_image(session, source, factor, np, Image):
+    # Color is upscaled by the model. Coverage is not image content, so alpha is resampled.
+    rgb = np.asarray(source.convert('RGB'), dtype=np.float32).transpose(2, 0, 1) / 255.0
+    for _ in range(1 if factor == 2 else 2):
+        rgb = upscale_twice(session, rgb, np)
+    size = (source.width * factor, source.height * factor)
+    result = Image.fromarray(np.rint(rgb.transpose(1, 2, 0) * 255).astype(np.uint8), 'RGB').convert('RGBA')
+    result.putalpha(source.getchannel('A').resize(size, Image.Resampling.BICUBIC))
+    output = io.BytesIO()
+    result.save(output, format='PNG')
+    data = output.getvalue()
+    if len(data) > MAX_PNG_BYTES:
+        raise WorkerError('RUNTIME', 'The upscaled PNG exceeds the output bound.')
+    return data
 
 
 def remove_object(session, source, mask, np, Image):
@@ -276,13 +330,13 @@ class Inference:
             raise WorkerError('RUNTIME', 'The configured Python needs ONNX Runtime CPU, Pillow and NumPy.') from None
         self.np, self.Image = np, Image
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 1 if self.feature == REMOVAL_MODEL else 2
+        options.intra_op_num_threads = 1 if self.feature == REMOVAL_MODEL else 4 if self.feature == UPSCALE_MODEL else 2
         options.inter_op_num_threads = 1
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         options.log_severity_level = 3
         options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         options.add_session_config_entry('session.inter_op.allow_spinning', '0')
-        specs = [('model', *REMOVAL_SPEC)] if self.feature == REMOVAL_MODEL else [('model', *BACKGROUND_MODELS[self.feature])] if self.feature in BACKGROUND_MODELS else SELECTION_MODELS
+        specs = [('model', *UPSCALE_SPEC)] if self.feature == UPSCALE_MODEL else [('model', *REMOVAL_SPEC)] if self.feature == REMOVAL_MODEL else [('model', *BACKGROUND_MODELS[self.feature])] if self.feature in BACKGROUND_MODELS else SELECTION_MODELS
         self.sessions = {}
         for (name, size, digest), filename in zip(specs, self.paths):
             data = checked_model(filename, size, digest)
@@ -298,6 +352,12 @@ class Inference:
                     or len(session.get_outputs()) != 1 or session.get_outputs()[0].type != 'tensor(uint8)'):
                 raise WorkerError('RUNTIME', 'The removal model/runtime contract is incompatible.')
             self.metadata['modelSha256'] = REMOVAL_SPEC[1]
+        elif self.feature == UPSCALE_MODEL:
+            session = self.sessions['model']
+            if ([(value.name, value.type) for value in session.get_inputs()] != [('pixel_values', 'tensor(float)')]
+                    or len(session.get_outputs()) != 1 or session.get_outputs()[0].type != 'tensor(float)'):
+                raise WorkerError('RUNTIME', 'The upscale model/runtime contract is incompatible.')
+            self.metadata['modelSha256'] = UPSCALE_SPEC[1]
         elif self.feature in BACKGROUND_MODELS:
             session = self.sessions['model']
             if len(session.get_inputs()) != 1 or session.get_inputs()[0].type != 'tensor(float)' or session.get_inputs()[0].shape != [1, 3, 320, 320]:
@@ -313,6 +373,7 @@ class Inference:
         started = time.perf_counter()
         operation = request['operation']
         removal = removal_inputs(request, payload) if self.feature == REMOVAL_MODEL and operation == 'generate' else None
+        upscale = upscale_inputs(request, payload) if operation == 'upscale' else None
         self.initialize()
         np, Image = self.np, self.Image
         extra = {}; result = b''
@@ -320,6 +381,10 @@ class Inference:
             source, mask = removal
             result = remove_object(self.sessions['model'], source, mask, np, Image)
             extra.update(width=source.width, height=source.height, targetToken=request['targetToken'], mode='erase', seed=request['seed'])
+        elif upscale is not None:
+            source, factor = upscale
+            result = upscale_image(self.sessions['model'], source, factor, np, Image)
+            extra.update(width=source.width * factor, height=source.height * factor, factor=factor)
         elif operation in ('run', 'cutout', 'prepare'):
             if self.embedding is not None:
                 raise WorkerError('INPUT', 'Release the current image before preparing another.')
@@ -435,7 +500,7 @@ class Inference:
 
 
 def main():
-    if len(sys.argv) < 3 or sys.argv[1] not in (*BACKGROUND_MODELS, 'efficientsam-ti', REMOVAL_MODEL) or len(sys.argv) != (4 if sys.argv[1] == 'efficientsam-ti' else 3):
+    if len(sys.argv) < 3 or sys.argv[1] not in (*BACKGROUND_MODELS, 'efficientsam-ti', REMOVAL_MODEL, UPSCALE_MODEL) or len(sys.argv) != (4 if sys.argv[1] == 'efficientsam-ti' else 3):
         return 1
     feature = sys.argv[1]
     inference = Inference(feature, sys.argv[2:])
@@ -449,12 +514,12 @@ def main():
             if len(line) > MAX_HEADER_BYTES or not line.endswith(b'\n'):
                 return 1
             request = json.loads(line)
-            operations = ('probe', 'generate') if feature == REMOVAL_MODEL else ('probe', 'run', 'cutout') if feature in BACKGROUND_MODELS else ('probe', 'prepare', 'select')
+            operations = ('probe', 'upscale') if feature == UPSCALE_MODEL else ('probe', 'generate') if feature == REMOVAL_MODEL else ('probe', 'run', 'cutout') if feature in BACKGROUND_MODELS else ('probe', 'prepare', 'select')
             if not isinstance(request, dict) or request.get('version') != 2 or type(request.get('id')) is not int or request['id'] <= previous_id or request.get('operation') not in operations:
                 return 1
             previous_id = request['id']
             count = request.get('payloadLength')
-            limit = 2 * SELECTION_MAX_PNG_BYTES if feature == REMOVAL_MODEL else MAX_PNG_BYTES if feature in BACKGROUND_MODELS and request['operation'] != 'cutout' else SELECTION_MAX_PNG_BYTES
+            limit = SELECTION_MAX_PNG_BYTES if feature == UPSCALE_MODEL else 2 * SELECTION_MAX_PNG_BYTES if feature == REMOVAL_MODEL else MAX_PNG_BYTES if feature in BACKGROUND_MODELS and request['operation'] != 'cutout' else SELECTION_MAX_PNG_BYTES
             if type(count) is not int or count < 0 or count > limit or (request['operation'] in ('probe', 'select') and count != 0):
                 return 1
             payload = sys.stdin.buffer.read(count)

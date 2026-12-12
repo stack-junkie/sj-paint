@@ -896,6 +896,22 @@
       "kind": "model",
       "url": "https://compvis-stable-diffusion-license.static.hf.space/index.html",
       "license": "CreativeML OpenRAIL-M"
+    },
+    "6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd": {
+      "sha256": "6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd",
+      "filename": "swin2sr-classical-x2.onnx",
+      "bytes": 54428699,
+      "url": "https://huggingface.co/Xenova/swin2SR-classical-sr-x2-64/resolve/71e28a83cfb61f5dc95bafdeebf2815167914f2b/onnx/model.onnx",
+      "kind": "model",
+      "license": "Apache-2.0"
+    },
+    "0880620325b50f0b3fa699a600bbb777e3ab69b68aebf8e40c6646a2d436face": {
+      "sha256": "0880620325b50f0b3fa699a600bbb777e3ab69b68aebf8e40c6646a2d436face",
+      "filename": "swin2sr-x2-MODEL-CARD.md",
+      "bytes": 1865,
+      "url": "https://huggingface.co/Xenova/swin2SR-classical-sr-x2-64/resolve/71e28a83cfb61f5dc95bafdeebf2815167914f2b/README.md",
+      "kind": "license",
+      "license": "Apache-2.0 model card"
     }
   },
   "runtimes": {
@@ -1614,6 +1630,22 @@
         }
       ],
       "adapterRevision": "0e67e0de2b603db085e525e7f6194b24dc60033d"
+    },
+    "swin2sr-x2": {
+      "revision": "71e28a83cfb61f5dc95bafdeebf2815167914f2b",
+      "license": "Apache-2.0",
+      "source": "https://huggingface.co/Xenova/swin2SR-classical-sr-x2-64/tree/71e28a83cfb61f5dc95bafdeebf2815167914f2b",
+      "provenance": "https://huggingface.co/caidas/swin2SR-classical-sr-x2-64",
+      "files": [
+        {
+          "artifact": "6dde3fe2440543ccae7c40d175609f83c18aeaa3d8456745c4329ef97ae744bd",
+          "path": "swin2sr-classical-x2.onnx"
+        },
+        {
+          "artifact": "0880620325b50f0b3fa699a600bbb777e3ab69b68aebf8e40c6646a2d436face",
+          "path": "MODEL-CARD.md"
+        }
+      ]
     }
   }
 }

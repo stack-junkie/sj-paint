@@ -12,6 +12,7 @@ export const SJ_TOOLS = [
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
   { id: 'palette-from-picture', label: 'Palette from picture', group: 'Pixel art', icon: 'palette', action: 'palette-from-picture' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
+  { id: 'ai-upscale', label: 'AI upscale', group: 'AI', icon: 'ai-upscale', action: 'ai-upscale' },
   { id: 'crunch-recorder', label: 'Crunch recorder', group: 'Audio', icon: 'crunch', action: 'crunch-recorder' },
   { id: 'history', label: 'History', group: 'Edit', icon: 'history', action: 'history' },
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
