@@ -519,6 +519,36 @@ async function renameLayer(id=doc.activeLayerId){
   if(values){if(!doc.matchesEditTarget(target)){toast('The drawing changed. The layer name was kept.');return;}doc.setLayer(id,{name:values.name});}
   $(`#layer-list [data-layer-select="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
 }
+// Drag a layer row to a new place. A line shows where it will land. Dropping right under a group's header joins the group.
+let layerDrag=null;
+function layerDropTarget(clientY){
+  const list=$('#layer-list'),rows=[...list.children],shown=rows.filter(row=>!row.hidden);
+  const next=shown.find(row=>{const r=row.getBoundingClientRect();return clientY<r.top+r.height/2;})||null,prev=next?shown[shown.indexOf(next)-1]:shown.at(-1);
+  // The layer just under the gap, counting the hidden layers of a folded group.
+  const under=next?rows.slice(rows.indexOf(next)).find(row=>row.dataset.layer):null;
+  const header=prev?.classList.contains('layer-group')?prev.dataset.key.slice(6):null;
+  return {marker:next||prev,after:!next,aboveId:under?.dataset.layer??null,group:header&&!collapsedGroups.has(header)?header:null};
+}
+function clearLayerDrop(){for(const row of document.querySelectorAll('#layer-list .drop-before,#layer-list .drop-after,#layer-list .dragging'))row.classList.remove('drop-before','drop-after','dragging');}
+function endLayerDrag(){clearLayerDrop();layerDrag=null;}
+$('#layer-list').addEventListener('pointerdown',e=>{const row=e.target.closest('.layer');if(row&&e.button===0&&!e.target.closest('.layer-eye'))layerDrag={id:row.dataset.layer,y:e.clientY,pointer:e.pointerId,moving:false};});
+addEventListener('pointermove',e=>{
+  if(!layerDrag||e.pointerId!==layerDrag.pointer)return;
+  if(!layerDrag.moving&&Math.abs(e.clientY-layerDrag.y)<6)return;
+  layerDrag.moving=true;clearLayerDrop();
+  const list=$('#layer-list'),edge=list.getBoundingClientRect();if(e.clientY<edge.top+24)list.scrollTop-=14;else if(e.clientY>edge.bottom-24)list.scrollTop+=14;
+  $(`#layer-list [data-layer="${CSS.escape(layerDrag.id)}"]`)?.classList.add('dragging');
+  const target=layerDropTarget(e.clientY);target.marker?.classList.add(target.after?'drop-after':'drop-before');
+});
+addEventListener('pointerup',safe(e=>{
+  if(!layerDrag||e.pointerId!==layerDrag.pointer)return;
+  const {id,moving}=layerDrag,target=moving?layerDropTarget(e.clientY):null;endLayerDrag();
+  if(!target)return;
+  if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();
+  doc.placeLayer(id,target.aboveId,target.group);
+}));
+addEventListener('pointercancel',e=>{if(layerDrag&&e.pointerId===layerDrag.pointer)endLayerDrag();});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&layerDrag)endLayerDrag();},true);
 $('#history-list').addEventListener('click',safe(e=>{const row=e.target.closest('[data-history]');if(row)actions['history-step'](e,Number(row.dataset.history));}));
 $('#layer-list').addEventListener('change',safe(e=>{const id=e.target.dataset?.groupOpacity;if(!id)return;if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.setGroup(id,{opacity:Math.max(0,Math.min(100,Number(e.target.value)||0))/100});}));
 $('#layer-list').addEventListener('dblclick',safe(async e=>{const row=e.target.closest('[data-layer]');if(row)await renameLayer(row.dataset.layer);}));

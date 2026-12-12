@@ -1040,6 +1040,28 @@ export class PaintDocument extends EventTarget {
       this._pruneGroups();
     });
   }
+  /**
+   * Move a layer to sit directly above the layer `aboveId`, or to the bottom when `aboveId` is null.
+   * `group` asks for a group. It is honored only beside a layer of that group, and a layer placed
+   * between two layers of one group joins it, so groups stay together.
+   */
+  placeLayer(layerId, aboveId = null, group = null) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer || aboveId === layerId) return;
+    const rest = this.layers.filter(item => item !== layer);
+    const index = aboveId === null ? 0 : rest.findIndex(item => item.id === aboveId) + 1;
+    if (aboveId !== null && !index) return;
+    const below = rest[index - 1], above = rest[index];
+    if (below && above && below.group !== null && below.group === above.group) group = below.group;
+    else if (group !== null && below?.group !== group && above?.group !== group) group = null;
+    if (this.layers.indexOf(layer) === index && layer.group === group) return;
+    this._edit('Reorder layer', () => {
+      layer.group = group;
+      rest.splice(index, 0, layer);
+      this.layers = rest;
+      this._pruneGroups();
+    });
+  }
   _pruneGroups() { this.groups = this.groups.filter(group => this.layers.some(layer => layer.group === group.id)); }
   group(groupId) { return this.groups.find(group => group.id === groupId) ?? null; }
   /** Whether a layer is drawn: it and its group are both visible. */

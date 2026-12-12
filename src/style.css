@@ -96,3 +96,6 @@ body.collapsed .tool-rail{display:flex}
 .layer-group .group-name{flex:1;min-width:0;justify-content:flex-start;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:none;border:0;color:var(--text);font-weight:600}
 .layer-group .group-opacity{width:44px;min-width:0;padding:1px 2px;font-size:11px}
 .layer.grouped{margin-left:14px}
+.layer{cursor:grab}.layer.dragging{opacity:.45}.layer.active{border-width:2px;padding:5px}
+.layer.active .layer-select span::after{content:"Painting here";display:block;width:max-content;margin-top:3px;padding:0 6px;border-radius:9px;background:var(--accent);color:#fff;font-size:10px;line-height:15px}
+#layer-list .drop-before{box-shadow:0 -4px 0 -1px var(--accent)}#layer-list .drop-after{box-shadow:0 4px 0 -1px var(--accent)}
