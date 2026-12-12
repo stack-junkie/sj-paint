@@ -4,7 +4,7 @@ import { matrix, translation, multiply, inverse, mapPoint, around, rotation, sel
 
 export const PAINT_LIMITS = Object.freeze({
   maxDimension: 16384, maxPixels: 32 * 1024 * 1024, maxLayers: 64,
-  maxDocumentBytes: 128 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
+  maxDocumentBytes: 256 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
   maxEncodedProjectBytes: 64 * 1024 * 1024,
 });
 export const DEFAULT_DOCUMENT_SIZE = Object.freeze({ width: 1152, height: 648 });
@@ -35,7 +35,7 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   if (!Number.isInteger(layerCount) || layerCount < 1 || layerCount > MAX_LAYERS ||
       !Number.isSafeInteger(selectionPixels) || selectionPixels < 0 ||
       w * h * layerCount * 4 + selectionPixels * 5 > PAINT_LIMITS.maxDocumentBytes) {
-    throw new RangeError('The combined layers and floating selection exceed the 128 MiB document pixel limit.');
+    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1048576} MiB document pixel limit.`);
   }
   return [w, h];
 }
@@ -1391,6 +1391,18 @@ export class PaintDocument extends EventTarget {
    * Paste a floating selection at a document position. `growCanvas` extends
    * the canvas to fit the image inside the same cancellable selection session.
    */
+  /** The largest scale, at most 1, at which a pasted image of this size fits the document limits. 0 when nothing fits. */
+  pasteScale(width, height, { growCanvas = false } = {}) {
+    for (let scale = 1; scale > 0.001; scale *= 0.98) {
+      const w = Math.max(1, Math.floor(width * scale)), h = Math.max(1, Math.floor(height * scale));
+      try {
+        dimensions(w, h);
+        assertDocumentBudget(growCanvas ? Math.max(this.width, w) : this.width, growCanvas ? Math.max(this.height, h) : this.height, this._surfaces, w * h);
+        return scale;
+      } catch {}
+    }
+    return 0;
+  }
   pasteCanvas(canvas, { x = 0, y = 0, growCanvas = false } = {}) {
     if (!canvas || typeof canvas.getContext !== 'function') throw new TypeError('Paste requires a canvas.');
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) throw new RangeError('Paste positions must be finite safe integers.');

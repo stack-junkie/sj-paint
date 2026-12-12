@@ -5,6 +5,8 @@ Changes are grouped by version. New headings created by the version helper remai
 ## [0.16.0] - Unreleased
 
 - Undo: history keeps only what each step changed, so many more steps fit in the same memory.
+- Paste: an image too large for the picture is offered at the largest size that fits. The picture memory limit is now 256 MiB.
+
 ## [0.15.0] - Unreleased
 
 - Layer masks: hide parts of a layer without erasing them. Add a mask, paint on it to hide and erase to show, then invert, apply or delete it.
