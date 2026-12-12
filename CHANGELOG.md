@@ -2,6 +2,9 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.16.0] - Unreleased
+
+- Undo: history keeps only what each step changed, so many more steps fit in the same memory.
 ## [0.15.0] - Unreleased
 
 - Layer masks: hide parts of a layer without erasing them. Add a mask, paint on it to hide and erase to show, then invert, apply or delete it.
