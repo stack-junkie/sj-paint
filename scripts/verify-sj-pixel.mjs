@@ -41,8 +41,15 @@ export async function verifySjPixel(page, check) {
 
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(20, 10); d.begin('colors'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 20, 10); c.fillStyle = '#0000ff'; c.fillRect(10, 0, 10, 10); d.commit(); });
     await page.locator('#sj-bar [data-action="palette-from-picture"]').click(); await frame();
-    const palette = await page.evaluate(() => ({ saved: JSON.parse(localStorage.getItem('paint-colors')), slots: [...document.querySelectorAll('.custom-palette [data-color]')].map(button => button.dataset.color) }));
-    check('Palette from picture puts the picture\'s colors in the custom colors', palette.saved.length === 2 && palette.saved.includes('#ff0000') && palette.saved.includes('#0000ff') && palette.slots.length === 2, palette);
+    await page.locator('#pal-preview .pal-loose span').first().waitFor();
+    await page.locator('#dialog button[type="submit"]').click();
+    await page.locator('#sj-palette [data-color]').first().waitFor();
+    const palette = await page.evaluate(() => ({ saved: localStorage.getItem('paint-colors'), slots: [...document.querySelectorAll('#sj-palette [data-color]')].map(button => button.dataset.color) }));
+    check('Palette from picture saves the two colors in SJ Palette and preserves ribbon colors', palette.saved === initial.colors && palette.slots.length === 2 && palette.slots.includes('#ff0000') && palette.slots.includes('#0000ff'), palette);
+    await page.locator('#sj-palette [data-color="#ff0000"]').click();
+    await page.locator('#sj-palette [data-color="#0000ff"]').click({button:'right'});
+    check('SJ swatches choose the primary and secondary colors', await page.evaluate(() => paintApp.state.primary === '#ff0000' && paintApp.state.secondary === '#0000ff'));
+    await page.locator('[data-pal="close"]').click();
   } finally {
     await page.evaluate(async saved => { if (saved.colors === null) localStorage.removeItem('paint-colors'); else localStorage.setItem('paint-colors', saved.colors);
       await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, initial);

@@ -1,0 +1,195 @@
+#palette-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: none;
+}
+#palette-dock:has(#sj-palette:not([hidden])) {
+  width: min(296px, 55vw);
+}
+#palette-dock .layers-panel {
+  flex: 1;
+  min-height: 0;
+}
+#palette-dock:has(#sj-palette:not([hidden])) #layers-panel:not([hidden]) {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 44%;
+  max-height: 70%;
+  min-height: 80px;
+  resize: vertical;
+}
+#sj-palette {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 10px;
+}
+#sj-palette .panel-title {
+  margin: 0;
+}
+.pal-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  min-width: 0;
+  flex: none;
+}
+#sj-palette button[data-pal],
+.pal-line :is(select, input),
+.pal-dialog textarea {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input);
+  color: var(--text);
+}
+#sj-palette button[data-pal]:hover:not(:disabled) {
+  background: var(--hover);
+}
+.pal-line :is(select, input) {
+  padding: 4px;
+  min-height: 28px;
+  min-width: 0;
+}
+#sj-palette .pal-line > :is(input, select, button) {
+  flex: 1;
+  min-width: 0;
+}
+#sj-palette [data-pal='more'] {
+  max-width: 34px;
+}
+#sj-palette input[type='checkbox'] {
+  min-height: auto;
+  vertical-align: middle;
+}
+#pal-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+#pal-grid {
+  overflow: auto;
+  flex: 1;
+  min-height: 92px;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+#pal-grid strong,
+.pal-dialog strong {
+  display: block;
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+.pal-row,
+.pal-loose {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.pal-row {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(26px, 1fr);
+}
+.pal-loose {
+  grid-template-columns: repeat(auto-fill, minmax(26px, 1fr));
+}
+.pal-row > *,
+.pal-loose > * {
+  position: relative;
+  min-width: 0;
+  min-height: 29px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid #8887;
+  display: grid;
+  place-items: center;
+  color: white;
+  text-shadow: 0 0 3px black;
+}
+.pal-row > * {
+  height: 38px;
+}
+#pal-grid button:is(:hover, .chosen) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#pal-grid button.picked::after {
+  content: '✓';
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--accent);
+  color: var(--bg);
+  text-shadow: none;
+}
+#pal-value {
+  font:
+    13px Consolas,
+    monospace;
+}
+#pal-error:empty {
+  display: none;
+}
+#pal-error {
+  overflow-wrap: anywhere;
+}
+#dialog:has(.pal-dialog) {
+  width: 560px;
+}
+#dialog:has(.pal-dialog) form {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+#dialog:has(.pal-dialog) .dialog-content {
+  overflow: auto;
+  min-height: 0;
+}
+.pal-dialog textarea {
+  width: 100%;
+  padding: 7px;
+  resize: vertical;
+  font:
+    14px Consolas,
+    monospace;
+}
+.pal-dialog .pal-line {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.pal-dialog .pal-line label {
+  flex: 1;
+  min-width: 110px;
+}
+.pal-dialog .pal-line input,
+.pal-dialog .pal-line select {
+  width: 100%;
+}
+#pal-preview {
+  overflow: auto;
+  max-height: 42vh;
+}
+@media (max-width: 540px) {
+  #sj-palette .pal-line {
+    flex-wrap: wrap;
+  }
+  #palette-dock:has(#sj-palette:not([hidden])) {
+    width: min(260px, 68vw);
+  }
+}
+
+#sj-brush-pick.uses-palette::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: conic-gradient(#df5070, #efc459, #69ba9e, #597ada, #df5070);
+}

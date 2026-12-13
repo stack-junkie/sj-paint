@@ -146,6 +146,17 @@ function registerHandlers() {
       filters: [{ name: 'SVG', extensions: ['svg'] }],
     }, request.text, { reusable: false });
   }));
+  handle('export-palette', (request) => withDialog(async () => {
+    if (typeof request?.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES) {
+      throw new Error('Choose a smaller palette. Maximum export size is 64 MiB.');
+    }
+    const data = JSON.parse(request.text);
+    if (data?.format !== 'sj-palette' || data.version !== 1 || !Array.isArray(data.rows)) throw new Error('Invalid palette.');
+    return saveFile({}, 'json', {
+      title: 'Export SJ palette', defaultPath: suggestedName(request.suggestedName, 'json'),
+      filters: [{ name: 'SJ palette', extensions: ['json'] }],
+    }, request.text, { reusable: false });
+  }));
   handle('export-file', (request) => withDialog(async () => {
     const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1], wav: [0x52, 0x49, 0x46, 0x46] }[request?.format];
     if (!request || !magic || !Array.isArray(request.bytes) || request.bytes.length < 22 || request.bytes.length > MAX_BYTES ||

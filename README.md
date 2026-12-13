@@ -109,7 +109,9 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- More than 90 SJ brushes in sketch, ink, paint, airbrush, cloud, texture, effect, pixel, stamp and blend groups, with search, favorites and a brush editor for your own brushes. A brush can paint through a texture: paper, canvas weave, cloudy, fibers, halftone dots, cracks or stone. Blur and Smudge brushes work on paint already on the layer.
+- 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or move the texture with the tip. Choose **SJ > Make brush from selection** to turn a selection into a recolorable stamp.
+- **SJ Palette** keeps named palettes separate from the ten ribbon slots. Add a color or paste hex and RGB lists. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
+- In SJ Palette, click for the primary color or right-click for the secondary. A dot marks each original. Add shades between colors to keep the whole row intact. Use **Brush colors** to sample a shade family, the whole palette or a set picked with **Select colors**. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Stroke stabilizer and symmetry.
 - Gradients.
@@ -143,7 +145,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Pixel art**
 
 - Pixel pen with a pixel perfect option.
-- Pixel scale and palette from picture.
+- Pixel scale and Palette from picture. Collect up to a chosen number of representative or exact colors, or every visible RGB value, from the picture or selection. Preview before saving to SJ Palette.
 
 ![A small sprite drawn with the pixel pen](docs/pixel-art.png)
 

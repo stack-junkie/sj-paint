@@ -2,6 +2,11 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.17.0] - Unreleased
+
+- SJ Palette saves named palettes, imports color sets and generates shades. Palette from picture now previews exact or representative colors and leaves the ribbon alone.
+- Added 60 SJ brushes, 23 textures, custom tips from selections, two-tip brushes, palette sampling, recent brushes and subject search.
+
 ## [0.16.1] - 2026-12-13
 
 - SJ brushes: a Clouds group with 11 cloud brushes on a new soft cloud puff tip, and 10 more texture brushes. A brush now has a Texture setting: paper, canvas weave, cloudy, fibers, halftone dots, cracks or stone. The library has 94 brushes in ten groups.

@@ -58,7 +58,25 @@ export async function verifySjBrushes(page, check) {
         symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
-    check('the SJ brush library has at least ninety brushes in ten groups with unique ids and complete settings', unit.count >= 90 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    check('the SJ brush library has at least 154 brushes in twenty groups with unique ids and complete settings', unit.count >= 154 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    const colorChecks = await page.evaluate(async () => {
+      const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js');
+      function swatch(brush, color, palette) {
+        const canvas = document.createElement('canvas'); canvas.width=144; canvas.height=70;
+        const c=canvas.getContext('2d');
+        if (['replace','darken','lift'].includes(brush.effect)) {c.fillStyle='#888';c.fillRect(0,0,144,70);}
+        const s=createSjStroke(c,brush,{size:32,seed:47,color,palette});
+        for(let x=20;x<125;x+=5)s.move(x,35);
+        s.end();return canvas;
+      }
+      const changed = SJ_BRUSHES.slice(94).filter(b=>b.effect!=='lift').every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
+      const mask=selectionTip(swatch({tip:'star',spacing:150},'#ff0000'));
+      const tinted=swatch(normalizeBrush({mask,spacing:65}),'#00ff00').getContext('2d').getImageData(0,0,144,70).data;
+      const mixed=swatch({spacing:60},'#00ff00',[[0xff0000,0x0000ff]]).getContext('2d').getImageData(0,0,144,70).data;
+      return {changed, mask:tinted.some((v,i)=>v && i%4===1) && !tinted.some((v,i)=>v && i%4===0),
+        palette:mixed.some((v,i)=>v && i%4===0) && mixed.some((v,i)=>v && i%4===2) && !mixed.some((v,i)=>v && i%4===1)};
+    });
+    check('new brushes and selection tips take paint colors, and palette sampling stays in the set', Object.values(colorChecks).every(Boolean), colorChecks);
     const k = unit.kinds;
     check('TV static paints gray cells and Color static paints colored cells', k.staticGray && k.staticColor, k);
     check('the Pixel brush paints whole hard squares on a grid', k.grid, k);
@@ -162,7 +180,7 @@ export async function verifySjBrushes(page, check) {
       return { kinds: BRUSH_TEXTURES.length, distinct: new Set(textures.map(t => t.url)).size, thinner: textures.every(t => t.covered < plain.covered && t.covered > plain.covered * .15),
         clouds: clouds.length, cloudsPaint: clouds.every(brush => paint(brush).covered > 200), soft: puff.partial > puff.covered * .5 };
     });
-    check('every texture removes part of a stroke in its own pattern', surfaces.kinds === 7 && surfaces.distinct === 7 && surfaces.thinner, surfaces);
+    check('every texture removes part of a stroke in its own pattern', surfaces.kinds >= 30 && surfaces.distinct === surfaces.kinds && surfaces.thinner, surfaces);
     check('the Clouds group has at least ten brushes that paint, and a cloud puff is soft', surfaces.clouds >= 10 && surfaces.cloudsPaint && surfaces.soft, surfaces);
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();

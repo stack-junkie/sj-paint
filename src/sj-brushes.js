@@ -1,20 +1,25 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface } from './brushes.js';
 
+import { extraBrushes, patterns, pattern, motifs, collections } from './brush-library.js';
+import { drawMark } from './brush-marks.js';
+
 const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
-  ['snowflake', 'Snowflake'], ['bolt', 'Lightning bolt'], ['moon', 'Moon'], ['drop', 'Drop'], ['paw', 'Paw'], ['cloud', 'Cloud'], ['puff', 'Cloud puff']];
+  ['snowflake', 'Snowflake'], ['bolt', 'Lightning bolt'], ['moon', 'Moon'], ['drop', 'Drop'], ['paw', 'Paw'], ['cloud', 'Cloud'], ['puff', 'Cloud puff'], ...motifs];
 // What the texture setting removes from a stroke. `dots` is fine paper grain.
-export const BRUSH_TEXTURES = [['dots', 'Paper'], ['canvas', 'Canvas weave'], ['cloud', 'Cloudy'], ['fiber', 'Fibers'], ['halftone', 'Halftone dots'], ['crackle', 'Cracks'], ['stone', 'Stone']];
+export const BRUSH_TEXTURES = [['dots', 'Paper'], ['canvas', 'Canvas weave'], ['cloud', 'Cloudy'], ['fiber', 'Fibers'], ['halftone', 'Halftone dots'], ['crackle', 'Cracks'], ['stone', 'Stone'], ...patterns];
 // Paint adds color. Static paints random gray or colored cells. Blur and smudge change the paint already on the layer.
-export const BRUSH_EFFECTS = [['paint', 'Paint'], ['static', 'TV static'], ['blur', 'Blur'], ['smudge', 'Smudge']];
+export const BRUSH_EFFECTS = [['paint', 'Paint'], ['static', 'TV static'], ['blur', 'Blur'], ['smudge', 'Smudge'], ['darken','Edge darken'], ['replace','Color replacement'], ['lift','Texture eraser']];
 export const BRUSH_TURNS = [['fixed', 'Fixed'], ['follow', 'Follows the stroke'], ['random', 'Random']];
 /** Every brush setting, in the units the brush editor shows. */
 export const BRUSH_FIELDS = [
   { name: 'tip', label: 'Tip', options: BRUSH_TIPS, value: 'round' },
+  { name: 'alternate', label: 'Second tip', options: [['none','None'], ...BRUSH_TIPS], value:'none' },
+  { name: 'sequence', label: 'Tip order', options: [['cycle','Alternate'],['random','Random']], value:'cycle' },
   { name: 'effect', label: 'Effect', options: BRUSH_EFFECTS, value: 'paint' },
   { name: 'tipSize', label: 'Tip size', min: 2, max: 100, value: 100, unit: '%' },
   { name: 'hardness', label: 'Hardness', min: 0, max: 100, value: 100, unit: '%' },
@@ -35,6 +40,9 @@ export const BRUSH_FIELDS = [
   { name: 'taper', label: 'Tapered start', min: 0, max: 20, value: 0 },
   { name: 'grain', label: 'Texture strength', min: 0, max: 90, value: 0, unit: '%' },
   { name: 'texture', label: 'Texture', options: BRUSH_TEXTURES, value: 'dots' },
+  { name: 'textureScale', label: 'Texture scale', min: 10, max: 800, value: 100, unit: '%' },
+  { name: 'textureAngle', label: 'Texture angle', min: 0, max: 360, value: 0, unit: '°' },
+  { name: 'textureLock', label: 'Texture position', options:[['image','Fixed on picture'],['tip','Moves with tip']], value:'image' },
   { name: 'dash', label: 'Dashes', min: 0, max: 20, value: 0 },
   { name: 'glow', label: 'Glow', min: 0, max: 100, value: 0, unit: '%' },
 ];
@@ -47,11 +55,12 @@ export function normalizeBrush(brush = {}) {
     out[field.name] = field.options ? (field.options.some(([id]) => id === value) ? value : field.value)
       : Number.isFinite(Number(value)) && value !== null && value !== '' ? clamp(Math.round(Number(value)), field.min, field.max) : field.value;
   }
+  if (typeof brush.mask === 'string' && /^[A-Za-z0-9+/]{5462}==$/.test(brush.mask) && brush.mask.length===5464) out.mask=brush.mask;
   return out;
 }
 
 const preset = (group, id, label, settings) => normalizeBrush({ id, label, group, ...settings });
-export const SJ_BRUSH_GROUPS = ['Sketch', 'Ink', 'Paint', 'Airbrush', 'Clouds', 'Texture', 'Effects', 'Pixel', 'Stamps', 'Blend'];
+export const SJ_BRUSH_GROUPS = ['Sketch', 'Ink', 'Paint', 'Airbrush', 'Clouds', 'Texture', 'Effects', 'Pixel', 'Stamps', 'Blend', ...Object.keys(collections)];
 const cloud = (id, label, settings) => preset('Clouds', id, label, { tip: 'puff', hardness: 0, pressure: 0, ...settings });
 const stamps = (id, label, tip, settings) => preset('Stamps', id, label, { tip, pressure: 0, ...settings });
 export const SJ_BRUSHES = [
@@ -149,6 +158,7 @@ export const SJ_BRUSHES = [
   preset('Blend', 'blur-strong', 'Blur, strong', { effect: 'blur', hardness: 0, spacing: 10, flow: 100, pressure: 0 }),
   preset('Blend', 'smudge', 'Smudge', { effect: 'smudge', hardness: 0, spacing: 8, flow: 80, pressure: 0 }),
   preset('Blend', 'finger-paint', 'Finger paint', { effect: 'smudge', hardness: 40, spacing: 6, flow: 92, pressure: 0 }),
+  ...extraBrushes(preset),
 ];
 /** The brush a new session starts with. */
 export const DEFAULT_SJ_BRUSH = 'ink-pen';
@@ -164,7 +174,7 @@ export function saveBrushFavorites(ids, storage = localStorage) {
 /** Brushes whose name or group contains every word of the search text. */
 export function searchBrushes(brushes, text) {
   const words = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return words.length ? brushes.filter(brush => words.every(word => `${brush.label} ${brush.group}`.toLowerCase().includes(word))) : brushes;
+  return words.length ? brushes.filter(brush => words.every(word => `${brush.label} ${brush.group} ${collections[brush.group] || ''}`.toLowerCase().includes(word))) : brushes;
 }
 
 const STORAGE_KEY = 'sj-brushes';
@@ -176,7 +186,7 @@ export function loadCustomBrushes(storage = localStorage) {
   } catch { return []; }
 }
 export function saveCustomBrushes(brushes, storage = localStorage) {
-  try { storage.setItem(STORAGE_KEY, JSON.stringify(brushes)); } catch {}
+  storage.setItem(STORAGE_KEY, JSON.stringify(brushes));
 }
 
 const unitPath = draw => { const path = new Path2D(); draw(path); return path; };
@@ -260,12 +270,54 @@ function grainTile(amount, kind = 'dots') {
     const context = tile.getContext('2d'), image = context.createImageData(size, size), random = randomSource(kind === 'dots' ? 'sj-grain' : `sj-texture-${kind}`);
     if (kind === 'dots') for (let i = 3; i < image.data.length; i += 4) image.data[i] = random() * 100 < amount ? 255 : 0;
     else {
-      const alpha = TEXTURE_ALPHA[kind](amount / 100, random, size);
+      const alpha = TEXTURE_ALPHA[kind] ? TEXTURE_ALPHA[kind](amount / 100, random, size) : pattern(kind, amount / 100, random, tileNoise);
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) image.data[(y * size + x) * 4 + 3] = Math.round(alpha(x, y) * 255);
     }
-    context.putImageData(image, 0, 0); grainTiles.set(key, tile);
+    context.putImageData(image, 0, 0); if (grainTiles.size >= 64) grainTiles.delete(grainTiles.keys().next().value);
+    grainTiles.set(key, tile);
   }
   return tile;
+}
+
+// Save coverage only. The current paint color tints this tip on every stamp.
+export function selectionTip(canvas) {
+  const {context:c}=makeSurface({width:64,height:64});
+  const ratio=64/Math.max(canvas.width,canvas.height),w=canvas.width*ratio,h=canvas.height*ratio;
+  c.drawImage(canvas,(64-w)/2,(64-h)/2,w,h);
+  const data=c.getImageData(0,0,64,64).data;
+  const pixels=new Uint8Array(4096);
+  for(let i=0;i<pixels.length;i++) pixels[i]=data[i*4+3];
+  if(!pixels.some(Boolean)) throw Error('Select some visible paint first.');
+  if(pixels.every(v=>v===255)) {
+    for(let i=0;i<pixels.length;i++) pixels[i]=255-Math.round(data[i*4]*.2126+data[i*4+1]*.7152+data[i*4+2]*.0722);
+    if(!pixels.some(Boolean)) pixels.fill(255);
+  }
+  return btoa(String.fromCharCode(...pixels));
+}
+function maskedTip(encoded) {
+  const {canvas,context}=makeSurface({width:64,height:64});
+  const pixels=context.createImageData(64,64), data=atob(encoded);
+  for(let i=0;i<data.length;i++) pixels.data[i*4+3]=data.charCodeAt(i);
+  context.putImageData(pixels,0,0);
+  let tint;
+  return ink=>{
+    if (tint!==ink) {
+      context.globalCompositeOperation='source-in';context.fillStyle=ink;context.fillRect(0,0,64,64);
+      tint=ink;
+    }
+    return canvas;
+  };
+}
+function paletteSampler(rows) {
+  let length=0;
+  const ends=rows?.map(row=>length+=row.length);
+  if(!length)return null;
+  return random=>{
+    const index=Math.floor(random()*length);
+    let lo=0,hi=ends.length-1;
+    while(lo<hi){const mid=(lo+hi)>>1;if(index<ends[mid])hi=mid;else lo=mid+1;}
+    return '#'+rows[lo][index-(ends[lo-1]||0)].toString(16).padStart(6,'0');
+  };
 }
 
 /**
@@ -286,6 +338,19 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const blending = brush.effect === 'blur' || brush.effect === 'smudge', deviceScale = Math.sqrt(Math.abs(transform.a * transform.d - transform.b * transform.c)) || 1;
   let base, paint, previous, lastDab, dirty, ended = false, travel = 0, velocity = 0, scale = 1, distanceToDab = 0, scratch, smeared = [];
 
+  const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask);
+  let stampIndex=0, details, patch, replaceTarget;
+  const mobileTexture=brush.textureLock==='tip';
+  const special=new Set(motifs.map(([id])=>id));
+  const fillGrain=(context,box,x,y,rotation)=>{
+    const grainPattern = context.createPattern(grainTile(brush.grain,brush.texture),'repeat');
+    if (brush.textureLock==='tip' || brush.textureAngle || brush.textureScale!==100) {
+      const origin=brush.textureLock==='tip'?transform.translate(x,y).rotate(rotation*180/Math.PI):new DOMMatrix();
+      grainPattern.setTransform(origin.rotate(brush.textureAngle).scale(brush.textureScale/100));
+    }
+    context.fillStyle=grainPattern;
+    context.fillRect(box.left, box.top, box.right-box.left, box.bottom-box.top);
+  };
   function initialize() {
     base = makeSurface(ctx.canvas); paint = makeSurface(ctx.canvas);
     base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
@@ -338,18 +403,26 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
 
   function stamp(x, y, direction) {
     if (blending) { blend(x, y); return; }
+    if (brush.effect==='replace' && !replaceTarget) {
+      const mx=Math.floor(transform.a*x+transform.c*y+transform.e), my=Math.floor(transform.b*x+transform.d*y+transform.f);
+      const pixel=base.context.getImageData(mx,my,1,1).data;
+      if(pixel[3]) replaceTarget=pixel;
+    }
+    const index=stampIndex++, tip=brush.alternate!=='none' && (brush.sequence==='random'?random()<.5:index%2)?brush.alternate:brush.tip;
     const context = paint.context, radius = Math.max(.25, tipRadius * scale * (1 - brush.sizeVary / 100 * random()));
     const reach = size * brush.scatter / 200, away = Math.sqrt(random()) * reach, toward = random() * TAU;
     const cx = x + Math.cos(toward) * away, cy = y + Math.sin(toward) * away;
     const rotation = brush.angle * Math.PI / 180 + (brush.turn === 'follow' ? direction : brush.turn === 'random' ? random() * TAU : 0) + (random() * 2 - 1) * brush.angleVary * Math.PI / 180;
     const alpha = brush.flow / 100 * (1 - brush.flowVary / 100 * random());
     const shift = (random() * 2 - 1) * brush.hueVary + brush.rainbow * travel / size * 3.6;
-    const paintColor = tinted ? `hsl(${((hue + shift) % 360 + 360) % 360} ${vivid ? Math.max(saturation, 90) : saturation}% ${vivid ? clamp(lightness, 40, 62) : lightness}%)` : color;
-    const noise = brush.effect === 'static' ? staticCells(context, cx, cy, radius) : null;
-    const drops = brush.tip === 'splat' ? Array.from({ length: 6 }, () => [random() * TAU, .5 + random() * .45, .08 + random() * .2]) : [];
+    const paintColor = sample ? sample(random) : tinted ? `hsl(${((hue + shift) % 360 + 360) % 360} ${vivid ? Math.max(saturation, 90) : saturation}% ${vivid ? clamp(lightness, 40, 62) : lightness}%)` : color;
+    const noise = brush.effect === 'static' && !sample ? staticCells(context, cx, cy, radius) : null;
+    const drops = tip === 'splat' ? Array.from({ length: 6 }, () => [random() * TAU, .5 + random() * .45, .08 + random() * .2]) : [];
     // A cloud puff is a cluster of soft lobes, different on every stamp.
-    const lobes = brush.tip === 'puff' ? Array.from({ length: 7 }, () => [random() * TAU, random() * .55, .32 + random() * .3]) : [];
-    const clear = tinted ? paintColor.replace(')', ' / 0)') : `${color}00`;
+    const lobes = tip === 'puff' ? Array.from({ length: 7 }, () => [random() * TAU, random() * .55, .32 + random() * .3]) : [];
+    const variant=special.has(tip)?random():0;
+    const accent=sample?sample(random):options.secondaryColor||'#ffffff';
+    const clear = !sample && tinted ? paintColor.replace(')', ' / 0)') : `${paintColor}00`;
     // Every mirror draws the same stamp, so the copies match exactly.
     for (const mirror of mirrors) {
     context.save();
@@ -359,40 +432,61 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       if (glow) { context.shadowColor = paintColor; context.shadowBlur = glow * scale; }
       if (noise) {
         for (const [px, py, shade] of noise.cells) { context.fillStyle = shade; context.fillRect(px, py, noise.cell, noise.cell); }
-      } else if (brush.tip === 'pixel') {
+      } else if (tip === 'pixel') {
         // Hard squares on a grid the size of the square, so a stroke reads as large pixels.
         const side = Math.max(1, Math.round(radius * 2));
         context.fillRect(Math.floor(cx / side) * side, Math.floor(cy / side) * side, side, side);
       } else {
         context.translate(cx, cy); context.rotate(rotation); context.scale(radius, radius * brush.aspect / 100);
-        if (brush.tip === 'bristle') { for (const [hx, hy, hr] of hairs) { context.beginPath(); context.arc(hx, hy, hr, 0, TAU); context.fill(); } }
-        else if (brush.tip === 'splat') {
+        const dx=(lastDab?.x??cx)-cx,dy=(lastDab?.y??cy)-cy;
+        const local=lastDab?[(dx*Math.cos(rotation)+dy*Math.sin(rotation))/radius,
+          (dy*Math.cos(rotation)-dx*Math.sin(rotation))/(radius*brush.aspect/100)]:null;
+        if (mask) context.drawImage(mask(paintColor),-1,-1,2,2);
+        else if (tip==='wet' || brush.effect==='darken') {
+          context.fill(tips.round);
+          details ??= makeSurface(ctx.canvas);
+          const inner=details.context;
+          inner.setTransform(context.getTransform());
+          inner.scale(.84,.84);
+          inner.fillStyle=paintColor;
+          inner.fill(tips.round);
+        } else if (special.has(tip)) {
+          drawMark(context,tip,paintColor,index,variant,local,accent);
+          if (['tube','road','cord','braid'].includes(tip)) {
+            details ??= makeSurface(ctx.canvas);
+            const detail=details.context;
+            detail.setTransform(context.getTransform());
+            detail.globalAlpha=alpha;
+            drawMark(detail,tip,paintColor,index,variant,local,accent,true);
+          }
+        } else if (tip === 'bristle') { for (const [hx, hy, hr] of hairs) { context.beginPath(); context.arc(hx, hy, hr, 0, TAU); context.fill(); } }
+        else if (tip === 'splat') {
           context.beginPath(); context.arc(0, 0, .55, 0, TAU); context.fill();
           for (const [a, d, r] of drops) { context.beginPath(); context.arc(Math.cos(a) * d, Math.sin(a) * d, r, 0, TAU); context.fill(); }
-        } else if (brush.tip === 'puff') {
+        } else if (tip === 'puff') {
           for (const [a, d, r] of lobes) {
             const lx = Math.cos(a) * d, ly = Math.sin(a) * d * .7, soft = context.createRadialGradient(lx, ly, 0, lx, ly, r);
             soft.addColorStop(0, paintColor); soft.addColorStop(brush.hardness / 100 * .95, paintColor); soft.addColorStop(1, clear);
             context.fillStyle = soft; context.beginPath(); context.arc(lx, ly, r, 0, TAU); context.fill();
           }
         } else {
-          if (brush.tip === 'round' && brush.hardness < 100) {
+          if (tip === 'round' && brush.hardness < 100) {
             const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
             soft.addColorStop(0, paintColor); soft.addColorStop(brush.hardness / 100, paintColor);
             soft.addColorStop(1, clear);
             context.fillStyle = soft;
           }
-          context.fill(tips[brush.tip], brush.tip === 'ring' ? 'evenodd' : 'nonzero');
+          context.fill(tips[tip], tip === 'ring' ? 'evenodd' : 'nonzero');
         }
       }
     } finally { context.restore(); }
     const box = markDirty(cx, cy, radius * 1.45 + glow * 2 + 1, mirror);
-    if (brush.grain) {
+    if (lastDab && special.has(tip)) markDirty(lastDab.x,lastDab.y,radius*1.5+glow*2,mirror);
+    if (brush.grain && mobileTexture) {
       context.save();
       try {
         context.resetTransform(); context.globalCompositeOperation = 'destination-out';
-        context.fillStyle = context.createPattern(grainTile(brush.grain, brush.texture), 'repeat');
-        context.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+        fillGrain(context,box,cx,cy,rotation);
       } finally { context.restore(); }
     }
     }
@@ -415,7 +509,50 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       ctx.clearRect(left, top, width, height);
       ctx.drawImage(base.canvas, left, top, width, height, left, top, width, height);
       ctx.globalAlpha = opacity;
-      ctx.drawImage(paint.canvas, left, top, width, height, left, top, width, height);
+      if (brush.effect==='lift') ctx.globalCompositeOperation='destination-out';
+      if (brush.effect==='replace' || brush.effect==='darken') ctx.globalCompositeOperation='source-atop';
+      // Composite the surface once per changed region. Repeated removal at each dab
+      // used to fade fine patterns and let later stamps cover the center of a tube.
+      if (brush.grain && !mobileTexture) {
+        const surface=paint.context;
+        surface.save();
+        surface.resetTransform();
+        surface.globalCompositeOperation='destination-out';
+        surface.imageSmoothingEnabled=false;
+        fillGrain(surface,{left,top,right:left+width,bottom:top+height});
+        surface.restore();
+      }
+      if (details || brush.effect==='replace') {
+        if(!patch || patch.canvas.width<width || patch.canvas.height<height) {
+          patch=makeSurface({width:Math.max(width,patch?.canvas.width||0),height:Math.max(height,patch?.canvas.height||0)});
+        }
+        const p=patch.context;
+        p.resetTransform();
+        p.globalAlpha=1; p.globalCompositeOperation='source-over';
+        p.clearRect(0,0,width,height);
+
+        p.drawImage(paint.canvas,left,top,width,height,0,0,width,height);
+        if (details) {
+          if(brush.tip==='wet' || brush.alternate==='wet' || brush.effect==='darken') {
+            p.globalCompositeOperation='destination-out';
+            p.globalAlpha=brush.effect==='darken'?.92:.64;
+          }
+          p.drawImage(details.canvas,left,top,width,height,0,0,width,height);
+        }
+        if (brush.effect==='replace' || brush.effect==='darken') {
+          // Read from the pre-stroke copy so crossing the same pixels never compounds a change.
+          const source=base.context.getImageData(left,top,width,height).data;
+          const image=p.getImageData(0,0,width,height), ink=image.data;
+          for(let i=0;i<ink.length;i+=4){
+            if(!source[i+3] || !ink[i+3]) continue;
+            if(brush.effect==='darken') {
+              for(let j=i;j<i+3;j++) ink[j]=Math.round(ink[j]*source[j]/255);
+            } else if(!replaceTarget || Math.max(Math.abs(source[i]-replaceTarget[0]),Math.abs(source[i+1]-replaceTarget[1]),Math.abs(source[i+2]-replaceTarget[2]))>12) ink[i+3]=0;
+          }
+          p.putImageData(image,0,0);
+        }
+        ctx.drawImage(patch.canvas,0,0,width,height,left,top,width,height);
+      } else ctx.drawImage(paint.canvas,left,top,width,height,left,top,width,height);
     } finally { ctx.restore(); }
   }
   const step = () => Math.max(.5, size * brush.spacing / 100 * Math.max(.3, scale));
@@ -445,7 +582,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     if (base) base.canvas.width = base.canvas.height = 0;
     if (paint) paint.canvas.width = paint.canvas.height = 0;
     if (scratch) scratch.canvas.width = scratch.canvas.height = 0;
-    base = paint = scratch = undefined;
+    for (const surface of [details,patch]) if(surface)surface.canvas.width=surface.canvas.height=0;
+    base = paint = scratch = details = patch = undefined;
   }
   return { move, end };
 }
@@ -483,7 +621,7 @@ export function stabilized(stroke, radius) {
 export function drawBrushSample(context, brush, { color = '#000000', size = 10 } = {}) {
   const { width, height } = context.canvas;
   // Blur and smudge need paint to work on, so their sample runs across bars.
-  if (brush.effect === 'blur' || brush.effect === 'smudge') { context.save(); context.fillStyle = color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
+  if (['blur','smudge','lift','replace','darken'].includes(brush.effect)) { context.save(); context.fillStyle = ['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
   const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
   for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();

@@ -20,13 +20,14 @@ import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasteri
 import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
-import { EFFECTS, buildPalette } from './sj-effects.js';
+import { setupPalette } from './sj-palette.js';
+import { EFFECTS } from './sj-effects.js';
 import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
 import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
-import { SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
@@ -163,7 +164,7 @@ function renderOverlay(){
 }
 // An outline that names an SJ brush carries that brush, so the shape draws the same after the brush is edited or deleted.
 const outlineBrush=()=>state.outline.startsWith('sj-')?sjBrushes().find(b=>'sj-'+b.id===state.outline)||null:null;
-function shapeOptions(){return {stroke:state.primary,fill:state.secondary,lineWidth:state.size,opacity:state.opacity,outline:state.outline,outlineBrush:outlineBrush(),fillStyle:state.fillStyle,constrain:drag?.shift||false};}
+function shapeOptions(){return {brushPalette:sjPalette.brushColors(),stroke:state.primary,fill:state.secondary,lineWidth:state.size,opacity:state.opacity,outline:state.outline,outlineBrush:outlineBrush(),fillStyle:state.fillStyle,constrain:drag?.shift||false};}
 function updatePendingStyle(){if(pendingShape)pendingShape={...pendingShape,options:{...shapeOptions(),constrain:false}};changed();}
 function renderHistory(){
   const list=$('#history-list'),{labels,index}=doc.history,steps=['Start',...labels];
@@ -265,7 +266,7 @@ function makeStroke(secondary,{steady=true}={}){
   if(state.tool==='eraser')return createEraserStroke(context,{size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
   if(state.tool==='pixel-pen')return createPixelStroke(context,{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)):made;}
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)):made;}
   return createStroke(context,state.tool,{color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
@@ -716,7 +717,13 @@ async function resizeDialog(){
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
+const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
 const actions={
+  'sj-palette':sjPalette.toggle,
+  'selection-brush':()=>{
+    if(!doc.selection){toast('Make a selection first.');return;}
+    return openBrushEditor(selectionTip(doc.selectionCanvas()));
+  },
   'remove-background':()=>removeBackground(doc),
   'object-select':async()=>{if(await selectObject(doc))activateTool('select');},
   // Magic select: pick an object, fill in the background behind it, and hand the object back as a movable selection.
@@ -751,7 +758,7 @@ const actions={
   'rotate-right':()=>doc.rotate(90),'rotate-left':()=>doc.rotate(-90),'rotate-180':()=>doc.rotate(180),
   'rotate-custom':async()=>{const v=await dialog('Custom rotate','<label>Angle in degrees<input name="angle" type="number" min="-360" max="360" step=".1" value="0" required></label>');if(v)doc.rotate(+v.angle);},
   'flip-horizontal':()=>doc.flip(true),'flip-vertical':()=>doc.flip(false),
-  layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;render();},
+  layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;sjPalette.layersChanged();render();},
   'sj-snap':()=>{state.sjSnap=!state.sjSnap;toast(state.sjSnap?'Snap shapes on. Hold still at the end of a stroke to clean it up.':'Snap shapes off');render();},
   'group-layer':()=>{commitText();finishPending();if(!doc.groupLayer())toast('This layer is already in a group. Move it up or down to take it out.');},
   'mask-add':()=>{commitText();finishPending();const selected=Boolean(doc.selection);if(doc.addLayerMask(doc.activeLayerId,{fromSelection:selected})){doc.maskEditing=!selected;toast(selected?'Mask added from the selection.':'Editing the mask: paint to hide, erase to show.');}},
@@ -779,13 +786,7 @@ const actions={
   },
   'ai-upscale':async()=>{commitText();finishPending();if(await aiUpscale(doc))fit();},
   'crunch-recorder':openCrunchRecorder,
-  'palette-from-picture':()=>{
-    const canvas=doc.composite(),image=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
-    const colors=buildPalette(image,customColorSlots.length).map(([r,g,b])=>'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join(''));
-    if(!colors.length){toast('The picture has no colors to collect.');return;}
-    customColors=[...new Set(colors)];localStorage.setItem('paint-colors',JSON.stringify(customColors));updateToolState();
-    toast(`${customColors.length} ${customColors.length===1?'color':'colors'} from the picture are in the custom colors.`);
-  },
+  'palette-from-picture':sjPalette.picture,
   vectorize:()=>withFileOperation(openVectorize),
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
   'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
@@ -827,7 +828,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','rotate-menu','flip-menu']);
 // One dialog serves every SJ adjustment: before and after previews, the effect's controls, Apply and Cancel.
 async function openEffect(fx){
   if(!doc.activeLayer.visible){toast('Show the active layer before changing it.');return;}
@@ -919,14 +920,15 @@ async function openCrunchRecorder(){
   await placePaste(canvas);
 }
 const toHex=css=>{const m=String(css).match(/\d+(\.\d+)?/g)||[0,0,0];return '#'+m.slice(0,3).map(v=>Math.round(Number(v)).toString(16).padStart(2,'0')).join('');};
-async function openBrushEditor(){
-  const start=currentSjBrush(),custom=start.group==='Custom';
+async function openBrushEditor(mask=null){
+  const start=typeof mask==='string'?normalizeBrush({mask,label:'Selection',spacing:108,turn:'follow'}):currentSjBrush(),custom=start.group==='Custom';
   const controls=BRUSH_FIELDS.map(f=>f.options?`<label>${esc(f.label)}<select name="${f.name}">${f.options.map(([value,title])=>`<option value="${value}"${value===start[f.name]?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
     `<label>${esc(f.label)}<span class="fx-slider"><input type="range" name="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}"><input type="number" data-for="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}" aria-label="${esc(f.label)} value"></span></label>`).join('');
-  const pending=dialog('Edit brush',`<p class="fx-target">Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
+  const pending=dialog('Edit brush',`<p class="fx-target">${start.mask?'This brush uses the selection as its tip. ':''}Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
   const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
-  const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),id:start.id,label:form.elements.label.value.trim()||start.label});
+  const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),mask:start.mask,id:start.id,label:form.elements.label.value.trim()||start.label});
   const draw=()=>{const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
+  if(start.mask){for(const key of ['tip','alternate','sequence'])form.elements[key].closest('label').hidden=true;}
   draw();
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
@@ -934,12 +936,15 @@ async function openBrushEditor(){
   if(!result)return;
   if(result.alternate){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=DEFAULT_SJ_BRUSH;}
   else{
-    const brush={...normalizeBrush({...result,id:start.id}),group:'Custom',label:String(result.label).trim().slice(0,40)||start.label};
+    const brush={...normalizeBrush({...result,mask:start.mask,id:start.id}),group:'Custom',label:String(result.label).trim().slice(0,40)||start.label};
     if(custom)customBrushes=customBrushes.map(b=>b.id===start.id?brush:b);
     else{if(customBrushes.length>=100){toast('Delete a custom brush before adding another.');return;}brush.id=`custom-${Math.max(0,...customBrushes.map(b=>Number(b.id.slice(7))))+1}`;customBrushes=[...customBrushes,brush];}
     state.sjBrush=brush.id;
   }
-  saveCustomBrushes(customBrushes);updateToolState();
+  try { saveCustomBrushes(customBrushes); }
+  catch { customBrushes=loadCustomBrushes();state.sjBrush=start.id;toast('Could not save the brush. Check available storage.'); }
+  if(typeof mask==='string')chooseTool('sj-brush');
+  updateToolState();
 }
 async function openVectorize(){
   const target=doc.captureEditTarget(),canvas=doc.selection?doc.selectionCanvas():doc.composite();
@@ -967,6 +972,12 @@ async function executeAction(name,event){
   return actions[name]?.(event);
 }
 // The brush library: every SJ brush by group, with search and favorites. Pixel pen is listed under Pixel because it paints pixels, but it stays its own tool.
+let recentBrushes=[];
+try{const recent=JSON.parse(localStorage.getItem('sj-recent-brushes'));if(Array.isArray(recent))recentBrushes=recent.filter(id=>typeof id==='string').slice(0,8);}catch{}
+function rememberBrush(id){
+  recentBrushes=[id,...recentBrushes.filter(old=>old!==id)].slice(0,8);
+  try{localStorage.setItem('sj-recent-brushes',JSON.stringify(recentBrushes));}catch{}
+}
 let brushFavorites=loadBrushFavorites(),brushFilter={text:'',group:'All'};
 function updateBrushLibrary(){
   const m=$('#menu'),list=$('#brush-lib-list'),all=sjBrushes(),{text,group}=brushFilter,wanted=g=>group==='All'||group===g;
@@ -974,6 +985,10 @@ function updateBrushLibrary(){
   const pixelPen=`<div class="brush-item" role="none"><button type="button" role="menuitemradio" data-command="tool:pixel-pen" aria-checked="${state.tool==='pixel-pen'}"><span>${icon('check',14)}Pixel pen</span><span class="brush-tool-note">${icon('pixel-pen',16)}Its own tool</span></button></div>`;
   const sections=[];
   if(wanted('Favorites')){const favorites=searchBrushes(brushFavorites.map(id=>all.find(b=>b.id===id)).filter(Boolean),text);if(favorites.length)sections.push(['Favorites',favorites.map(item).join('')]);else if(group==='Favorites')sections.push(['Favorites',`<p class="brush-lib-note">${brushFavorites.length?'No favorite matches.':'Use the star beside a brush to keep it here.'}</p>`]);}
+  if(group==='Recent'){
+    const recent=searchBrushes(recentBrushes.map(id=>all.find(b=>b.id===id)).filter(Boolean),text);
+    sections.push(['Recent',recent.map(item).join('')||'<p class="brush-lib-note">No recent brushes.</p>']);
+  }
   const found=searchBrushes(all,text),penFound=searchBrushes([{label:'Pixel pen',group:'Pixel'}],text).length;
   for(const g of [...SJ_BRUSH_GROUPS,'Custom'])if(wanted(g)){const html=found.filter(b=>b.group===g).map(item).join('')+(g==='Pixel'&&penFound?pixelPen:'');if(html)sections.push([g,html]);}
   list.innerHTML=sections.length?sections.map(([title,html])=>`<div class="menu-heading" role="presentation">${title}</div><div class="brush-lib-items">${html}</div>`).join(''):'<p class="brush-lib-note">No brush matches.</p>';
@@ -985,7 +1000,7 @@ $('#menu').addEventListener('input',e=>{if(e.target.id==='brush-search'){brushFi
 $('#menu').addEventListener('keydown',e=>{if(e.target.id==='brush-search'&&e.key==='Enter'){e.preventDefault();$('#brush-lib-list [data-command]')?.click();}});
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
-  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>b.effect!=='blur'&&b.effect!=='smudge').map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
+  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!['blur','smudge','lift','replace','darken'].includes(b.effect)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
   const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined};
   m.innerHTML=entries.map(item=>{
@@ -1001,7 +1016,7 @@ function showMenu(name,anchor){
   }).join('');
   if(name==='sj-brushes'){
     brushFilter={text:'',group:'All'};
-    m.innerHTML=`<div class="brush-lib-head"><input type="search" id="brush-search" placeholder="Search brushes" aria-label="Search brushes" autocomplete="off" spellcheck="false"><div class="brush-lib-groups" role="group" aria-label="Brush groups">${['All','Favorites',...SJ_BRUSH_GROUPS,'Custom'].map(g=>`<button type="button" data-brush-group="${g}">${g}</button>`).join('')}</div></div><div class="brush-lib-list" id="brush-lib-list"></div>`;
+    m.innerHTML=`<div class="brush-lib-head"><input type="search" id="brush-search" placeholder="Search brushes" aria-label="Search brushes" autocomplete="off" spellcheck="false"><div class="brush-lib-groups" role="group" aria-label="Brush groups">${['All','Favorites','Recent',...SJ_BRUSH_GROUPS,'Custom'].map(g=>`<button type="button" data-brush-group="${g}">${g}</button>`).join('')}</div></div><div class="brush-lib-list" id="brush-lib-list"></div>`;
     updateBrushLibrary();
   }
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
@@ -1031,7 +1046,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
   if(t.dataset.brushGroup){brushFilter.group=t.dataset.brushGroup;updateBrushLibrary();return;}
   if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();$(`#brush-lib-list [data-brush-fav="${id}"]`)?.focus({preventScroll:true});return;}
-  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
+  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);rememberBrush(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color){const focus=takeTextFocus(t);state[e.shiftKey?'secondary':'primary']=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
