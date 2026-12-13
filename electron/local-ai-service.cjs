@@ -1,7 +1,7 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createLocalAi, LocalAiError, BACKGROUND_MODELS, MAX_PIXELS, MAX_PNG_BYTES, SELECTION_HASHES, SELECTION_MAX_SIDE, SELECTION_MAX_PNG_BYTES,
-  BASE_MODEL, BASE_REVISION, BASE_COMPONENT_PROFILE, COLORING_MODEL, COLORING_ADAPTER, generationPipeline, GENERATIVE_BOUNDS, GENERATIVE_MODES, GENERATION_MODELS, GENERATION_REQUIREMENTS, GENERATION_DEFAULTS, generationModel, REMOVAL_MODEL, REMOVAL_SHA256 } = require('./local-ai.cjs');
+  BASE_MODEL, BASE_REVISION, BASE_COMPONENT_PROFILE, COLORING_MODEL, COLORING_ADAPTER, generationPipeline, GENERATIVE_BOUNDS, GENERATIVE_MODES, GENERATION_MODELS, GENERATION_REQUIREMENTS, GENERATION_DEFAULTS, generationModel, REMOVAL_MODEL, REMOVAL_SHA256, UPSCALE_MODEL, UPSCALE_SHA256, UPSCALE_BOUNDS } = require('./local-ai.cjs');
 const releaseFeatures = new Set(require('./ai-capabilities.json').setupFeatures);
 const releasedGenerationModels = new Set(Object.values(GENERATION_MODELS));
 const generationModelDetails = Object.fromEntries(Object.entries({
@@ -28,7 +28,7 @@ function createLocalAiService({ env = process.env, configuration, createBackend 
   for (const [feature, key] of [[BASE_MODEL, 'baseAccelerator'], [COLORING_MODEL, 'coloringAccelerator']]) if (releaseFeatures.has(feature) && source[key] !== undefined) config[key] = source[key];
   const configurations = {};
   for (const [feature, keys] of [['u2netp', ['pythonPath', 'modelPath']], ['efficientsam-ti', ['pythonPath', 'encoderPath', 'decoderPath']],
-    [BASE_MODEL, ['basePythonPath', 'baseModelPath']], [COLORING_MODEL, ['coloringPythonPath', 'coloringModelPath']], [REMOVAL_MODEL, ['pythonPath', 'removalModelPath']]]) {
+    [BASE_MODEL, ['basePythonPath', 'baseModelPath']], [COLORING_MODEL, ['coloringPythonPath', 'coloringModelPath']], [REMOVAL_MODEL, ['pythonPath', 'removalModelPath']], [UPSCALE_MODEL, ['pythonPath', 'upscaleModelPath']]]) {
     if (!releaseFeatures.has(feature)) continue;
     const values = keys.map(key => source[key]);
     configurations[feature] = values.some(value => !value) ? error('UNCONFIGURED', 'Configure an existing Python runtime and the approved local model paths.') : values.some(value => typeof value !== 'string' || !path.isAbsolute(value)) ? error('CONFIG', 'Local inference requires absolute Python and model paths.') : null;
@@ -61,6 +61,7 @@ function createLocalAiService({ env = process.env, configuration, createBackend 
       selection: { model: { name: 'efficientsam-ti', ...SELECTION_HASHES }, bounds: { maxSide: SELECTION_MAX_SIDE, maxPixels: SELECTION_MAX_SIDE ** 2, maxPngBytes: SELECTION_MAX_PNG_BYTES, maxPromptSlots: 6 }, idleTimeoutMs }, retainedSelection: retained ? { ...retained } : null,
       generation: { modelDetails: structuredClone(generationModelDetails),
         models: { ...GENERATION_MODELS }, defaults: Object.fromEntries(Object.entries(GENERATION_DEFAULTS).map(([mode, value]) => [mode, { ...value }])), pipelines: Object.fromEntries(GENERATIVE_MODES.map(mode => [mode, generationPipeline(mode)])), adapters: structuredClone(generationAdapters), requirements: Object.fromEntries(Object.entries(GENERATION_REQUIREMENTS).map(([mode, features]) => [mode, [...features]])), modes: [...GENERATIVE_MODES], bounds: { ...GENERATIVE_BOUNDS }, idleTimeoutMs },
+      upscale: { model: { name: UPSCALE_MODEL, sha256: UPSCALE_SHA256 }, bounds: { factors: [...UPSCALE_BOUNDS.factors], maxSide: UPSCALE_BOUNDS.maxSide, maxPixels: { ...UPSCALE_BOUNDS.maxPixels }, maxPngBytes: UPSCALE_BOUNDS.maxPngBytes } },
       generationSession: generation ? { ...generation, candidates: generation.candidates.map(candidate => ({ ...candidate })) } : null,
       ownsProcess: !!ownership?.owned, cleanupBlocked: blocked });
   }
@@ -81,7 +82,7 @@ function createLocalAiService({ env = process.env, configuration, createBackend 
   async function execute(kind, request) {
     if (inspectBackend()?.blocked) return cleanupFailure();
     if (closed) return error('CLOSED', 'The local image service is shutting down.');
-    const feature = kind === 'generate' ? generationModel(request?.mode) : kind === 'prepareSelection' || kind === 'selectObject' ? 'efficientsam-ti' : kind === 'probe' ? request?.feature || 'u2netp' : 'u2netp';
+    const feature = kind === 'upscale' ? UPSCALE_MODEL : kind === 'generate' ? generationModel(request?.mode) : kind === 'prepareSelection' || kind === 'selectObject' ? 'efficientsam-ti' : kind === 'probe' ? request?.feature || 'u2netp' : 'u2netp';
     if (!Object.hasOwn(configurations, feature)) return error('INPUT', 'Unknown local model.');
     if (kind === 'generate') for (const required of GENERATION_REQUIREMENTS[request.mode]) if (configurations[required]) return { ok: false, error: { ...configurations[required].error } };
     if (configurations[feature]) return { ok: false, error: { ...configurations[feature].error } };
@@ -108,6 +109,7 @@ function createLocalAiService({ env = process.env, configuration, createBackend 
         let value;
         if (kind === 'probe') value = await backend.probe({ feature, signal, onProgress: progress });
         else if (kind === 'run') value = await backend.run({ png: request.png, width: request.width, height: request.height, signal });
+        else if (kind === 'upscale') value = await backend.upscale({ png: request.png, width: request.width, height: request.height, factor: request.factor, signal });
         else if (kind === 'generate') value = await backend.generate({ targetToken, mode: request.mode, prompt: request.prompt,
           negativePrompt: request.negativePrompt, png: request.png, mask: request.mask, width: request.width, height: request.height,
           seed: request.seed, steps: request.steps, strength: request.strength, guidance: request.guidance, signal, onProgress: progress });
@@ -193,7 +195,7 @@ function createLocalAiService({ env = process.env, configuration, createBackend 
     const sessionId = generation.sessionId, result = await releaseOwned();
     return result.ok ? success({ sessionId, released: true }) : result;
   }
-  return { status, probe: request => execute('probe', request), run: request => execute('run', request), generate: request => execute('generate', request),
+  return { status, probe: request => execute('probe', request), run: request => execute('run', request), upscale: request => execute('upscale', request), generate: request => execute('generate', request),
     prepareSelection: request => execute('prepareSelection', request), selectObject: request => execute('selectObject', request), releaseSelection, releaseGeneration, releaseOwned, cancel, shutdown };
 }
 module.exports = { createLocalAiService };

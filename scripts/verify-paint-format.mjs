@@ -175,9 +175,10 @@ test('unknown properties and boxes fail instead of discarding possible layer sem
 });
 
 test('dimension and aggregate layer limits precede decompression', async () => {
-  let bytes = await writePaint(doc()), calls = 0;
-  bytes = edit(bytes, 'idat', 10, Uint8Array.of(0x20, 0, 0x10, 0)); // 8192x4096, two layers => 256 MiB
-  await assert.rejects(readPaint(bytes, { inflate: () => { calls++; throw Error('unexpected inflate'); } }), /128 MiB/);
+  const three = doc(); three.layers.push({ ...three.layers[0], name: 'Third' });
+  let bytes = await writePaint(three), calls = 0;
+  bytes = edit(bytes, 'idat', 10, Uint8Array.of(0x20, 0, 0x10, 0)); // 8192x4096, three layers => 384 MiB
+  await assert.rejects(readPaint(bytes, { inflate: () => { calls++; throw Error('unexpected inflate'); } }), /256 MiB/);
   assert.equal(calls, 0);
 });
 

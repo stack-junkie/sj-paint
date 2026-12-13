@@ -88,7 +88,7 @@ function createAiController({ userDataPath, seedAssets, onProgress, onOwnershipR
     return success({ closed: true });
   }
   return { status, plan, install, cancelSetup, shutdown,
-    ...Object.fromEntries(['probe', 'run', 'generate', 'prepareSelection', 'selectObject', 'releaseSelection',
+    ...Object.fromEntries(['probe', 'run', 'upscale', 'generate', 'prepareSelection', 'selectObject', 'releaseSelection',
       'releaseGeneration', 'releaseOwned', 'cancel'].map(method => [method, request => invoke(method, request)])) };
 }
 

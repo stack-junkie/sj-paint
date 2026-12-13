@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, session, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, screen, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -9,9 +9,11 @@ const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
 const { createAiController } = require('./ai-controller.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
+const { createUpdateCheck } = require('./update-check.cjs');
 const PROJECT = require('../src/project-format.json');
 
 app.setName(PROJECT.productName);
+const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion() });
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
@@ -99,6 +101,7 @@ function registerHandlers() {
   handle('local-ai-status', () => localAi.status());
   handle('local-ai-probe', request => localAi.probe(request));
   handle('local-ai-run', request => localAi.run(request));
+  handle('local-ai-upscale', request => localAi.upscale(request));
   handle('local-ai-cancel', request => localAi.cancel(request));
   handle('local-ai-setup-plan', request => localAi.plan(request));
   handle('local-ai-setup', request => localAi.install(request));
@@ -144,13 +147,13 @@ function registerHandlers() {
     }, request.text, { reusable: false });
   }));
   handle('export-file', (request) => withDialog(async () => {
-    const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1] }[request?.format];
+    const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1], wav: [0x52, 0x49, 0x46, 0x46] }[request?.format];
     if (!request || !magic || !Array.isArray(request.bytes) || request.bytes.length < 22 || request.bytes.length > MAX_BYTES ||
         !request.bytes.every(value => Number.isInteger(value) && value >= 0 && value <= 255) || !magic.every((value, index) => request.bytes[index] === value)) {
       throw new Error('Invalid export data or unsupported format. Maximum size is 64 MiB.');
     }
     return saveFile({}, request.format, {
-      title: request.format === 'ico' ? 'Export icon' : 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
+      title: { ico: 'Export icon', wav: 'Save audio' }[request.format] ?? 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
       filters: [{ name: request.format.toUpperCase(), extensions: [request.format] }],
     }, Buffer.from(request.bytes), { reusable: false });
   }));
@@ -176,6 +179,15 @@ function registerHandlers() {
       filters: [{ name: `${PROJECT.productName} project`, extensions: [PROJECT.extension] }],
     }, JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
   }));
+  // The update check reads the public release list. The renderer gets a version number, never a URL,
+  // and the only page that can be opened is the release page the check itself found.
+  handle('check-for-update', () => updateCheck.check());
+  handle('open-update-page', async () => {
+    const page = updateCheck.page();
+    if (!page) return false;
+    await shell.openExternal(page);
+    return true;
+  });
   handle('set-title', (title) => {
     if (typeof title !== 'string' || title.length > 500 || /[\u0000-\u001f]/.test(title)) throw new Error('Invalid title.');
     mainWindow.setTitle(title);
@@ -266,8 +278,12 @@ app.whenReady().then(() => {
   const allowClipboard = (contents, permission) => Boolean(mainWindow &&
     contents === mainWindow.webContents && contents.getURL() === entryUrl &&
     ['clipboard-read', 'clipboard-sanitized-write'].includes(permission));
-  session.defaultSession.setPermissionCheckHandler((contents, permission) => allowClipboard(contents, permission));
-  session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => callback(allowClipboard(contents, permission)));
+  // The Crunch recorder records the microphone. Only audio capture from the editor window is allowed, never video.
+  const ownWindow = contents => Boolean(mainWindow && contents === mainWindow.webContents && contents.getURL() === entryUrl);
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => allowClipboard(contents, permission) ||
+    (permission === 'media' && ownWindow(contents) && details?.mediaType === 'audio'));
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => callback(allowClipboard(contents, permission) ||
+    (permission === 'media' && ownWindow(contents) && Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every(type => type === 'audio'))));
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({ responseHeaders: {
       ...details.responseHeaders,

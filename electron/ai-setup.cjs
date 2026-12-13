@@ -439,6 +439,7 @@ function createManagedAiSetup({ userDataPath, manifest = publishedManifest, plat
       const coloringAccelerator = selectedAccelerator(binding);
       return coloringAccelerator ? { coloringPythonPath: pythonPath, coloringModelPath: modelRoot, coloringAccelerator } : null;
     }
+    if (feature === 'swin2sr-x2') return { pythonPath, upscaleModelPath: path.join(modelRoot, 'swin2sr-classical-x2.onnx') };
     if (feature === 'migan') return { pythonPath, removalModelPath: path.join(modelRoot, 'migan_pipeline_v2.onnx') };
     if (feature === 'u2net') return { pythonPath, modelPath: path.join(modelRoot, 'u2net.onnx'), backgroundModelId: 'u2net' };
     if (feature === 'u2netp') return { pythonPath, modelPath: path.join(modelRoot, 'u2netp.onnx') };

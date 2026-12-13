@@ -94,7 +94,7 @@ export async function verifyCanvasEngine(page, check) {
 
     const invalidCases = [
       ['zero width', 0, 5, {}], ['infinite height', 6, Infinity, {}],
-      ['dimension limit', 16385, 5, {}], ['combined layer budget', 6000, 4000, {}],
+      ['dimension limit', 16385, 5, {}],
       ['fractional offset', 8, 6, { offsetX: 0.5 }], ['infinite offset', 8, 6, { offsetY: Infinity }],
       ['unsafe offset', 8, 6, { offsetX: Number.MAX_SAFE_INTEGER + 1 }],
     ];
@@ -114,6 +114,20 @@ export async function verifyCanvasEngine(page, check) {
     }
     record('invalid canvas bounds and offsets fail before allocation without changing document or history',
       rejected.every(result => result.rangeError && result.allocations === 0 && result.unchanged && result.sameSelection && result.sameHistory), rejected);
+    // Two layers at the pixel limit exactly fill the document budget, so the combined budget needs a third layer.
+    const stacked = fixture(); stacked.addLayer('Third');
+    const stackedBefore = state(stacked), stackedUndo = stacked._undo;
+    allocations = 0;
+    document.createElement = function (tag, ...args) {
+      if (String(tag).toLowerCase() === 'canvas') allocations++;
+      return originalCreateElement.call(this, tag, ...args);
+    };
+    let budgetError;
+    try { stacked.resizeCanvas(6000, 4000); } catch (caught) { budgetError = caught; }
+    finally { document.createElement = originalCreateElement; }
+    record('a canvas size over the combined layer budget fails before allocation without changing document or history',
+      budgetError instanceof RangeError && allocations === 0 && state(stacked) === stackedBefore && stacked._undo === stackedUndo,
+      { layers: stacked.layers.length, allocations, error: String(budgetError) });
 
     const failed = fixture();
     failed.selectRect(2, 2, 1, 1);

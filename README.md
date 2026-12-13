@@ -105,11 +105,12 @@ These follow Microsoft Paint on Windows 11.
 
 ### SJ Paint tools
 
-These are things Microsoft Paint does not have. In the app they carry an SJ mark and live on the SJ bar, the row under the ribbon. **Customize SJ Paint tools** at the end of the bar chooses which tools show there and on the quick bar.
+These are things Microsoft Paint does not have. In the app they carry an SJ mark. The **SJ Paint tools** menu in the menu bar lists all of them. The SJ bar holds shortcuts to the ones you use most. **Customize the SJ bar** chooses the shortcuts, puts the bar under the ribbon or on the left edge, and sets its icon size.
 
 **Drawing**
 
-- 30 SJ brushes in ink, paint, dry media, spray, stamp and effect groups, with a brush editor for your own brushes.
+- More than 70 SJ brushes in sketch, ink, paint, airbrush, texture, effect, pixel, stamp and blend groups, with search, favorites and a brush editor for your own brushes. Blur and Smudge brushes work on paint already on the layer.
+- Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Stroke stabilizer and symmetry.
 - Gradients.
 - Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
@@ -127,6 +128,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Layer names and layer opacity.
 - Blend modes, alpha lock and clipping.
 - Layer masks and layer groups.
+- Drag layers to reorder them.
 - History panel: click a step to go back to it.
 
 ![The Layers panel with a group, and the History panel](docs/panels.png)
@@ -145,6 +147,11 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 ![A small sprite drawn with the pixel pen](docs/pixel-art.png)
 
+**Sound**
+
+- AI upscale: make the whole picture 2x or 4x larger with a local model that redraws detail. Works on pictures of up to 1024 x 1024 pixels in area for 2x and 512 x 512 for 4x. Needs the local AI setup download; the picture stays on the computer.
+- Crunch recorder: record the microphone, play the sound back crushed and distorted, save it as a WAV file, and stamp the shape of the sound on the picture.
+
 **Files**
 
 - `.sjpaint` projects, which also keep hidden layers and layer opacity.
@@ -158,6 +165,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Platform**
 
 - Linux support.
+- Update notice: at startup the app asks GitHub whether a newer release exists and shows a notice with a Download button. It installs nothing. Settings turns the check off.
 
 ## License
 

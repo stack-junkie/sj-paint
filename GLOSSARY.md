@@ -16,13 +16,29 @@ _Avoid_: parity feature, baseline feature
 A tool, command or option that **Paint** does not have. It is labeled as an SJ Paint tool and kept apart from **Paint features** in the interface. Where each one lives is decided case by case.
 _Avoid_: extra, extension, bonus feature
 
+**SJ menu**:
+The "SJ Paint tools" menu in the menu bar. It lists every **SJ Paint tool** by group and is always complete.
+_Avoid_: extras menu, tools menu
+
 **SJ bar**:
-The compact bar below the Paint ribbon that holds **SJ Paint tools**. The owner chooses which tools it shows.
+The bar of shortcuts to **SJ Paint tools**. It sits under the Paint ribbon or on the left edge of the workspace. The owner chooses its shortcuts, position and icon size.
 _Avoid_: second ribbon, extras bar
 
 **SJ brushes**:
 The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own brushes stay in the Brushes menu on the ribbon.
 _Avoid_: extra brushes, custom brush tool
+
+**Crunch recorder**:
+The **SJ Paint tool** that records the microphone, plays the sound back crushed and distorted, and stamps the shape of the sound on the picture.
+_Avoid_: audio recorder, deep fryer
+
+**AI upscale**:
+The **SJ Paint tool** that makes the whole picture 2x or 4x larger with a local model.
+_Avoid_: enhance, super resolution
+
+**Brush library**:
+The picker for **SJ brushes**. It lists every SJ brush by group, with search and favorites.
+_Avoid_: brush menu, brush list
 
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.

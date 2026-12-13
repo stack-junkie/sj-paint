@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
   localAiStatus: () => ipcRenderer.invoke('paint:local-ai-status'),
   localAiProbe: request => ipcRenderer.invoke('paint:local-ai-probe', request),
   localAiRun: request => ipcRenderer.invoke('paint:local-ai-run', request),
+  localAiUpscale: request => ipcRenderer.invoke('paint:local-ai-upscale', request),
   localAiCancel: request => ipcRenderer.invoke('paint:local-ai-cancel', request),
   localAiSetupPlan: request => ipcRenderer.invoke('paint:local-ai-setup-plan', request),
   localAiSetup: request => ipcRenderer.invoke('paint:local-ai-setup', request),
@@ -40,5 +41,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     ipcRenderer.on('paint:close-requested', listener);
     return () => ipcRenderer.removeListener('paint:close-requested', listener);
   },
+  checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
+  openUpdatePage: () => ipcRenderer.invoke('paint:open-update-page'),
   finishClose: (request) => ipcRenderer.invoke('paint:finish-close', request),
 }));

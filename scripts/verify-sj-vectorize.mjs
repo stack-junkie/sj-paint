@@ -31,9 +31,9 @@ export async function verifySjVectorize(page, check) {
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(80, 60); paintApp.setZoom(1); d.begin('Test art'); const c = d.activeLayer.canvas.getContext('2d');
       c.fillStyle = '#ffffff'; c.fillRect(0, 0, 80, 60); c.fillStyle = '#0000ff'; c.fillRect(20, 10, 30, 30); d.commit(); });
     await frame();
-    const button = await page.evaluate(() => { const b = document.querySelector('#sj-bar-items [data-action="vectorize"]'); return b && [b.getAttribute('aria-label'), b.querySelector('svg').getBoundingClientRect().width]; });
-    check('Vectorize to SVG has a labeled icon in the SJ bar', button?.[0] === 'Vectorize to SVG' && button[1] === 16, button);
-    await page.locator('#sj-bar [data-action="vectorize"]').click(); await frame();
+    await page.locator('[data-menu="sj"]').click(); const button = await page.evaluate(() => { const b = document.querySelector('#menu [data-command="vectorize"]'); return b && [b.textContent.trim(), b.querySelector('.menu-glyph svg').getBoundingClientRect().width]; }); await page.keyboard.press('Escape');
+    check('Vectorize to SVG has a labeled icon in the SJ menu', button?.[0] === 'Vectorize to SVG' && button[1] === 16, button);
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"vectorize\"]').click(); await frame();
     const opened = await page.evaluate(async () => { const img = document.querySelector('#vector-after'); await img.decode();
       return { title: document.querySelector('#dialog-title').textContent, target: document.querySelector('.fx-target').textContent, submit: document.querySelector('#dialog button[type="submit"]').textContent,
         size: [img.width, img.height], natural: [img.naturalWidth, img.naturalHeight], count: document.querySelector('#vector-count').textContent }; });
@@ -41,7 +41,7 @@ export async function verifySjVectorize(page, check) {
       opened.natural.join() === '80,60' && /^After, [1-9]\d* shapes$/.test(opened.count), opened);
     await page.locator('#dialog-cancel').click(); await frame();
     const history = await page.evaluate(() => paintApp.doc._undo.length);
-    await page.locator('#sj-bar [data-action="vectorize"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"vectorize\"]').click(); await frame();
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#dialog button[type="submit"]').click()]);
     const saved = await readFile(await download.path(), 'utf8'), file = await render(saved, [[30, 20], [5, 5]]);
     check('Save SVG exports the traced picture as an .svg file and leaves the drawing and history alone', download.suggestedFilename() === 'Untitled.svg' && file.size.join() === '80,60' &&
@@ -49,7 +49,7 @@ export async function verifySjVectorize(page, check) {
       { name: download.suggestedFilename(), pixels: file.pixels });
 
     await page.evaluate(() => paintApp.doc.selectRect(20, 10, 30, 30)); await frame();
-    await page.locator('#sj-bar [data-action="vectorize"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"vectorize\"]').click(); await frame();
     const selected = await page.evaluate(async () => { const img = document.querySelector('#vector-after'); await img.decode();
       return { target: document.querySelector('.fx-target').textContent, natural: [img.naturalWidth, img.naturalHeight], stillSelected: !!paintApp.doc.selection }; });
     check('with a selection the dialog traces only the selection and keeps it selected', /selection/.test(selected.target) && selected.natural.join() === '30,30' && selected.stillSelected, selected);

@@ -2,6 +2,20 @@
 
 Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
 
+## [0.16.0] - Unreleased
+
+- Undo: history keeps only what each step changed, so many more steps fit in the same memory.
+- Paste: an image too large for the picture is offered at the largest size that fits. The picture memory limit is now 256 MiB.
+- Layers: drag a layer to reorder it, including into and out of a group. The active layer is tagged "Painting here".
+- Effects: the dialog says when the layer or selection has no paint for the effect to change.
+- SJ brushes: the library grows to more than 70 brushes in nine groups, with search and favorites. New brushes include airbrushes, TV static, Blur and Smudge. The Pixel brush now paints hard squares on a grid, and Pixel pen is listed under Pixel.
+- Updates: at startup the desktop app checks the GitHub releases and shows a notice with a Download button when a newer version exists. Nothing is installed automatically, and Settings turns the check off.
+- AI upscale in the SJ menu: 2x or 4x for the whole picture with the local Swin2SR model, one undo step, all layers kept. Set up local AI now also downloads this model.
+- Crunch recorder: record the microphone, play the sound back crushed with a live view, save it as a WAV file, and stamp the shape of the sound on the picture. The desktop app now allows microphone audio for the editor window only.
+- Shapes: the Outline menu has a labeled SJ section, so a shape outline can be drawn with an SJ brush.
+- SJ menu: an SJ Paint tools menu in the menu bar lists every SJ Paint tool by group.
+- SJ bar: it now holds a short set of shortcuts, can dock under the ribbon or on the left edge, and has an icon size setting from 16 to 48 px. Adjustments and filters moved to the SJ menu.
+
 ## [0.15.0] - Unreleased
 
 - Layer masks: hide parts of a layer without erasing them. Add a mask, paint on it to hide and erase to show, then invert, apply or delete it.

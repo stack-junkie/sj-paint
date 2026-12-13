@@ -265,11 +265,13 @@ export async function savePsdFile(doc, name = 'Untitled') {
   const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
   return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
 }
+/** Save a WAV recording. */
+export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
 async function saveExport(bytes, format, name) {
   if (bytes.length > MAX_BYTES) throw new Error('The exported file exceeds the 64 MiB file limit.');
   const suggestedName = filename(name, format);
   if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes: Array.from(bytes), suggestedName, format })) || null;
-  return download(new Blob([bytes], { type: format === 'ico' ? 'image/x-icon' : 'image/vnd.adobe.photoshop' }), suggestedName);
+  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
 function validateProject(data) {

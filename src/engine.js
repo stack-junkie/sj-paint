@@ -4,7 +4,7 @@ import { matrix, translation, multiply, inverse, mapPoint, around, rotation, sel
 
 export const PAINT_LIMITS = Object.freeze({
   maxDimension: 16384, maxPixels: 32 * 1024 * 1024, maxLayers: 64,
-  maxDocumentBytes: 128 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
+  maxDocumentBytes: 256 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
   maxEncodedProjectBytes: 64 * 1024 * 1024,
 });
 export const DEFAULT_DOCUMENT_SIZE = Object.freeze({ width: 1152, height: 648 });
@@ -35,7 +35,7 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   if (!Number.isInteger(layerCount) || layerCount < 1 || layerCount > MAX_LAYERS ||
       !Number.isSafeInteger(selectionPixels) || selectionPixels < 0 ||
       w * h * layerCount * 4 + selectionPixels * 5 > PAINT_LIMITS.maxDocumentBytes) {
-    throw new RangeError('The combined layers and floating selection exceed the 128 MiB document pixel limit.');
+    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1048576} MiB document pixel limit.`);
   }
   return [w, h];
 }
@@ -101,8 +101,47 @@ const shownCanvas = layer => {
   return shown;
 };
 const copySelection = selection => selection ? makeSelection({ ...selection, canvas: copy(selection.canvas), mask: selection.mask?.slice() }) : null;
-const stateBytes = state => state.layers.reduce((total, layer) => total + layer.canvas.width * layer.canvas.height * (layer.mask ? 8 : 4), 0) +
+// History keeps each state as its differences from the state next to it. A surface is unchanged (`same`),
+// changed inside one rectangle (`data`), or kept whole (`canvas`) when the neighbouring state has no surface to compare.
+const surfaceBytes = surface => !surface || surface.same ? 0 : surface.data ? surface.data.data.length : surface.canvas.width * surface.canvas.height * 4;
+const stateBytes = state => state.layers.reduce((total, layer) => total + (state.packed ? surfaceBytes(layer.canvas) + surfaceBytes(layer.mask)
+  : layer.canvas.width * layer.canvas.height * (layer.mask ? 8 : 4)), 0) +
   (state.selection ? state.selection.canvas.width * state.selection.canvas.height * 4 + (state.selection.mask?.byteLength ?? 0) : 0);
+/** The smallest rectangle that holds every pixel where two same sized canvases differ, or null. */
+function differingRect(a, b) {
+  const { width, height } = a;
+  let x0 = width, x1 = -1, y0 = -1, y1 = -1;
+  // Compare strips to keep comparison scratch memory independent of canvas height.
+  for (let y = 0; y < height; y += 64) {
+    const h = Math.min(64, height - y);
+    const left = new Uint32Array(context(a).getImageData(0, y, width, h).data.buffer);
+    const right = new Uint32Array(context(b).getImageData(0, y, width, h).data.buffer);
+    for (let r = 0; r < h; r++) {
+      const row = r * width;
+      let lo = 0;
+      while (lo < width && left[row + lo] === right[row + lo]) lo++;
+      if (lo === width) continue;
+      let hi = width - 1;
+      while (left[row + hi] === right[row + hi]) hi--;
+      if (y0 < 0) y0 = y + r;
+      y1 = y + r; x0 = Math.min(x0, lo); x1 = Math.max(x1, hi);
+    }
+  }
+  return y0 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+function packSurface(canvas, other) {
+  if (!canvas) return null;
+  if (!other || other.width !== canvas.width || other.height !== canvas.height) return { canvas };
+  const rect = differingRect(canvas, other);
+  return rect ? { x: rect.x, y: rect.y, data: context(canvas).getImageData(rect.x, rect.y, rect.width, rect.height) } : { same: true };
+}
+/** Turn a snapshot this history owns into its differences from `next`, the state that follows it. */
+function packState(state, next) {
+  return { ...state, packed: true, layers: state.layers.map(layer => {
+    const other = next.layers.find(item => item.id === layer.id);
+    return { ...layer, canvas: packSurface(layer.canvas, other?.canvas), mask: packSurface(layer.mask, other?.mask) };
+  }) };
+}
 
 function colorBytes(color) {
   if (typeof color !== 'string' || !CSS.supports('color', color)) throw new TypeError('Invalid selection key color.');
@@ -435,7 +474,7 @@ export class PaintDocument extends EventTarget {
     else if (!sameState(before, this._current())) {
       if (!sameSavedContent(before, this._current())) this._revision = this._nextRevision++;
       before.label = this._transaction.label;
-      this._undo.push(before);
+      this._undo.push(packState(before, this._current()));
       this._redo = [];
       this._trimHistory();
     }
@@ -496,7 +535,7 @@ export class PaintDocument extends EventTarget {
     this._selectionSession = null;
     if (session.changed) {
       session.before.label = session.label ?? 'Selection';
-      this._undo.push(session.before);
+      this._undo.push(packState(session.before, this._current()));
       this._redo = [];
       this._trimHistory();
     }
@@ -519,9 +558,7 @@ export class PaintDocument extends EventTarget {
     if (this._selectionSession?.changed) this.commitSelection();
     else if (this._selectionSession) { this.cancelSelection(); return; }
     if (!this.canUndo) return;
-    const entry = this._undo.pop();
-    this._redo.push(Object.assign(this._snapshot(), { label: entry.label }));
-    this._restore(entry);
+    this._redo.push(this._swapHistory(this._undo.pop()));
     this._editEpoch++;
     this._trimHistory();
     this._changed();
@@ -531,12 +568,33 @@ export class PaintDocument extends EventTarget {
     if (this._selectionSession?.changed) this.commitSelection();
     else if (this._selectionSession) this.cancelSelection();
     if (!this.canRedo) return;
-    const entry = this._redo.pop();
-    this._undo.push(Object.assign(this._snapshot(), { label: entry.label }));
-    this._restore(entry);
+    this._undo.push(this._swapHistory(this._redo.pop()));
     this._editEpoch++;
     this._trimHistory();
     this._changed();
+  }
+  /** Make the document the state a history entry holds. Returns the entry that reverses the step. */
+  _swapHistory(entry) {
+    const invert = (surface, live) => !live ? null
+      : surface?.data ? { x: surface.x, y: surface.y, data: context(live).getImageData(surface.x, surface.y, surface.data.width, surface.data.height) }
+      : surface?.same ? { same: true } : { canvas: live };
+    const inverse = { ...this._current(), packed: true, label: entry.label, revision: this._revision, layers: this.layers.map(layer => {
+      const held = entry.layers.find(item => item.id === layer.id);
+      return { ...layer, canvas: invert(held?.canvas, layer.canvas), mask: invert(held?.mask, layer.mask) };
+    }) };
+    // Unchanged and partly changed surfaces stay the document's own canvases. Whole surfaces move out of the entry.
+    const resolve = (surface, live) => {
+      if (!surface) return null;
+      if (surface.canvas) return surface.canvas;
+      if (surface.data) context(live).putImageData(surface.data, surface.x, surface.y);
+      return live;
+    };
+    const lives = new Map(this.layers.map(layer => [layer.id, layer]));
+    this._restore({ ...entry, layers: entry.layers.map(held => {
+      const live = lives.get(held.id);
+      return { ...held, canvas: resolve(held.canvas, live?.canvas), mask: resolve(held.mask, live?.mask) };
+    }) });
+    return inverse;
   }
   /** Labels of the edits in history, oldest first, and how many of them are applied. */
   get history() {
@@ -809,6 +867,27 @@ export class PaintDocument extends EventTarget {
     this._edit('Remove background', () => { this.activeLayer.canvas = canvas; });
   }
 
+  /** Whether this document, with its current layers, may be resized to the given size. */
+  fitsSize(width, height) {
+    try { assertDocumentBudget(width, height, this._surfaces); return true; } catch { return false; }
+  }
+  /** Replaces every layer with a rendering of it at a new document size, as one undo step. `canvases` follow layer order. Masks are scaled smoothly. */
+  resizeWithLayers(target, width, height, canvases, label = 'Resize') {
+    if (!this.matchesEditTarget(target) || this.selection || this._transaction) throw new Error(`${label} canceled because the drawing changed.`);
+    const [nextWidth, nextHeight] = dimensions(width, height);
+    if (!Array.isArray(canvases) || canvases.length !== this.layers.length ||
+        canvases.some(canvas => canvas?.width !== nextWidth || canvas?.height !== nextHeight)) throw new RangeError('Every layer needs one canvas at the new size.');
+    assertDocumentBudget(nextWidth, nextHeight, this._surfaces);
+    this._edit(label, () => {
+      this.layers = this.layers.map((layer, index) => {
+        let mask = null;
+        if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, 0, 0, nextWidth, nextHeight); }
+        return { ...layer, canvas: copy(canvases[index]), mask };
+      });
+      this.width = nextWidth; this.height = nextHeight;
+    });
+  }
+
   activeLayerImage() {
     const canvas = copy(this.activeLayer.canvas);
     if (this.selection?.layerId === this.activeLayerId) paintSelection(context(canvas), this.selection);
@@ -979,6 +1058,28 @@ export class PaintDocument extends EventTarget {
     this._edit('Reorder layer', () => {
       for (const item of plan) item.layer.group = item.group;
       this.layers = plan.map(item => item.layer);
+      this._pruneGroups();
+    });
+  }
+  /**
+   * Move a layer to sit directly above the layer `aboveId`, or to the bottom when `aboveId` is null.
+   * `group` asks for a group. It is honored only beside a layer of that group, and a layer placed
+   * between two layers of one group joins it, so groups stay together.
+   */
+  placeLayer(layerId, aboveId = null, group = null) {
+    const layer = this.layers.find(item => item.id === layerId);
+    if (!layer || aboveId === layerId) return;
+    const rest = this.layers.filter(item => item !== layer);
+    const index = aboveId === null ? 0 : rest.findIndex(item => item.id === aboveId) + 1;
+    if (aboveId !== null && !index) return;
+    const below = rest[index - 1], above = rest[index];
+    if (below && above && below.group !== null && below.group === above.group) group = below.group;
+    else if (group !== null && below?.group !== group && above?.group !== group) group = null;
+    if (this.layers.indexOf(layer) === index && layer.group === group) return;
+    this._edit('Reorder layer', () => {
+      layer.group = group;
+      rest.splice(index, 0, layer);
+      this.layers = rest;
       this._pruneGroups();
     });
   }
@@ -1333,6 +1434,18 @@ export class PaintDocument extends EventTarget {
    * Paste a floating selection at a document position. `growCanvas` extends
    * the canvas to fit the image inside the same cancellable selection session.
    */
+  /** The largest scale, at most 1, at which a pasted image of this size fits the document limits. 0 when nothing fits. */
+  pasteScale(width, height, { growCanvas = false } = {}) {
+    for (let scale = 1; scale > 0.001; scale *= 0.98) {
+      const w = Math.max(1, Math.floor(width * scale)), h = Math.max(1, Math.floor(height * scale));
+      try {
+        dimensions(w, h);
+        assertDocumentBudget(growCanvas ? Math.max(this.width, w) : this.width, growCanvas ? Math.max(this.height, h) : this.height, this._surfaces, w * h);
+        return scale;
+      } catch {}
+    }
+    return 0;
+  }
   pasteCanvas(canvas, { x = 0, y = 0, growCanvas = false } = {}) {
     if (!canvas || typeof canvas.getContext !== 'function') throw new TypeError('Paste requires a canvas.');
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) throw new RangeError('Paste positions must be finite safe integers.');

@@ -41,19 +41,23 @@ export async function verifySjSnap(page, check) {
         for (let y = 0; y < d.height; y++) for (let x = 0, run = 0; x < d.width; x++) { if (data[(y * d.width + x) * 4 + 3]) { painted++; run++; best = Math.max(best, run); } else run = 0; }
         return { run: best, painted, undo: d.history.index }; });
     };
-    const button = page.locator('#sj-bar [data-action="sj-snap"]');
-    const off = { pressed: await button.getAttribute('aria-pressed'), icon: await button.locator('svg').evaluate(svg => svg.getBoundingClientRect().width), drawn: await draw(900) };
+    // Snap shapes is off the SJ bar by default, so it is reached from the SJ menu.
+    const entry = page.locator('#menu [data-command="sj-snap"]');
+    const openMenu = () => page.locator('[data-menu="sj"]').click();
+    const state = async () => { await openMenu(); const value = { pressed: await entry.getAttribute('aria-checked'), icon: await entry.locator('.menu-glyph svg').evaluate(svg => svg.getBoundingClientRect().width) }; await page.keyboard.press('Escape'); return value; };
+    const toggle = async () => { await openMenu(); await entry.click(); await frame(); };
+    const off = { ...await state(), drawn: await draw(900) };
     await page.evaluate(() => paintApp.doc.undo());
-    check('Snap shapes is an SJ bar toggle that starts off, and holding still then leaves the stroke as drawn', off.pressed === 'false' && off.icon === 16 && off.drawn.run < 100 && off.drawn.painted > 300, off);
-    await button.click(); await frame();
-    const pressed = await button.getAttribute('aria-pressed'), quick = await draw(0);
+    check('Snap shapes is an SJ menu toggle that starts off, and holding still then leaves the stroke as drawn', off.pressed === 'false' && off.icon === 16 && off.drawn.run < 100 && off.drawn.painted > 300, off);
+    await toggle();
+    const pressed = (await state()).pressed, quick = await draw(0);
     await page.evaluate(() => paintApp.doc.undo());
     const held = await draw(900), steps = held.undo;
     await page.evaluate(() => paintApp.doc.undo());
     const undone = await page.evaluate(() => { const d = paintApp.doc; return { index: d.history.index, blank: !d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data.some(Boolean) }; });
     check('with it on, a stroke released at once stays freehand and a held stroke becomes a clean box in one undo step', pressed === 'true' && quick.run < 100 && held.run > 180 && undone.index === steps - 1 && undone.blank, { quick, held, undone });
-    await button.click(); await frame();
-    check('the toggle turns off again', await button.getAttribute('aria-pressed') === 'false' && await page.evaluate(() => !paintApp.state.sjSnap));
+    await toggle();
+    check('the toggle turns off again', (await state()).pressed === 'false' && await page.evaluate(() => !paintApp.state.sjSnap));
   } finally {
     await page.evaluate(async saved => { await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }

@@ -30,10 +30,10 @@ export async function verifySjPixel(page, check) {
       return { cells: cells.join(' '), soft, undo: d.history.labels.at(-1) }; });
     check('Pixel pen is an SJ bar tool that draws a pixel perfect line as one undo step', chosen.tool === 'pixel-pen' && chosen.options && chosen.perfect && drawn.cells === '2,2 3,3 4,4 5,4 6,4 7,4 8,4 9,4 10,4' && drawn.soft === 0 && drawn.undo === 'Pixel pen', { chosen, drawn });
 
-    await page.locator('#sj-bar [data-action="pixel-scale"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"pixel-scale\"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const larger = await page.evaluate(() => { const d = paintApp.doc, data = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data; let soft = 0, painted = 0;
       for (let i = 3; i < data.length; i += 4) { if (data[i]) painted++; if (data[i] % 255) soft++; } return { size: [d.width, d.height], soft, painted, corner: data[(6 * d.width + 6) * 4 + 3], outside: data[(5 * d.width + 6) * 4 + 3], undo: d.history.labels.at(-1) }; });
-    await page.locator('#sj-bar [data-action="pixel-scale"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('-3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    await page.locator('[data-menu=\"sj\"]').click(); await page.locator('#menu [data-command=\"pixel-scale\"]').click(); await page.locator('#dialog select[name="factor"]').selectOption('-3'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const smaller = await page.evaluate(() => { const d = paintApp.doc, data = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data, cells = [];
       for (let i = 0; i < d.width * d.height; i++) if (data[i * 4 + 3] === 255) cells.push(`${i % d.width},${Math.floor(i / d.width)}`); return { size: [d.width, d.height], cells: cells.join(' ') }; });
     check('Pixel scale multiplies the picture with hard edges and divides it back exactly', larger.size.join() === '96,72' && larger.soft === 0 && larger.painted === 81 && larger.corner === 255 && larger.outside === 0 && larger.undo === 'Resize' &&
