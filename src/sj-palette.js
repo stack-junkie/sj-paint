@@ -1,6 +1,7 @@
 import './sj-palette.css';
+import { paletteWindow } from './palette-window.js';
 import { histogram } from './palette-extract.js';
-import { hex, parseList, color, shades, expand, appendRows, total, loose } from './palette.js';
+import { hex, parseList, color, shades, expand, appendRows, total, loose, moveSwatch } from './palette.js';
 import { importPalette, serializePalette } from './palette-import.js';
 import { paletteStore } from './palette-store.js';
 
@@ -17,16 +18,21 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   panel.hidden = true;
   panel.setAttribute('aria-label', 'SJ Palette');
   panel.innerHTML = `<div class="panel-title"><strong><span class="sj-badge">SJ</span> Palette</strong>
+    <button type="button" class="accent" data-pal="done" title="Show a small, movable palette">Done</button>
+    <button type="button" data-pal="builder" title="Edit palette">Edit</button>
     <button type="button" data-pal="close" aria-label="Close palette">${icon('close', 16)}</button></div>
-    <div class="pal-line"><select aria-label="Saved palettes" id="pal-names"></select>
+    <div class="pal-line" id="pal-chooser"><select aria-label="Saved palettes" id="pal-names"></select>
+    <select id="pal-position" aria-label="Palette position" title="Dock here or drag the title bar">
+      <option value="float">Float</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option></select>
     <button type="button" data-pal="more" aria-expanded="false" aria-label="Palette options">•••</button></div>
-    <div id="pal-more" hidden>${button('new', 'New')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete')}${button('undo', 'Undo palette edit')}</div>
+    <div id="pal-more" hidden>${button('new', 'New')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete palette')}</div>
     <div class="pal-line">${button('add', '+ Add')}${button('import', 'Import')}${button('picture', 'From picture')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
     <div class="pal-line" id="pal-filters"><input type="search" aria-label="Search palette" placeholder="Name or hex" id="pal-search"><label><input type="checkbox" id="pal-bases"> Originals</label></div>
     <div id="pal-grid"></div><div class="pal-line" id="pal-pages">${button('prev', 'Previous')}<span></span>${button('next', 'Next')}</div>
     <div class="pal-line"><span id="pal-count"></span><span id="pal-base-note">● Original</span></div>
-    <div class="pal-line"><output id="pal-value"></output>${button('edit', 'Edit')}${button('shades', 'Make shades')}</div>
+    <div class="pal-line"><output id="pal-value"></output>${button('edit', 'Edit')}${button('remove', 'Delete color')}</div>
+    <div class="pal-line">${button('undo', 'Undo palette edit')}${button('shades', 'Make shades')}</div>
     <div class="pal-line"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
     <div class="pal-line">${button('select', 'Select colors')}${button('clear', 'Clear selection')}</div>
     <div id="pal-error" role="status"></div>`;
@@ -35,6 +41,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   const layers = document.querySelector('#layers-panel');
   layers.before(dock);
   dock.append(layers, panel);
+  const layout = paletteWindow(panel, dock, render);
   function brushModeChanged() {
     const pick = document.querySelector('#sj-brush-pick');
     if (!pick) return;
@@ -68,19 +75,24 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       const saved = localStorage.getItem('sj-active-palette');
       if (names.length) current = await db.read(names.includes(saved) ? saved : names[0]);
       reset();
+      if (current.name) {
+        layout.restore();
+        if (layout.compact()) draw();
+      }
     })
     .catch(error => {
       find('#pal-error').textContent = errorText(error);
     });
   function show(value = true) {
     panel.hidden = !value;
+    layout.visibility();
     if (value && innerWidth < 700 && state.layers) {
       state.layers = false;
       layers.hidden = true;
     }
     render();
   }
-  function reset() {
+  function reset(focus) {
     start = 0;
     search.value = '';
     bases.checked = false;
@@ -88,6 +100,12 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     selecting = false;
     mode.value = 'paint';
     selection = current.rows.length ? [0, Math.max(0, current.rows[0].base)] : null;
+    if (focus && current.rows.length) {
+      const i = Math.min(focus[0], current.rows.length - 1),
+        j = Math.min(focus[1], current.rows[i].colors.length - 1);
+      selection = [i, j];
+      start = Math.floor((total(current.rows.slice(0, i)) + j) / pageSize) * pageSize;
+    }
     list.innerHTML = names.map(option).join('') || '<option>New palette</option>';
     if (current.name) list.value = current.name;
     try {
@@ -99,7 +117,9 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     const row = selection && current.rows[selection[0]],
       v = row?.colors[selection[1]];
     find('#pal-value').textContent = row ? hex(v) : '';
-    cmd('edit').disabled = !row;
+    cmd('done').disabled = !row;
+    cmd('edit').disabled = cmd('remove').disabled = !row;
+    cmd('remove').title = row ? 'Delete ' + hex(v) : 'Select a color';
     cmd('shades').disabled = !row;
     cmd('shades').textContent = picked.size ? 'Make shades (' + picked.size + ')' : row?.base >= 0 ? 'Add shades' : 'Make shades';
     mode.options[1].disabled = !(row?.base >= 0);
@@ -183,9 +203,10 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     cmd('next').disabled = start + visible >= offset;
     for (const id of ['rename', 'duplicate', 'delete', 'export']) cmd(id).disabled = !current.name;
     cmd('undo').disabled = !undo;
+    for (const b of grid.querySelectorAll('[data-pos]')) b.draggable = !layout.compact();
     status();
   }
-  async function change(next, previous, restoring = false) {
+  async function change(next, previous, restoring = false, focus) {
     if (busy) return;
     if (!db) throw Error('Palette storage is unavailable.');
     if (next && (!next.name || (next.name !== previous?.name && names.includes(next.name))))
@@ -198,10 +219,11 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       current = next || (names.length ? await db.read(names[0]) : empty());
       failed = null;
       find('#pal-error').replaceChildren();
-      reset();
+      reset(focus);
       show();
+      if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch (error) {
-      failed = () => change(next, previous, restoring);
+      failed = () => change(next, previous, restoring, focus);
       find('#pal-error').innerHTML = esc(errorText(error)) + ' ' + button('retry', 'Retry');
       show();
     } finally {
@@ -239,7 +261,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   // The existing Paint dialog owns cancellation, keyboard focus and submission.
   async function offer(title, body, label, initial, build, append = false, metadata) {
     const target = names.length
-      ? '<label>Save to<select name="dest"><option value="">New SJ palette</option>' +
+      ? '<label>Save as<select name="operation"><option value="new">New</option><option value="append">Append</option><option value="replace">Replace</option></select></label><label id="pal-existing">Saved palette<select name="dest">' +
         names.map(option).join('') +
         '</select></label>'
       : '';
@@ -257,18 +279,33 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       fields = form.elements,
       submit = form.querySelector('[type=submit]'),
       output = form.querySelector('#pal-preview');
-    if (append && fields.dest) fields.dest.value = current.name;
+    if (fields.dest) {
+      fields.dest.value = current.name;
+      if (append) fields.operation.value = 'append';
+    }
+    function destination() {
+      const existing = fields.operation && fields.operation.value !== 'new';
+      fields.title.disabled = !!existing;
+      fields.title.parentElement.hidden = !!existing;
+      if (fields.dest) {
+        fields.dest.disabled = !existing;
+        fields.dest.parentElement.hidden = !existing;
+        submit.textContent = existing ? (fields.operation.value === 'replace' ? 'Replace palette…' : 'Append colors') : label;
+      }
+      fields.title.setCustomValidity(
+        !existing && (!fields.title.value.trim() || names.includes(fields.title.value.trim()))
+          ? 'Choose a unique name or select Replace.'
+          : ''
+      );
+    }
     let rows, cancel;
     const update = () => {
-      fields.title.disabled = !!fields.dest?.value;
+      destination();
       submit.disabled = true;
       const display = value => {
         rows = value;
         output.innerHTML = preview(rows);
         submit.disabled = !total(rows);
-        fields.title.setCustomValidity(
-          !fields.title.disabled && names.includes(fields.title.value.trim()) ? 'Choose a unique palette name.' : ''
-        );
       };
       const fail = e => {
         output.textContent = errorText(e);
@@ -282,12 +319,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       }
     };
     form.oninput = e => {
-      if (e.target.name === 'title' || e.target.name === 'dest') {
-        fields.title.disabled = !!fields.dest?.value;
-        const invalid = !fields.title.disabled && (!fields.title.value.trim() || names.includes(fields.title.value.trim()));
-        fields.title.setCustomValidity(invalid ? 'Choose a unique palette name.' : '');
-        return;
-      }
+      if (['title', 'dest', 'operation'].includes(e.target.name)) return destination();
       update();
     };
     update();
@@ -295,10 +327,21 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     cancel?.();
     if (!result || !rows) return;
     const previous = result.dest ? await db.read(result.dest) : null;
-    const next = previous
-      ? { ...previous, rows: appendRows(previous.rows, rows) }
-      : { name: result.title.trim(), rows, metadata };
-    const skipped = total(rows) + total(previous?.rows || []) - total(next.rows);
+    const replace = result.operation === 'replace';
+    if (
+      replace &&
+      !(await dialog(
+        'Replace palette?',
+        `<p>Replace all ${total(previous.rows).toLocaleString()} colors in <strong>${esc(previous.name)}</strong> with ${total(rows).toLocaleString()} colors?</p>`,
+        'Replace'
+      ))
+    )
+      return;
+    const next =
+      previous && !replace
+        ? { ...previous, rows: appendRows(previous.rows, rows) }
+        : { name: previous?.name || result.title.trim(), rows, metadata };
+    const skipped = previous && !replace ? total(rows) + total(previous.rows) - total(next.rows) : 0;
     await change(next, previous);
     if (skipped) toast('Skipped ' + skipped + ' duplicate colors.');
   }
@@ -399,24 +442,21 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     if (!result) return;
     const rows = current.rows.slice(),
       next = { ...row, colors: row.colors.slice() };
-    if (result.alternate) {
-      if (next.colors.length === 1) rows.splice(i, 1);
-      else {
-        next.colors = next.colors.filter((_, k) => k !== j);
-        next.labels = next.labels?.filter((_, k) => k !== j);
-        if (next.base >= j) next.base = Math.max(0, next.base - 1);
-        rows[i] = next;
-      }
-    } else {
-      next.colors[j] = color(result.hex);
-      if (next.base < 0) {
-        next.labels = [...(row.labels || [])];
-        next.labels[j] = result.title.trim();
-      } else next.name = result.title.trim();
-      if (result.base) next.base = j;
-      rows[i] = next;
-    }
-    await change({ ...current, rows }, current);
+    if (result.alternate) return rearrange([i, j]);
+    next.colors[j] = color(result.hex);
+    if (next.base < 0) {
+      next.labels = [...(row.labels || [])];
+      next.labels[j] = result.title.trim();
+    } else next.name = result.title.trim();
+    if (result.base) next.base = j;
+    rows[i] = next;
+    await change({ ...current, rows }, current, false, [i, j]);
+  }
+  async function rearrange(from, to) {
+    if (!from || busy || layout.compact()) return;
+    const rows = moveSwatch(current.rows, from, to);
+    const focus = to ? [to[0] - (from[0] < to[0] && current.rows[from[0]].colors.length === 1 ? 1 : 0), to[1]] : from;
+    await change({ ...current, rows }, current, false, focus);
   }
   async function read(file) {
     if (!file) return;
@@ -553,6 +593,19 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       await change({ ...(id === 'new' ? empty() : current), name: result.title.trim() }, id === 'rename' ? current : null);
   }
   const actions = {
+    done: () => {
+      selecting = false;
+      search.value = '';
+      bases.checked = false;
+      start = 0;
+      layout.finish();
+      draw();
+    },
+    builder: () => {
+      layout.edit();
+      draw();
+    },
+    remove: () => rearrange(selection),
     close: () => show(false),
     more: () => {
       const more = find('#pal-more');
@@ -616,6 +669,43 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     e.target.value = '';
     return read(file);
   });
+  let moving, target;
+  function clearTarget() {
+    target?.classList.remove('pal-target');
+    target = null;
+  }
+  grid.ondragstart = e => {
+    if (layout.compact() || busy || !e.target.dataset.pos) {
+      e.preventDefault();
+      return;
+    }
+    moving = e.target.dataset.pos;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-sj-swatch', moving);
+  };
+  grid.ondragover = e => {
+    if (!moving) return;
+    e.preventDefault();
+    clearTarget();
+    if (e.target.dataset.pos && e.target.dataset.pos !== moving) {
+      target = e.target;
+      target.classList.add('pal-target');
+    }
+  };
+  grid.ondragleave = clearTarget;
+  grid.ondragend = () => {
+    moving = null;
+    clearTarget();
+  };
+  grid.ondrop = safe(async e => {
+    if (!moving) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = moving,
+      to = e.target.dataset.pos;
+    grid.ondragend();
+    if (to && from !== to) await rearrange(from.split(',').map(Number), to.split(',').map(Number));
+  });
   panel.ondragover = e => e.preventDefault();
   panel.ondrop = safe(e => {
     e.preventDefault();
@@ -625,7 +715,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     const pos = e.target.dataset.pos;
     if (!pos) return;
     selection = pos.split(',').map(Number);
-    if (e.type === 'click' && (selecting || e.ctrlKey || e.metaKey)) {
+    if (!layout.compact() && e.type === 'click' && (selecting || e.ctrlKey || e.metaKey)) {
       e.stopPropagation();
       if (picked.has(pos)) picked.delete(pos);
       else picked.add(pos);
@@ -638,6 +728,12 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     const items = [...grid.querySelectorAll('[data-pos]')],
       i = items.indexOf(e.target);
     if (i < 0) return;
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!layout.compact() && !e.repeat) void safe(() => rearrange(e.target.dataset.pos.split(',').map(Number)))();
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey }));

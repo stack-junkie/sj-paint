@@ -1,7 +1,8 @@
+import { nearEdge } from '../src/palette-window.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { color, parseList, loose, appendRows, shades, expand } from '../src/palette.js';
+import { color, parseList, loose, appendRows, shades, expand, moveSwatch } from '../src/palette.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
 import { SJ_BRUSHES, BRUSH_TIPS, BRUSH_TEXTURES, normalizeBrush, searchBrushes } from '../src/sj-brushes.js';
@@ -93,4 +94,25 @@ test('library includes normalized searchable brushes and distinct options', () =
   for (const b of SJ_BRUSHES) assert.deepEqual(normalizeBrush(b), b);
   for (const pairs of [BRUSH_TIPS, BRUSH_TEXTURES]) assert.equal(new Set(pairs.map(p => p[0])).size, pairs.length);
   assert.equal(searchBrushes(SJ_BRUSHES, 'garden fern')[0].tip, 'fern');
+});
+
+test('dragging preserves swatch labels, originals and the undo snapshot',()=>{
+  const rows=[{...loose([1,2,3],['a','b','c']),base:1},loose([4])];
+  const moved=moveSwatch(rows,[0,1],[0,2]);
+  assert.deepEqual([...moved[0].colors],[1,3,2]);
+  assert.equal(moved[0].base,2);
+  assert.deepEqual(moved[0].labels,['a','c','b']);
+  assert.deepEqual([...rows[0].colors],[1,2,3]);
+  const between=moveSwatch(rows,[0,0],[1,0]);
+  assert.deepEqual([...between[1].colors],[1,4]);
+  assert.equal(between[0].base,0);
+  assert.equal(between[1].labels[0],'a');
+  assert.equal(moveSwatch(rows,[0,1])[0].base,-1);
+  assert.equal(moveSwatch(rows,[1,0]).length,1);
+});
+
+test('the swatch window snaps to the nearest workspace edge and floats in the middle',()=>{
+  const bounds={left:0,top:200,right:800,bottom:600};
+  assert.deepEqual([[0,400],[790,400],[420,210],[420,590],[300,350]].map(([x,y])=>nearEdge(x,y,bounds)),
+    ['left','right','top','bottom','float']);
 });

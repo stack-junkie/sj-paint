@@ -49,6 +49,32 @@ export async function verifySjPixel(page, check) {
     await page.locator('#sj-palette [data-color="#ff0000"]').click();
     await page.locator('#sj-palette [data-color="#0000ff"]').click({button:'right'});
     check('SJ swatches choose the primary and secondary colors', await page.evaluate(() => paintApp.state.primary === '#ff0000' && paintApp.state.secondary === '#0000ff'));
+    await page.locator('[data-pal="remove"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 1);
+    await page.locator('[data-pal="undo"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 2);
+    await page.locator('[data-pal="done"]').click(); await frame();
+    const compact = await page.evaluate(() => {
+      const panel = document.querySelector('#sj-palette');
+      return panel.dataset.side === 'float' && panel.offsetWidth < 260 && !panel.querySelector('[data-pal="add"]').offsetWidth;
+    });
+    await page.locator('#sj-palette [data-color="#0000ff"]').click();
+    await page.locator('#sj-palette [data-color="#ff0000"]').click({button:'right'});
+    check('Undo restores deleted colors and compact swatches set both colors', compact &&
+      await page.evaluate(() => paintApp.state.primary === '#0000ff' && paintApp.state.secondary === '#ff0000'));
+    for (const side of ['left','right','top','bottom']) {
+      await page.locator('#pal-position').selectOption(side); await frame();
+      const docked = await page.evaluate(side => {
+        const panel = document.querySelector('#sj-palette'), area = document.querySelector('#viewport');
+        const bounds = panel.getBoundingClientRect(), canvas = area.getBoundingClientRect();
+        return panel.dataset.side === side && panel.querySelector('[data-color]').offsetHeight > 0 &&
+          (side === 'left' ? bounds.right <= canvas.left : side === 'right' ? bounds.left >= canvas.right :
+            side === 'top' ? bounds.bottom <= canvas.top : bounds.top >= canvas.bottom);
+      }, side);
+      check('Compact SJ Palette docks at the ' + side + ' without covering the viewport', docked);
+    }
+    await page.locator('[data-pal="builder"]').click(); await frame();
+    check('Edit returns to the palette builder', await page.locator('[data-pal="add"]').isVisible());
     await page.locator('[data-pal="close"]').click();
   } finally {
     await page.evaluate(async saved => { if (saved.colors === null) localStorage.removeItem('paint-colors'); else localStorage.setItem('paint-colors', saved.colors);

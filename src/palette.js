@@ -130,3 +130,36 @@ export function appendRows(rows, incoming) {
   }
   return result;
 }
+
+// Remove one swatch, or move it to the destination slot. Never mutate the
+// previous snapshot, which still belongs to Undo palette edit.
+export function moveSwatch(rows, [i, j], destination) {
+  const result = rows.slice(),
+    source = rows[i],
+    value = source.colors[j],
+    label = source.labels?.[j] || '';
+  const removed = {
+    ...source,
+    colors: source.colors.filter((_, k) => k !== j),
+    labels: source.labels?.filter((_, k) => k !== j),
+    base: source.base === j ? -1 : source.base > j ? source.base - 1 : source.base,
+  };
+  result[i] = removed;
+  if (destination) {
+    const [r, k] = destination,
+      target = result[r],
+      colors = new Uint32Array(target.colors.length + 1);
+    colors.set(target.colors.subarray(0, k));
+    colors[k] = value;
+    colors.set(target.colors.subarray(k), k + 1);
+    const labels = target.labels?.slice() || [];
+    if (label || labels.length) {
+      if (labels.length < k) labels.length = k;
+      labels.splice(k, 0, label);
+    }
+    const base = source.base === j && (r === i || target.base < 0) ? k : target.base >= k ? target.base + 1 : target.base;
+    result[r] = { ...target, colors, labels, base };
+  }
+  if (!result[i].colors.length) result.splice(i, 1);
+  return result;
+}

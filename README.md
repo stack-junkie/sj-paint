@@ -111,6 +111,8 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 - 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or move the texture with the tip. Choose **SJ > Make brush from selection** to turn a selection into a recolorable stamp.
 - **SJ Palette** keeps named palettes separate from the ten ribbon slots. Add a color or paste hex and RGB lists. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
+- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or select one and choose **Delete color**. **Undo palette edit** restores the last change.
+- Choose **Done** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
 - In SJ Palette, click for the primary color or right-click for the secondary. A dot marks each original. Add shades between colors to keep the whole row intact. Use **Brush colors** to sample a shade family, the whole palette or a set picked with **Select colors**. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Stroke stabilizer and symmetry.
