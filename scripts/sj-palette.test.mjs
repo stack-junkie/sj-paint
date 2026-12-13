@@ -5,9 +5,54 @@ import { deflateRawSync, crc32 } from 'node:zlib';
 import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches } from '../src/palette.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
+import { detectSwatches, swatchRows } from '../src/palette-swatches.js';
 import { SJ_BRUSHES, BRUSH_TIPS, BRUSH_TEXTURES, normalizeBrush, searchBrushes } from '../src/sj-brushes.js';
 
 const read = (data, ext = 'json') => importPalette(new File([data], 'sample.' + ext));
+
+test('Swatch detection separates touching fills, ignores text strokes and keeps a repeated grid over its summary', async () => {
+  const data = new Uint8ClampedArray(160 * 120 * 4);
+  const rect = (x, y, w, h, red) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++)
+      data.set([red, 42, 21, 255], 4 * (j * 160 + i));
+  };
+  rect(0, 0, 90, 36, 80);
+  rect(90, 0, 70, 36, 160);
+  rect(6, 42, 2, 10, 190);
+  rect(14, 55, 36, 20, 202);
+  rect(64, 57, 32, 16, 80);
+  rect(110, 55, 36, 20, 45);
+  rect(14, 94, 36, 20, 240);
+  rect(62, 94, 36, 20, 160);
+  rect(110, 94, 36, 20, 45);
+  const items = detectSwatches(data, 160, 120);
+  const rows = swatchRows(items, true);
+  assert.deepEqual(rows.map(row => Array.from(row.colors, v => v >> 16)), [[202, 80, 45], [240, 160, 45]]);
+  assert.deepEqual(rows.map(row => row.base), [1, -1]);
+  const imported = await read(serializePalette({ name: 'Grid', rows }));
+  assert.ok(imported.rows.every(row => row.keepRow));
+  assert.equal(expand(imported.rows[1], 1).keepRow, true);
+  items[1].excluded = true;
+  assert.equal(swatchRows(items, true)[0].base, -1);
+  assert.deepEqual(Array.from(swatchRows(items, false)[0].colors, v => v >> 16), [202, 45, 240, 160, 45]);
+});
+
+test('Circles, transparent selections and manual additions use visible colors in position order', () => {
+  const data = new Uint8ClampedArray(90 * 40 * 4);
+  assert.deepEqual(detectSwatches(data, 90, 40), []);
+  for (let i = 0; i < 90 * 40; i++) {
+    if (Math.hypot(i % 90 - 65, Math.floor(i / 90) - 20) <= 14) data.set([22, 33, 44, 255], i * 4);
+  }
+  const items = detectSwatches(data, 90, 40);
+  assert.equal(items.length, 1);
+  assert.ok(items[0].circle);
+  items.push({ x: 15, y: 21, h: 8, w: 8, color: 0x123456 });
+  assert.deepEqual([...swatchRows(items, true)[0].colors], [0x123456, 0x16212c]);
+  items.forEach(item => item.excluded = true);
+  assert.deepEqual(swatchRows(items, true), []);
+  data.fill(255);
+  assert.deepEqual(detectSwatches(data, 90, 40), []);
+});
 
 function zip(text) {
   const data = Buffer.from(text),

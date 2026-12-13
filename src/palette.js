@@ -99,7 +99,7 @@ export function expand(row, steps) {
     if (row.base === i) base = colors.length;
     colors.push(v);
   });
-  return { name: row.name, colors: Uint32Array.from(colors), base };
+  return { name: row.name, colors: Uint32Array.from(colors), base, ...(row.keepRow && { keepRow: true }) };
 }
 
 export const total = rows => rows.reduce((n, r) => n + r.colors.length, 0);
@@ -115,7 +115,7 @@ export function appendRows(rows, incoming) {
   rows.forEach(row => row.colors.forEach(mark));
   const result = [...rows];
   for (const row of incoming) {
-    if (row.base >= 0) {
+    if (row.base >= 0 || row.keepRow) {
       result.push(row);
       row.colors.forEach(mark);
       continue;
@@ -190,7 +190,7 @@ export function insertShades(rows, positions, families) {
       return;
     }
     const keys = [...changes.keys()].sort((a, b) => a - b);
-    if (row.base < 0) {
+    if (row.base < 0 && !row.keepRow) {
       let from = 0;
       const part = end => {
         if (from < end) result.push({ ...row, colors: row.colors.slice(from, end), labels: row.labels?.slice(from, end) });

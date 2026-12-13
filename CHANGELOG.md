@@ -4,6 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.17.0] - Unreleased
 
+- Detect swatches in a picture or selection. Review rectangles and circles on the image, click to add or remove colors and keep the rows in SJ Palette.
 - At startup, choose Download update, Remind me later or Skip this version. Settings can check for updates even when startup checks are off. SJ Paint verifies Windows and Linux packages before showing them in Downloads.
 - File > About SJ Paint shows the logo, version and project credit.
 - Drag Layers, History and both SJ Palette views into shared docks or float them. Resize panes with dividers, return to the last dock and reset the layout from SJ Paint tools.

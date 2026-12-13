@@ -40,6 +40,7 @@ function jsonPalette(data) {
         name: name(r.name),
         colors,
         base,
+        ...(r.keepRow === true && { keepRow: true }),
         labels: Array.isArray(r.labels) ? r.labels.slice(0, colors.length).map(name) : [],
       };
     });

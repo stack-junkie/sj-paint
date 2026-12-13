@@ -111,6 +111,67 @@ export async function verifySjPixel(page, check) {
     await page.locator('[data-menu="sj"]').click();
     await page.locator('[data-command="reset-viewports"]').click(); await frame();
     check('Reset restores the builder and leaves its colors intact', await page.locator('[data-dock="right"] #pal-grid [data-pos]').count() === 2);
+    await page.evaluate(() => {
+      const d = paintApp.doc;
+      d.newDocument(480, 230);
+      d.begin('Swatch sheet');
+      const c = d.activeLayer.canvas.getContext('2d');
+      c.fillStyle = '#202027';
+      c.fillRect(0, 0, 480, 230);
+      c.fillStyle = '#eeeeee';
+      c.font = 'bold 17px sans-serif';
+      c.fillText('Ocean', 20, 28);
+      c.fillText('Rose', 20, 135);
+      ['#13253a', '#244368', '#4177a2', '#639dc4', '#a1d0e8'].forEach((v,i) => {
+        c.fillStyle = v;
+        c.fillRect(20 + 90*i, 40, 80, 60);
+      });
+      ['#481029', '#862346', '#b63b61', '#dd6d88', '#ffb6be'].forEach((v,i) => {
+        c.fillStyle = v;
+        c.beginPath();
+        c.arc(60 + 90*i, 182, 31, 0, 2*Math.PI);
+        c.fill();
+      });
+      d.commit();
+    });
+    await page.locator('#sj-bar [data-action="palette-from-picture"]').click();
+    await page.locator('#dialog select[name=kind]').selectOption('swatches');
+    const matches = page.locator('.pal-match');
+    await matches.first().waitFor();
+    check('Swatch review shows rectangles and circles, hiding the count limit', await matches.count() === 10 &&
+      !await page.locator('#dialog input[name=count]').isVisible());
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+    for (const value of ['light','dark']) {
+      await page.evaluate(value => document.documentElement.dataset.theme = value, value);
+      await page.locator('#dialog').screenshot({ path: 'output/swatch-review-' + value + '.png' });
+    }
+    await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    await matches.first().click();
+    await page.locator('.pal-review input').uncheck();
+    check('Exclusion survives switching to a flat palette', await page.locator('.pal-review strong').textContent() === '9 colors');
+    await page.locator('.pal-review input').check();
+    await page.locator('.pal-map canvas').click({position:{x:8,y:8}});
+    check('Clicking the image samples a missed color', await page.locator('.pal-point').getAttribute('title') === '#202027');
+    await page.locator('.pal-point').click();
+    await matches.first().click();
+    await page.locator('#dialog button[type="submit"]').click();
+    const groups = page.locator('#pal-grid .pal-keep-row');
+    await groups.first().waitFor();
+    const rows = await groups.evaluateAll(els => els.map(el => [...el.children].map(b => b.dataset.color)));
+    check('Restored swatches save in separate reading-order rows', rows.length === 2 && rows[0].length === 5 &&
+      rows[0][0] === '#13253a' && rows[1][4] === '#ffb6be', rows);
+    await page.evaluate(() => paintApp.doc.selectRect(0, 0, 480, 110));
+    await page.locator('#sj-bar [data-action="palette-from-picture"]').click();
+    await page.locator('#dialog select[name=kind]').selectOption('swatches');
+    await page.locator('#dialog select[name=source]').selectOption('Selection');
+    await page.waitForFunction(() => document.querySelector('.pal-map canvas')?.height === 110);
+    check('Detection uses only the selected part of the picture', await matches.count() === 5);
+    await page.locator('#dialog select[name=kind]').selectOption('exact');
+    await page.locator('#pal-preview .pal-loose span').first().waitFor();
+    check('Returning to exact colors restores the limit and clears the map',
+      await page.locator('#dialog input[name=count]').isEnabled() && await matches.count() === 0);
+    await page.locator('#dialog-cancel').click();
+    await page.evaluate(() => paintApp.doc.deselect());
     if (opened) await layers.click();
     await page.locator('[data-pal="close"]').click();
   } finally {

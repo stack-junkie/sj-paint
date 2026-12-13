@@ -2,6 +2,7 @@ import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
 import { histogram } from './palette-extract.js';
+import { reviewSwatches } from './swatch-review.js';
 import {
   hex,
   parseList,
@@ -161,7 +162,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     cmd('remove-many').textContent = n ? 'Delete ' + n : 'Delete';
     cmd('remove-many').disabled = !n;
     cmd('shades').disabled = multi ? !n : !shown;
-    mode.options[1].disabled = !(row?.base >= 0);
+    mode.options[1].disabled = !(row?.base >= 0 || row?.keepRow);
     mode.options[2].disabled = !hasColors;
     mode.options[3].hidden = mode.options[3].disabled = !brushSelection;
     mode.options[3].textContent = brushSelection ? 'Selected colors (' + brushSelection.length + ')' : 'Selected colors';
@@ -233,7 +234,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
         html.push(
           (r.name ? '<strong>' + esc(r.name) + '</strong>' : '') +
             '<div class="' +
-            (r.base < 0 ? 'pal-loose' : 'pal-row') +
+            (r.keepRow && !bases.checked ? 'pal-loose pal-keep-row' : r.base < 0 ? 'pal-loose' : 'pal-row') +
             '">' +
             items +
             '</div>'
@@ -356,9 +357,9 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     const update = () => {
       destination();
       submit.disabled = true;
-      const display = value => {
+      const display = (value, showPreview = true) => {
         rows = value;
-        output.innerHTML = preview(rows);
+        if (showPreview) output.innerHTML = preview(rows);
         submit.disabled = !total(rows);
       };
       const fail = e => {
@@ -431,7 +432,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     if (!positions.length || !positions[0]) return;
     const [i, j] = positions[0],
       row = current.rows[i];
-    const canFill = positions.length === 1 && row.base >= 0 && row.colors.length > 1;
+    const canFill = positions.length === 1 && (row.base >= 0 || row.keepRow) && row.colors.length > 1;
     const method = canFill
       ? '<label>Make shades<select name="method"><option value="color">From ' +
         hex(row.colors[j]) +
@@ -499,7 +500,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
         '<label>Color<input name="hex" required pattern="#?[a-fA-F0-9]{6}" value="' +
         value +
         '"></label>' +
-        (row.base >= 0
+        (row.base >= 0 || row.keepRow
           ? '<label class="check-label"><input type="checkbox" name="base" ' +
             (row.base === j ? 'checked' : '') +
             '>Mark as original</label>'
@@ -517,6 +518,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       next.labels[j] = result.title.trim();
     } else next.name = result.title.trim();
     if (result.base) next.base = j;
+    else if (next.keepRow && next.base === j) next.base = -1;
     rows[i] = next;
     await change({ ...current, rows }, current, false, [i, j]);
   }
@@ -555,7 +557,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
       (doc.selection
         ? '<label>Source<select name="source"><option>Picture</option><option>Selection</option></select></label>'
         : '') +
-      '<div class="pal-line"><label>Colors<select name="kind"><option value="main">Representative colors</option><option value="exact">Exact colors</option><option value="all">All exact colors</option></select></label>' +
+      '<div class="pal-line"><label>Colors<select name="kind"><option value="main">Representative colors</option><option value="exact">Exact colors</option><option value="all">All exact colors</option><option value="swatches">Detect swatches</option></select></label>' +
       '<label>Up to<input name="count" type="number" list="pal-counts" min="1" max="16777216" required value="16"></label></div>' +
       '<datalist id="pal-counts">' +
       [8, 16, 32, 64, 128, 256].map(option).join('') +
@@ -564,13 +566,16 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     await offer('Palette from picture', body, 'Save colors', state.name.replace(/\.\w+$/, ''), (f, display, fail, out) => {
       const all = f.kind.value === 'all',
         exact = f.kind.value !== 'main';
-      f.count.disabled = all;
-      if (!all && !f.count.validity.valid) throw Error('Enter a whole number from 1 to 16777216.');
+      const detect = f.kind.value === 'swatches';
+      f.count.disabled = f.count.parentElement.hidden = all || detect;
+      out.replaceChildren();
+      if (!f.count.disabled && !f.count.validity.valid) throw Error('Enter a whole number from 1 to 16777216.');
       const count = all ? 16777216 : Number(f.count.value);
       if (!canvas || source !== f.source?.value) {
         source = f.source?.value;
         canvas = source === 'Selection' ? doc.selectionCanvas() : doc.composite();
       }
+      if (detect) return reviewSwatches(canvas, out, display, fail);
       const context = canvas.getContext('2d', { willReadFrequently: true });
       out.textContent = 'Collecting colors…';
       let worker,

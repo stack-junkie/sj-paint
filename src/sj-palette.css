@@ -75,6 +75,16 @@
 #pal-grid :is(.pal-loose, .pal-row) {
   display: contents;
 }
+#pal-grid .pal-loose.pal-keep-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fill, var(--swatch));
+  gap: inherit;
+  margin: 0;
+}
+#pal-grid:has(.pal-keep-row) {
+  grid-auto-rows: min-content;
+}
 #pal-grid button {
   height: var(--swatch);
   min-height: 0;
@@ -260,6 +270,65 @@
 #pal-preview {
   overflow: auto;
   max-height: 42vh;
+}
+#pal-preview:has(.pal-map) {
+  max-height: none;
+}
+.pal-dialog .pal-review {
+  align-items: center;
+  margin: 10px 0 6px;
+}
+.pal-dialog .pal-review :is(strong, label, input) {
+  margin: 0;
+  flex: none;
+  min-width: 0;
+  width: auto;
+}
+.pal-dialog .pal-review input {
+  min-height: 0;
+}
+.pal-map {
+  position: relative;
+  max-width: 100%;
+  margin: auto;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.pal-map canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#dialog .pal-map .pal-match {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 1px solid var(--accent);
+  box-shadow: inset 0 0 0 1px #0009, 0 0 0 1px #0008;
+  border-radius: 2px;
+  color: white;
+  text-shadow: 0 0 3px black;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  cursor: pointer;
+}
+#dialog .pal-map .pal-match[aria-pressed='false'] {
+  border: 1px dashed #aaa;
+  background: #7777;
+  box-shadow: none;
+  color: transparent;
+  text-shadow: none;
+}
+#dialog .pal-map .pal-match:is(:hover, :focus-visible, .pal-point) {
+  box-shadow: inset 0 0 0 2px white, 0 0 0 1px black;
+}
+.pal-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
 }
 @media (max-width: 540px) {
   #sj-palette .pal-line {
