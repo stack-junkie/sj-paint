@@ -928,13 +928,13 @@ async function openBrushEditor(mask=null){
   const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
   const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),mask:start.mask,id:start.id,label:form.elements.label.value.trim()||start.label});
   const draw=()=>{const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
-  if(start.mask){for(const key of ['tip','alternate','sequence'])form.elements[key].closest('label').hidden=true;}
+  if(start.mask){for(const key of ['tip','secondTip','sequence'])form.elements[key].closest('label').hidden=true;}
   draw();
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
   const result=await pending;
   if(!result)return;
-  if(result.alternate){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=DEFAULT_SJ_BRUSH;}
+  if(result.alternate===true){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=DEFAULT_SJ_BRUSH;}
   else{
     const brush={...normalizeBrush({...result,mask:start.mask,id:start.id}),group:'Custom',label:String(result.label).trim().slice(0,40)||start.label};
     if(custom)customBrushes=customBrushes.map(b=>b.id===start.id?brush:b);

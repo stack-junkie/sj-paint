@@ -18,7 +18,7 @@ export const BRUSH_TURNS = [['fixed', 'Fixed'], ['follow', 'Follows the stroke']
 /** Every brush setting, in the units the brush editor shows. */
 export const BRUSH_FIELDS = [
   { name: 'tip', label: 'Tip', options: BRUSH_TIPS, value: 'round' },
-  { name: 'alternate', label: 'Second tip', options: [['none','None'], ...BRUSH_TIPS], value:'none' },
+  { name: 'secondTip', label: 'Second tip', options: [['none','None'], ...BRUSH_TIPS], value:'none' },
   { name: 'sequence', label: 'Tip order', options: [['cycle','Alternate'],['random','Random']], value:'cycle' },
   { name: 'effect', label: 'Effect', options: BRUSH_EFFECTS, value: 'paint' },
   { name: 'tipSize', label: 'Tip size', min: 2, max: 100, value: 100, unit: '%' },
@@ -408,7 +408,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       const pixel=base.context.getImageData(mx,my,1,1).data;
       if(pixel[3]) replaceTarget=pixel;
     }
-    const index=stampIndex++, tip=brush.alternate!=='none' && (brush.sequence==='random'?random()<.5:index%2)?brush.alternate:brush.tip;
+    const index=stampIndex++, tip=brush.secondTip!=='none' && (brush.sequence==='random'?random()<.5:index%2)?brush.secondTip:brush.tip;
     const context = paint.context, radius = Math.max(.25, tipRadius * scale * (1 - brush.sizeVary / 100 * random()));
     const reach = size * brush.scatter / 200, away = Math.sqrt(random()) * reach, toward = random() * TAU;
     const cx = x + Math.cos(toward) * away, cy = y + Math.sin(toward) * away;
@@ -533,7 +533,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
 
         p.drawImage(paint.canvas,left,top,width,height,0,0,width,height);
         if (details) {
-          if(brush.tip==='wet' || brush.alternate==='wet' || brush.effect==='darken') {
+          if(brush.tip==='wet' || brush.secondTip==='wet' || brush.effect==='darken') {
             p.globalCompositeOperation='destination-out';
             p.globalAlpha=brush.effect==='darken'?.92:.64;
           }

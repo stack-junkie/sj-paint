@@ -153,17 +153,18 @@ export async function verifySjBrushes(page, check) {
     await page.locator('#dialog select[name="tip"]').selectOption('star'); await page.locator('#dialog input[data-for="spacing"]').fill('120'); await frame();
     const changed = await page.evaluate(() => document.querySelector('#brush-sample').toDataURL());
     check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === unit.fields && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
+    await page.locator('#dialog select[name="secondTip"]').selectOption('diamond');
     await page.locator('#dialog input[name="label"]').fill('My stars'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const saved = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, stored: JSON.parse(localStorage.getItem('sj-brushes')) }));
-    check('saving adds a custom brush, selects it and stores it', saved.current === 'custom-1' && saved.name === 'My stars' && saved.stored.length === 1 && saved.stored[0].tip === 'star' && saved.stored[0].spacing === 120 && saved.stored[0].group === 'Custom', saved);
+    check('saving adds a custom brush, selects it and stores it', saved.current === 'custom-1' && saved.name === 'My stars' && saved.stored.length === 1 && saved.stored[0].tip === 'star' && saved.stored[0].secondTip === 'diamond' && saved.stored[0].spacing === 120 && saved.stored[0].group === 'Custom', saved);
     await page.locator('#sj-brush-pick').click(); await frame();
     const listed = await page.evaluate(() => ({ items: document.querySelectorAll('#menu [data-command^="sjbrush:"]').length, last: [...document.querySelectorAll('#menu .menu-heading')].at(-1).textContent }));
     await page.keyboard.press('Escape'); await frame();
     await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
-    const reopened = await page.evaluate(() => ({ name: document.querySelector('#dialog input[name="label"]').value, remove: document.querySelector('#dialog-alternate')?.textContent }));
+    const reopened = await page.evaluate(() => ({ second: document.querySelector('#dialog select[name="secondTip"]').value, name: document.querySelector('#dialog input[name="label"]').value, remove: document.querySelector('#dialog-alternate')?.textContent }));
     await page.locator('#dialog-alternate').click(); await frame();
     const removed = await page.evaluate(() => ({ current: paintApp.state.sjBrush, stored: localStorage.getItem('sj-brushes') }));
-    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === unit.count + 1 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
+    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === unit.count + 1 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.second === 'diamond' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
     const surfaces = await page.evaluate(async () => {
       const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke } = await import('/src/sj-brushes.js');
       const paint = settings => {
