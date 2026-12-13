@@ -1,5 +1,6 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
+import { previewBrushes } from './brush-previews.js';
 import appLogo from '../assets/sj-paint.png';
 import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js';
 import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
@@ -1058,10 +1059,16 @@ function updateBrushLibrary(){
   for(const g of [...SJ_BRUSH_GROUPS,'Custom'])if(wanted(g)){const html=found.filter(b=>b.group===g).map(item).join('')+(g==='Pixel'&&penFound?pixelPen:'');if(html)sections.push([g,html]);}
   list.innerHTML=sections.length?sections.map(([title,html])=>`<div class="menu-heading" role="presentation">${title}</div><div class="brush-lib-items">${html}</div>`).join(''):'<p class="brush-lib-note">No brush matches.</p>';
   for(const chip of m.querySelectorAll('[data-brush-group]'))chip.setAttribute('aria-pressed',String(chip.dataset.brushGroup===group));
-  const ink=toHex(getComputedStyle(m).color);
-  for(const preview of list.querySelectorAll('.brush-preview')){const brush=all.find(b=>'sjbrush:'+b.id===preview.parentElement.dataset.command);drawBrushSample(preview.getContext('2d'),brush,{color:ink,size:12});}
+  $('#brush-category').value=group==='Favorites'||group==='Recent'?'All':group;
+  previewBrushes(list,all,toHex(getComputedStyle(m).color));
 }
-$('#menu').addEventListener('input',e=>{if(e.target.id==='brush-search'){brushFilter.text=e.target.value;updateBrushLibrary();}});
+$('#menu').addEventListener('input',e=>{
+  if(e.target.id==='brush-search')brushFilter.text=e.target.value;
+  else if(e.target.id==='brush-category')brushFilter.group=e.target.value;
+  else return;
+  updateBrushLibrary();
+  $('#brush-lib-list').scrollTop=0;
+});
 $('#menu').addEventListener('keydown',e=>{if(e.target.id==='brush-search'&&e.key==='Enter'){e.preventDefault();$('#brush-lib-list [data-command]')?.click();}});
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
@@ -1081,7 +1088,7 @@ function showMenu(name,anchor){
   }).join('');
   if(name==='sj-brushes'){
     brushFilter={text:'',group:'All'};
-    m.innerHTML=`<div class="brush-lib-head"><input type="search" id="brush-search" placeholder="Search brushes" aria-label="Search brushes" autocomplete="off" spellcheck="false"><div class="brush-lib-groups" role="group" aria-label="Brush groups">${['All','Favorites','Recent',...SJ_BRUSH_GROUPS,'Custom'].map(g=>`<button type="button" data-brush-group="${g}">${g}</button>`).join('')}</div></div><div class="brush-lib-list" id="brush-lib-list"></div>`;
+    m.innerHTML=`<div class="brush-lib-head"><input type="search" id="brush-search" placeholder="Search brushes" aria-label="Search brushes" autocomplete="off" spellcheck="false"><div class="brush-lib-groups" role="group" aria-label="Brush groups">${['All','Favorites','Recent'].map(g=>`<button type="button" data-brush-group="${g}">${g}</button>`).join('')}</div><select id="brush-category" aria-label="Brush category"><option value="All">Category</option>${[...SJ_BRUSH_GROUPS,'Custom'].map(g=>`<option>${esc(g)}</option>`).join('')}</select></div><div class="brush-lib-list" id="brush-lib-list"></div>`;
     updateBrushLibrary();
   }
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
@@ -1109,7 +1116,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
-  if(t.dataset.brushGroup){brushFilter.group=t.dataset.brushGroup;updateBrushLibrary();return;}
+  if(t.dataset.brushGroup){brushFilter.group=t.dataset.brushGroup;updateBrushLibrary();$('#brush-lib-list').scrollTop=0;return;}
   if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();$(`#brush-lib-list [data-brush-fav="${id}"]`)?.focus({preventScroll:true});return;}
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);rememberBrush(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
@@ -1135,7 +1142,7 @@ document.addEventListener('keydown',safe(async e=>{
   if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='selection'&&e.key==='Delete'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
     e.preventDefault();if(doc.selection){closeMenu();await executeAction('delete-selection',e);}return;
   }
-  if(!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+  if(e.target.id!=='brush-category'&&!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
     e.preventDefault();const buttons=[...$('#menu').querySelectorAll('button:not(:disabled)')];const index=buttons.indexOf(document.activeElement);
     buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus();return;
   }

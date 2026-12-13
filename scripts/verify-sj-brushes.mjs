@@ -106,6 +106,8 @@ export async function verifySjBrushes(page, check) {
       wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
     check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 20 && chosen.label === 'SJ brushes', chosen);
     await page.locator('#sj-brush-pick').click(); await frame();
+    // The menu opens before the preview worker has painted every sample.
+    await page.waitForFunction(() => !document.querySelector('#brush-lib-list canvas:not([data-ready])'));
     const menu = await page.evaluate(() => { const items = [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')];
       return { items: items.length, radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
         headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent), drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }),
@@ -114,17 +116,18 @@ export async function verifySjBrushes(page, check) {
     // Search, groups, favorites and the Pixel pen entry.
     await page.locator('#brush-search').fill('static'); await frame();
     const searched = await page.evaluate(() => [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')].map(b => b.dataset.command.slice(8)).join());
-    await page.locator('#brush-search').fill(''); await page.locator('[data-brush-group="Pixel"]').click(); await frame();
-    const pixelGroup = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), pressed: document.querySelector('[data-brush-group="Pixel"]').getAttribute('aria-pressed'), open: !document.querySelector('#menu').hidden }));
-    check('searching and choosing a group narrow the brush library, and Pixel pen is listed under Pixel', searched === 'tv-static,color-static' && pixelGroup.items === 'sjbrush:pixel,sjbrush:pixel-spray,sjbrush:pixel-rainbow,sjbrush:pixel-dashes,tool:pixel-pen' && pixelGroup.pressed === 'true' && pixelGroup.open, { searched, pixelGroup });
+    await page.locator('#brush-search').fill(''); await page.locator('#brush-category').selectOption('Pixel'); await frame();
+    const pixelGroup = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), category: document.querySelector('#brush-category').value, open: !document.querySelector('#menu').hidden }));
+    check('searching and choosing a group narrow the brush library, and Pixel pen is listed under Pixel', searched === 'tv-static,color-static' && pixelGroup.items === 'sjbrush:pixel,sjbrush:pixel-spray,sjbrush:pixel-rainbow,sjbrush:pixel-dashes,tool:pixel-pen' && pixelGroup.category === 'Pixel' && pixelGroup.open, { searched, pixelGroup });
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
     await page.locator('[data-brush-group="Favorites"]').click(); await frame();
+    check('Favorites clears the category and keeps the three shortcuts visible', await page.locator('#brush-category').inputValue() === 'All' && await page.locator('[data-brush-group]').count() === 3);
     const starred = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), heading: document.querySelector('#menu .menu-heading').textContent, stored: localStorage.getItem('sj-brush-favorites'),
       pressed: document.querySelector('[data-brush-fav="pixel-spray"]').getAttribute('aria-pressed') }));
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
     const unstarred = await page.evaluate(() => ({ note: document.querySelector('#menu .brush-lib-note')?.textContent, stored: localStorage.getItem('sj-brush-favorites') }));
     check('a starred brush is kept under Favorites and can be unstarred', starred.items === 'sjbrush:pixel-spray' && starred.heading === 'Favorites' && starred.stored === '["pixel-spray"]' && starred.pressed === 'true' && /star/i.test(unstarred.note || '') && unstarred.stored === '[]', { starred, unstarred });
-    await page.locator('[data-brush-group="Pixel"]').click(); await page.locator('#menu [data-command="tool:pixel-pen"]').click(); await frame();
+    await page.locator('#brush-category').selectOption('Pixel'); await page.locator('#menu [data-command="tool:pixel-pen"]').click(); await frame();
     const pen = await page.evaluate(() => ({ tool: paintApp.state.tool, closed: document.querySelector('#menu').hidden }));
     check('choosing Pixel pen in the brush library switches to the Pixel pen tool', pen.tool === 'pixel-pen' && pen.closed, pen);
     await page.locator('#sj-bar [data-tool="sj-brush"]').click(); await page.locator('#sj-brush-pick').click(); await frame();
