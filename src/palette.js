@@ -131,6 +131,99 @@ export function appendRows(rows, incoming) {
   return result;
 }
 
+// Keep the original rows intact for undo. Only copy rows touched by this edit.
+export function removeSwatches(rows, positions) {
+  const byRow = new Map();
+  for (const pos of positions) {
+    const [i, j] = pos.split(',').map(Number);
+    if (!byRow.has(i)) byRow.set(i, new Set());
+    byRow.get(i).add(j);
+  }
+  return rows.flatMap((row, i) => {
+    const drop = byRow.get(i);
+    if (!drop) return [row];
+    const keep = (_, j) => !drop.has(j);
+    const colors = row.colors.filter(keep);
+    const base = drop.has(row.base) ? -1 : row.base - [...drop].filter(j => j < row.base).length;
+    return colors.length ? [{ ...row, colors, base, labels: row.labels?.filter(keep) }] : [];
+  });
+}
+
+// Make shade previews against the full palette, including swatches on other
+// pages. The packed bitset uses 2 MiB even for all 16 million RGB values.
+export function shadePreview(rows, positions) {
+  const existing = new Uint8Array(1 << 21);
+  for (const row of rows) for (const v of row.colors) existing[v >> 3] |= 1 << (v & 7);
+  return (dark, light, range) => {
+    const added = new Set();
+    const families = positions.map(([i, j]) => {
+      const row = rows[i],
+        original = row.colors[j];
+      const group = shades(original, row.labels?.[j] || hex(original), dark, light, range);
+      const colors = group.colors.filter(v => {
+        if (v === original) return true;
+        if (existing[v >> 3] & (1 << (v & 7)) || added.has(v)) return false;
+        added.add(v);
+        return true;
+      });
+      return { ...group, colors, base: colors.indexOf(original) };
+    });
+    return { families, count: added.size };
+  };
+}
+
+// Insert next to the original. Keep an imported family's original marker,
+// and split loose rows only at the colors that gained shades.
+export function insertShades(rows, positions, families) {
+  const edits = new Map();
+  positions.forEach(([i, j], k) => {
+    if (families[k].colors.length < 2) return;
+    if (!edits.has(i)) edits.set(i, new Map());
+    edits.get(i).set(j, families[k]);
+  });
+  const result = [];
+  let focus;
+  rows.forEach((row, i) => {
+    const changes = edits.get(i);
+    if (!changes) {
+      result.push(row);
+      return;
+    }
+    const keys = [...changes.keys()].sort((a, b) => a - b);
+    if (row.base < 0) {
+      let from = 0;
+      const part = end => {
+        if (from < end) result.push({ ...row, colors: row.colors.slice(from, end), labels: row.labels?.slice(from, end) });
+      };
+      for (const j of keys) {
+        part(j);
+        const group = changes.get(j);
+        focus ??= [result.length, group.base];
+        result.push(group);
+        from = j + 1;
+      }
+      part(row.colors.length);
+    } else {
+      let base = row.base,
+        offset = 0;
+      const colors = new Uint32Array(row.colors.length + keys.reduce((sum, j) => sum + changes.get(j).colors.length - 1, 0));
+      const labels = [];
+      row.colors.forEach((v, j) => {
+        const group = changes.get(j);
+        if (j === row.base) base = offset + (group?.base || 0);
+        if (row.labels?.[j]) labels[offset + (group?.base || 0)] = row.labels[j];
+        if (group) {
+          focus ??= [result.length, offset + group.base];
+          colors.set(group.colors, offset);
+          offset += group.colors.length;
+        } else colors[offset++] = v;
+      });
+      result.push({ ...row, colors, base, labels });
+    }
+  });
+  return { rows: result, focus };
+}
+
 // Remove one swatch, or move it to the destination slot. Never mutate the
 // previous snapshot, which still belongs to Undo palette edit.
 export function moveSwatch(rows, [i, j], destination) {

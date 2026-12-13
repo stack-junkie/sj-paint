@@ -7,7 +7,8 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - At startup, choose Download update, Remind me later or Skip this version. Settings can check for updates even when startup checks are off. SJ Paint verifies Windows and Linux packages before showing them in Downloads.
 - File > About SJ Paint shows the logo, version and project credit.
 - Drag Layers, History and both SJ Palette views into shared docks or float them. Resize panes with dividers, return to the last dock and reset the layout from SJ Paint tools.
-- Done turns SJ Palette into a floating, resizable swatch window that docks on any edge. Drag to move colors in the builder, delete the highlighted swatch or replace a saved palette with confirmation. Undo palette edit restores the previous colors.
+- Add colors groups entry, file import and picture extraction. Make shades works in both views. Add to palette saves regular swatches beside the original. Use for brush applies a checked set independently of editing.
+- Finish palette turns SJ Palette into a floating, resizable swatch window that docks on any edge. Drag to move colors in the builder, delete the highlighted swatch or replace a saved palette with confirmation. Undo palette edit restores the previous colors.
 - SJ Palette saves named palettes, imports color sets and generates shades. Palette from picture now previews exact or representative colors and leaves the ribbon alone.
 - The brush picker keeps search, All, Favorites and Recent visible. A category dropdown leaves more space for brush previews. Previews render in the background and are reused when you reopen or filter the list.
 - Added 60 SJ brushes, 23 textures, custom tips from selections, two-tip brushes, palette sampling, recent brushes and subject search.

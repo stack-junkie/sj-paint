@@ -2,7 +2,7 @@ import { nearEdge, splitSizes } from '../src/panel-layout.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { color, parseList, loose, appendRows, shades, expand, moveSwatch } from '../src/palette.js';
+import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches } from '../src/palette.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
 import { SJ_BRUSHES, BRUSH_TIPS, BRUSH_TEXTURES, normalizeBrush, searchBrushes } from '../src/sj-brushes.js';
@@ -122,4 +122,30 @@ test('panel dividers preserve shared space and leave both panes reachable',()=>{
   assert.deepEqual(splitSizes(200,300,800,90),[410,90]);
   assert.deepEqual(splitSizes(200,300,-800,90),[90,410]);
   assert.deepEqual(splitSizes(60,60,90,90),[60,60]);
+});
+
+test('adding shades keeps the source in place once and repeated settings add nothing',()=>{
+  const rows=[loose([1,0xB34D65,3],['left','Ruby','right'])], positions=[[0,1]];
+  const plan=shadePreview(rows,positions)(2,2,.2);
+  assert.equal(plan.count,4);
+  const {rows:saved,focus}=insertShades(rows,positions,plan.families);
+  assert.deepEqual(focus,[1,2]);
+  assert.equal(saved[1].colors[saved[1].base],0xB34D65);
+  assert.equal(saved[1].name,'Ruby');
+  assert.equal(saved[2].labels[0],'right');
+  assert.equal(new Set(saved.flatMap(row=>[...row.colors])).size,7);
+  assert.equal(shadePreview(saved,[focus])(2,2,.2).count,0);
+  const extra=shadePreview(saved,[focus])(2,2,.3);
+  const more=insertShades(saved,[focus],extra.families);
+  assert.equal(more.rows[1].colors[more.rows[1].base],0xB34D65);
+  assert.deepEqual([...rows[0].colors],[1,0xB34D65,3]);
+});
+test('batch deletion targets checked addresses and keeps original markers aligned',()=>{
+  const rows=[{...loose([1,2,3],['a','b','c']),base:1},loose([1])];
+  const result=removeSwatches(rows,new Set(['0,0','1,0']));
+  assert.equal(result.length,1);
+  assert.equal(result[0].base,0);
+  assert.deepEqual([...result[0].colors],[2,3]);
+  assert.deepEqual(result[0].labels,['b','c']);
+  assert.equal(rows[0].base,1);
 });

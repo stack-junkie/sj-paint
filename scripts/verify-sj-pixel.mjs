@@ -49,10 +49,12 @@ export async function verifySjPixel(page, check) {
     await page.locator('#sj-palette [data-color="#ff0000"]').click();
     await page.locator('#sj-palette [data-color="#0000ff"]').click({button:'right'});
     check('SJ swatches choose the primary and secondary colors', await page.evaluate(() => paintApp.state.primary === '#ff0000' && paintApp.state.secondary === '#0000ff'));
+    await page.locator('[data-pal="more"]').click();
     await page.locator('[data-pal="remove"]').click();
     await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 1);
     await page.locator('[data-pal="undo"]').click();
     await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 2);
+    check('The builder has a labeled finish action and keeps advanced options tucked away', await page.locator('[data-pal="done"]').textContent() === 'Finish palette' && !await page.locator('#pal-mode').isVisible());
     await page.locator('[data-pal="done"]').click(); await frame();
     const compact = await page.evaluate(() => {
       const panel = document.querySelector('#sj-palette');
@@ -62,6 +64,21 @@ export async function verifySjPixel(page, check) {
     await page.locator('#sj-palette [data-color="#ff0000"]').click({button:'right'});
     check('Undo restores deleted colors and compact swatches set both colors', compact &&
       await page.evaluate(() => paintApp.state.primary === '#0000ff' && paintApp.state.secondary === '#ff0000'));
+    await page.locator('[data-pal="shades"]').click();
+    const shadeCount = parseInt(await page.locator('#pal-preview p').textContent(), 10);
+    await page.getByRole('button', { name: 'Add to palette', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length > 2);
+    const shades = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('#pal-grid [data-pos]')];
+      return { size: new Set(cells.map(b => b.dataset.color)).size, count: cells.length,
+        shapes: new Set(cells.map(b => b.offsetWidth + 'x' + b.offsetHeight)).size,
+        compact: document.querySelector('#sj-palette').dataset.side === 'float' };
+    });
+    check('Make shades in the compact palette saves equally sized swatches and retains the source once', shades.compact && shades.shapes === 1 && shades.count === shades.size && shades.count === shadeCount + 2, shades);
+    await page.locator('[data-pal="builder"]').click();
+    await page.locator('[data-pal="undo"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 2);
+    await page.locator('[data-pal="done"]').click();
     for (const side of ['left','right','top','bottom']) {
       await page.locator('#pal-position').selectOption(side); await frame();
       const docked = await page.evaluate(side => {
@@ -74,7 +91,10 @@ export async function verifySjPixel(page, check) {
       check('Compact SJ Palette docks at the ' + side + ' without covering the viewport', docked);
     }
     await page.locator('[data-pal="builder"]').click(); await frame();
-    check('Edit returns to the palette builder', await page.locator('[data-pal="add"]').isVisible());
+    check('Edit returns to the palette builder', await page.locator('[data-pal="sources"]').isVisible());
+    await page.locator('[data-pal="sources"]').click();
+    check('Add colors groups manual entry, file import and picture extraction', await page.locator('#pal-sources button:visible').count() === 3);
+    await page.locator('[data-pal="sources"]').click();
     const layers = page.locator('.layers-group [data-action="layers"]');
     const opened = !await page.locator('#layers-panel').isVisible();
     if (opened) await layers.click();

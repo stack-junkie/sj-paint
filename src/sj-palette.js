@@ -2,7 +2,20 @@ import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
 import { histogram } from './palette-extract.js';
-import { hex, parseList, color, shades, expand, appendRows, total, loose, moveSwatch } from './palette.js';
+import {
+  hex,
+  parseList,
+  color,
+  shades,
+  expand,
+  appendRows,
+  total,
+  loose,
+  moveSwatch,
+  removeSwatches,
+  shadePreview,
+  insertShades,
+} from './palette.js';
 import { importPalette, serializePalette } from './palette-import.js';
 import { paletteStore } from './palette-store.js';
 
@@ -19,23 +32,35 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   panel.hidden = true;
   panel.setAttribute('aria-label', 'SJ Palette');
   panel.innerHTML = `<div class="panel-title"><strong><span class="sj-badge">SJ</span> Palette</strong>
-    <button type="button" class="accent" data-pal="done" title="Show a small, movable palette">Done</button>
     <button type="button" data-pal="builder" title="Edit palette">Edit</button>
     <button type="button" data-pal="close" aria-label="Close palette">${icon('close', 16)}</button></div>
     <div class="pal-line" id="pal-chooser"><select aria-label="Saved palettes" id="pal-names"></select>
     <select id="pal-position" aria-label="Palette position" title="Dock here or drag the title bar">
       <option value="float">Float</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option></select>
     <button type="button" data-pal="more" aria-expanded="false" aria-label="Palette options">•••</button></div>
-    <div id="pal-more" hidden>${button('new', 'New')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete palette')}</div>
-    <div class="pal-line">${button('add', '+ Add')}${button('import', 'Import')}${button('picture', 'From picture')}</div>
+    <div id="pal-more" hidden>
+      <div class="pal-line" id="pal-filters"><input type="search" aria-label="Search palette" placeholder="Name or hex" id="pal-search"><label><input type="checkbox" id="pal-bases"> Originals only</label></div>
+      <div class="pal-line" id="pal-paint"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
+      ${button('select', 'Select multiple')}${button('remove', 'Delete color')}
+      ${button('new', 'New palette')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete palette')}
+    </div>
+    <div class="pal-line" id="pal-toolbar">
+      <button type="button" data-pal="sources" aria-expanded="false" aria-controls="pal-sources">+ Add colors ▾</button>
+      <span id="pal-count" role="status"></span>
+      <button type="button" aria-label="Undo palette edit" title="Undo palette edit" data-pal="undo">${icon('undo', 16)}</button>
+    </div>
+    <div id="pal-sources" hidden>${button('add', 'Enter or paste colors…')}${button('import', 'Import palette…')}${button('picture', 'From picture…')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
-    <div class="pal-line" id="pal-filters"><input type="search" aria-label="Search palette" placeholder="Name or hex" id="pal-search"><label><input type="checkbox" id="pal-bases"> Originals</label></div>
+    <button type="button" data-pal="unfilter" hidden>Clear filter</button>
+    <div class="pal-line" id="pal-selection" hidden><span></span>${button('clear', 'Cancel')}</div>
     <div id="pal-grid"></div><div class="pal-line" id="pal-pages">${button('prev', 'Previous')}<span></span>${button('next', 'Next')}</div>
-    <div class="pal-line"><span id="pal-count"></span><span id="pal-base-note">● Original</span></div>
-    <div class="pal-line"><output id="pal-value"></output>${button('edit', 'Edit')}${button('remove', 'Delete color')}</div>
-    <div class="pal-line">${button('undo', 'Undo palette edit')}${button('shades', 'Make shades')}</div>
-    <div class="pal-line"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
-    <div class="pal-line">${button('select', 'Select colors')}${button('clear', 'Clear selection')}</div>
+    <div id="pal-footer">
+      <div class="pal-line" id="pal-actions">
+        <button type="button" data-pal="edit" title="Edit or delete this color" aria-label="Edit or delete this color"><span id="pal-chip"></span><span id="pal-value"></span>${icon('pencil', 14)}</button>
+        ${button('use', 'Use for brush')}${button('shades', 'Make shades…')}${button('remove-many', 'Delete')}
+      </div>
+      <button type="button" class="accent" data-pal="done" title="Changes save automatically. Switch to compact swatches.">Finish palette</button>
+    </div>
     <div id="pal-error" role="status"></div>`;
   const layout = panelLayout(panel, state);
   function brushModeChanged() {
@@ -62,6 +87,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     start = 0,
     undo,
     selecting = false,
+    brushSelection,
     busy = false,
     failed;
   const ready = paletteStore()
@@ -90,6 +116,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     bases.checked = false;
     picked.clear();
     selecting = false;
+    brushSelection = null;
     mode.value = 'paint';
     selection = current.rows.length ? [0, Math.max(0, current.rows[0].base)] : null;
     if (focus && current.rows.length) {
@@ -106,25 +133,53 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     draw();
   }
   function status() {
-    const row = selection && current.rows[selection[0]],
-      v = row?.colors[selection[1]];
-    find('#pal-value').textContent = row ? hex(v) : '';
-    cmd('done').disabled = !row;
-    cmd('edit').disabled = cmd('remove').disabled = !row;
-    cmd('remove').title = row ? 'Delete ' + hex(v) : 'Select a color';
-    cmd('shades').disabled = !row;
-    cmd('shades').textContent = picked.size ? 'Make shades (' + picked.size + ')' : row?.base >= 0 ? 'Add shades' : 'Make shades';
+    const row = selection && current.rows[selection[0]];
+    const color = row ? hex(row.colors[selection[1]]) : '';
+    const n = picked.size;
+    const multi = selecting && !layout.compact();
+    const visible = !!find('.pal-row [data-pos], .pal-loose [data-pos]');
+    const shown = row && !!find('[data-pos="' + selection.join() + '"]');
+    const hasColors = current.rows.length > 0;
+    panel.classList.toggle('pal-selecting', multi);
+    find('#pal-count').textContent = grid.dataset.count;
+    find('#pal-selection').hidden = !multi;
+    find('#pal-selection span').textContent = n ? n + ' selected' : 'Choose colors';
+    find('#pal-toolbar').hidden = multi;
+    find('#pal-actions').hidden = !multi && !shown;
+    find('#pal-paint').hidden = multi || !hasColors;
+    find('#pal-chip').style.backgroundColor = color;
+    find('#pal-value').textContent = color;
+    cmd('done').disabled = !hasColors;
+    cmd('done').hidden = multi;
+    cmd('select').hidden = multi || !visible;
+    cmd('edit').hidden = multi;
+    cmd('use').hidden = !multi;
+    cmd('use').disabled = !n;
+    cmd('remove').hidden = multi || !shown;
+    cmd('remove').textContent = 'Delete ' + color;
+    cmd('remove-many').hidden = !multi;
+    cmd('remove-many').textContent = n ? 'Delete ' + n : 'Delete';
+    cmd('remove-many').disabled = !n;
+    cmd('shades').disabled = multi ? !n : !shown;
     mode.options[1].disabled = !(row?.base >= 0);
-    mode.options[2].disabled = !row;
-    mode.options[3].disabled = !picked.size;
+    mode.options[2].disabled = !hasColors;
+    mode.options[3].hidden = mode.options[3].disabled = !brushSelection;
+    mode.options[3].textContent = brushSelection ? 'Selected colors (' + brushSelection.length + ')' : 'Selected colors';
     if (mode.selectedOptions[0]?.disabled) mode.value = 'paint';
-    cmd('select').textContent = selecting ? 'Done selecting' : 'Select colors';
-    cmd('clear').hidden = !picked.size;
     brushModeChanged();
     for (const b of grid.querySelectorAll('[data-pos]')) {
-      b.classList.toggle('chosen', selection?.join() === b.dataset.pos);
-      b.classList.toggle('picked', picked.has(b.dataset.pos));
+      const checked = multi && picked.has(b.dataset.pos);
+      const chosen = !multi && selection?.join() === b.dataset.pos;
+      b.draggable = !multi && !layout.compact();
+      b.classList.toggle('chosen', chosen);
+      b.classList.toggle('picked', checked);
+      b.setAttribute('aria-pressed', String(checked || chosen));
     }
+  }
+  function stopSelecting() {
+    picked.clear();
+    selecting = false;
+    status();
   }
   function draw() {
     const rows = current.rows,
@@ -185,17 +240,24 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
         );
     });
     grid.innerHTML =
-      html.join('') || (size ? 'No matching colors.' : 'Add colors, import a palette or collect colors from a picture.');
+      html.join('') ||
+      '<span class="pal-empty">' +
+        (size ? 'No matching colors.' : 'Choose Add colors to paste, import or sample a picture.') +
+        '</span>';
     grid.scrollTop = 0;
-    find('#pal-count').textContent = size.toLocaleString() + ' colors';
+    cmd('unfilter').hidden = !(query || bases.checked);
+    grid.dataset.count =
+      (query || bases.checked ? offset.toLocaleString() + ' of ' : '') +
+      size.toLocaleString() +
+      (size === 1 ? ' color' : ' colors');
     find('#pal-filters').hidden = !size;
+    bases.parentElement.hidden = !rows.some(row => row.base >= 0);
     find('#pal-pages').hidden = offset <= pageSize;
     find('#pal-pages span').textContent = start + 1 + ' - ' + (start + visible);
     cmd('prev').disabled = !start;
     cmd('next').disabled = start + visible >= offset;
     for (const id of ['rename', 'duplicate', 'delete', 'export']) cmd(id).disabled = !current.name;
-    cmd('undo').disabled = !undo;
-    for (const b of grid.querySelectorAll('[data-pos]')) b.draggable = !layout.compact();
+    cmd('undo').hidden = cmd('undo').disabled = !undo;
     status();
   }
   async function change(next, previous, restoring = false, focus) {
@@ -365,53 +427,67 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     );
   }
   async function makeShades() {
-    const row = current.rows[selection[0]],
-      multiple = picked.size > 0,
-      gaps = !multiple && row.base >= 0 && row.colors.length > 1;
-    const controls = gaps
-      ? number('steps', 'New shades per gap', 1, 32)
-      : number('darker', 'Darker', 2) +
-        number('lighter', 'Lighter', 2) +
-        '<label>Subtle to wide<input type="range" name="spread" min="2" max="100" value="20"></label>';
+    const positions = selecting ? [...picked].map(p => p.split(',').map(Number)) : [selection];
+    if (!positions.length || !positions[0]) return;
+    const [i, j] = positions[0],
+      row = current.rows[i];
+    const canFill = positions.length === 1 && row.base >= 0 && row.colors.length > 1;
+    const method = canFill
+      ? '<label>Make shades<select name="method"><option value="color">From ' +
+        hex(row.colors[j]) +
+        '</option><option value="gaps">Between colors in this family</option></select></label>'
+      : '';
     const pending = dialog(
-      gaps ? 'Add intermediate shades' : 'Make shades',
-      '<div class="pal-dialog"><div class="pal-line">' + controls + '</div><div id="pal-preview"></div></div>',
-      'Apply'
+      'Make shades',
+      '<div class="pal-dialog">' +
+        method +
+        '<div id="pal-adjust" class="pal-line">' +
+        number('darker', 'Darker', 2) +
+        number('lighter', 'Lighter', 2) +
+        '<label>Range<input type="range" name="spread" min="2" max="100" value="20"></label></div>' +
+        '<div id="pal-gaps" hidden>' +
+        number('steps', 'New shades per gap', 1, 32) +
+        '</div>' +
+        '<div id="pal-preview" aria-live="polite"></div></div>',
+      'Add to palette'
     );
     const form = document.querySelector('#dialog form'),
       f = form.elements;
-    let changed;
+    const output = form.querySelector('#pal-preview'),
+      submit = form.querySelector('[type=submit]');
+    const build = shadePreview(current.rows, positions);
+    let gaps, families, count;
     form.oninput = () => {
-      const positions = multiple ? [...picked].map(p => p.split(',').map(Number)) : [selection];
-      const submit = form.querySelector('[type=submit]');
-      const invalid =
+      gaps = f.method?.value === 'gaps';
+      form.querySelector('#pal-adjust').hidden = gaps;
+      form.querySelector('#pal-gaps').hidden = !gaps;
+      f.steps.disabled = !gaps;
+      f.darker.disabled = f.lighter.disabled = gaps;
+      submit.disabled = true;
+      if (
         !form.checkValidity() ||
-        (gaps ? row.colors.length * (+f.steps.value + 1) : positions.length * (1 + +f.darker.value + +f.lighter.value)) > 100000;
-      submit.disabled = invalid;
-      if (invalid) {
-        findPreview().textContent = 'Choose fewer steps or colors.';
+        (gaps ? row.colors.length * (+f.steps.value + 1) : positions.length * (1 + +f.darker.value + +f.lighter.value)) > 100000
+      ) {
+        output.textContent = 'Choose fewer steps or colors.';
         return;
       }
-      changed = gaps
-        ? [expand(row, +f.steps.value)]
-        : positions.map(([i, j]) => {
-            const source = current.rows[i];
-            return shades(
-              source.colors[j],
-              source.labels?.[j] || source.name,
-              +f.darker.value,
-              +f.lighter.value,
-              +f.spread.value / 100
-            );
-          });
-      findPreview().innerHTML = preview(changed);
+      if (gaps) {
+        families = [expand(row, +f.steps.value)];
+        count = families[0].colors.length - row.colors.length;
+      } else ({ families, count } = build(+f.darker.value, +f.lighter.value, f.spread.value / 100));
+      output.innerHTML = preview(families);
+      output.querySelector('p').textContent = count
+        ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original'
+        : 'No new shades. Try a different range.';
+      submit.disabled = !count;
     };
-    const findPreview = () => form.querySelector('#pal-preview');
     form.oninput();
-    if (await pending) {
-      const rows = gaps ? current.rows.map(r => (r === row ? changed[0] : r)) : [...changed, ...current.rows];
-      await change({ ...current, rows }, current);
-    }
+    if (!(await pending) || !count) return;
+    const plan = gaps
+      ? { rows: current.rows.map(r => (r === row ? families[0] : r)), focus: [i, families[0].base] }
+      : insertShades(current.rows, positions, families);
+    await change({ ...current, rows: plan.rows }, current, false, plan.focus);
+    if (!failed) toast('Added ' + count + (count === 1 ? ' shade to ' : ' shades to ') + current.name + '.');
   }
   async function edit() {
     const [i, j] = selection,
@@ -429,7 +505,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
             '>Mark as original</label>'
           : ''),
       'Save',
-      'Remove color'
+      'Delete color'
     );
     if (!result) return;
     const rows = current.rows.slice(),
@@ -445,7 +521,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     await change({ ...current, rows }, current, false, [i, j]);
   }
   async function rearrange(from, to) {
-    if (!from || busy || layout.compact()) return;
+    if (!from || busy) return;
     const rows = moveSwatch(current.rows, from, to);
     const focus = to ? [to[0] - (from[0] < to[0] && current.rows[from[0]].colors.length === 1 ? 1 : 0), to[1]] : from;
     await change({ ...current, rows }, current, false, focus);
@@ -584,26 +660,59 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     if (result)
       await change({ ...(id === 'new' ? empty() : current), name: result.title.trim() }, id === 'rename' ? current : null);
   }
+  function reveal(id, open) {
+    find('#pal-' + id).hidden = !open;
+    cmd(id).setAttribute('aria-expanded', String(open));
+  }
+  function closeOptions() {
+    reveal('more', false);
+    reveal('sources', false);
+  }
+  panel.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (selecting || !find('#pal-more').hidden || !find('#pal-sources').hidden) {
+      e.stopPropagation();
+      e.preventDefault();
+      closeOptions();
+      stopSelecting();
+    }
+  });
   const actions = {
     done: () => {
-      selecting = false;
+      stopSelecting();
       search.value = '';
       bases.checked = false;
-      start = 0;
+      const offset = selection ? total(current.rows.slice(0, selection[0])) + selection[1] : 0;
+      start = Math.floor(offset / pageSize) * pageSize;
       layout.finish();
       draw();
+      find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
     builder: () => {
       layout.edit();
       draw();
     },
-    remove: () => rearrange(selection),
-    close: () => show(false),
-    more: () => {
-      const more = find('#pal-more');
-      more.hidden = !more.hidden;
-      cmd('more').setAttribute('aria-expanded', String(!more.hidden));
+    'remove-many': () => actions.remove(),
+    remove: async () => {
+      if (!selecting) return rearrange(selection);
+      if (!picked.size) return;
+      const count = picked.size;
+      if (
+        !(await dialog(
+          'Delete selected colors?',
+          '<p>Remove ' + count + (count === 1 ? ' color' : ' colors') + ' from <strong>' + esc(current.name) + '</strong>?</p>',
+          'Delete'
+        ))
+      )
+        return;
+      await change({ ...current, rows: removeSwatches(current.rows, picked) }, current);
     },
+    close: () => {
+      stopSelecting();
+      show(false);
+    },
+    more: () => reveal('more', find('#pal-more').hidden),
+    sources: () => reveal('sources', find('#pal-sources').hidden),
     add,
     picture,
     edit,
@@ -617,12 +726,26 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     undo: () => change(undo.next, undo.previous, true),
     retry: () => failed?.(),
     select: () => {
-      selecting = !selecting;
+      selecting = true;
       status();
     },
-    clear: () => {
-      picked.clear();
-      status();
+    clear: stopSelecting,
+    unfilter: () => {
+      search.value = '';
+      bases.checked = false;
+      start = 0;
+      draw();
+    },
+    use: () => {
+      if (!picked.size) return;
+      brushSelection = Uint32Array.from(picked, pos => {
+        const [i, j] = pos.split(',').map(Number);
+        return current.rows[i].colors[j];
+      });
+      mode.options[3].disabled = false;
+      mode.value = 'picked';
+      stopSelecting();
+      toast('Brush uses ' + brushSelection.length + ' selected colors. Change this in ••• under Brush colors.');
     },
     next: () => {
       start += pageSize;
@@ -638,18 +761,18 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     safe(async e => {
       const id = e.target.closest('[data-pal]')?.dataset.pal;
       if (!id || busy) return;
+      if (id !== 'more') reveal('more', false);
+      if (id !== 'sources') reveal('sources', false);
       if (id === 'import') return actions.import();
       await ready;
-      if (id !== 'more') {
-        find('#pal-more').hidden = true;
-        cmd('more').setAttribute('aria-expanded', 'false');
-      }
       await (actions[id] ? actions[id]() : manage(id));
     })
   );
   list.onchange = safe(async () => {
     if (busy) return;
     current = await db.read(list.value);
+    undo = null;
+    closeOptions();
     reset();
   });
   search.oninput = bases.onchange = () => {
@@ -667,7 +790,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     target = null;
   }
   grid.ondragstart = e => {
-    if (layout.compact() || busy || !e.target.dataset.pos) {
+    if (layout.compact() || selecting || busy || !e.target.dataset.pos) {
       e.preventDefault();
       return;
     }
@@ -706,12 +829,15 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   function choose(e) {
     const pos = e.target.dataset.pos;
     if (!pos) return;
-    selection = pos.split(',').map(Number);
-    if (!layout.compact() && e.type === 'click' && (selecting || e.ctrlKey || e.metaKey)) {
+    closeOptions();
+    if (!layout.compact() && (selecting || (e.type === 'click' && (e.ctrlKey || e.metaKey)))) {
+      e.preventDefault();
+      selecting = true;
       e.stopPropagation();
       if (picked.has(pos)) picked.delete(pos);
       else picked.add(pos);
-      if (picked.size) mode.value = 'picked';
+    } else {
+      selection = pos.split(',').map(Number);
     }
     status();
   }
@@ -723,7 +849,10 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     if (e.key === 'Delete') {
       e.preventDefault();
       e.stopPropagation();
-      if (!layout.compact() && !e.repeat) void safe(() => rearrange(e.target.dataset.pos.split(',').map(Number)))();
+      if (!layout.compact() && !e.repeat) {
+        if (selecting) cmd('remove-many').click();
+        else void safe(() => rearrange(e.target.dataset.pos.split(',').map(Number)))();
+      }
       return;
     }
     if (e.key === 'Enter') {
@@ -751,13 +880,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   function brushColors() {
     if (mode.value === 'family' && selection) return [current.rows[selection[0]].colors];
     if (mode.value === 'all') return current.rows.map(r => r.colors);
-    if (mode.value === 'picked' && picked.size)
-      return [
-        Uint32Array.from(picked, p => {
-          const [i, j] = p.split(',');
-          return current.rows[i].colors[j];
-        }),
-      ];
+    if (mode.value === 'picked' && brushSelection) return [brushSelection];
     return null;
   }
   return {

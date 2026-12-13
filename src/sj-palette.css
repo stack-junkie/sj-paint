@@ -53,13 +53,120 @@
   gap: 4px;
 }
 #pal-grid {
+  --swatch: 26px;
   overflow: auto;
   flex: 1;
-  min-height: 92px;
+  min-height: 70px;
   padding: 4px;
   scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--swatch));
+  grid-auto-rows: var(--swatch);
+  align-content: start;
+  gap: 5px;
 }
-#pal-grid strong,
+#pal-grid:has(.pal-empty) {
+  display: block;
+  color: var(--muted);
+}
+#pal-grid strong {
+  display: none;
+}
+#pal-grid :is(.pal-loose, .pal-row) {
+  display: contents;
+}
+#pal-grid button {
+  height: var(--swatch);
+  min-height: 0;
+  border-radius: 3px;
+  font-size: 0;
+}
+#pal-grid button.picked::after {
+  font-size: 12px;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+#pal-more > .pal-line {
+  grid-column: 1/-1;
+}
+#pal-sources {
+  display: grid;
+  gap: 2px;
+  flex: none;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+#sj-palette #pal-sources button {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  padding: 6px 8px;
+}
+#sj-palette #pal-sources button:hover {
+  background: var(--hover);
+}
+#sj-palette #pal-toolbar [data-pal='sources'],
+#sj-palette #pal-toolbar [data-pal='undo'],
+#sj-palette #pal-selection button {
+  flex: none;
+  padding: 4px 8px;
+}
+#pal-count {
+  margin-left: auto;
+  color: var(--muted);
+}
+#pal-chip {
+  width: 17px;
+  height: 17px;
+  border-radius: 3px;
+  border: 1px solid #8888;
+  flex: none;
+}
+#pal-footer {
+  position: sticky;
+  bottom: -10px;
+  background: var(--panel);
+  z-index: 2;
+  flex: none;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+#sj-palette #pal-actions button {
+  padding: 5px 3px;
+}
+#sj-palette #pal-actions [data-pal='edit'] {
+  background: transparent;
+  border-color: transparent;
+  justify-content: flex-start;
+}
+#sj-palette #pal-actions [data-pal='edit']:hover {
+  background: var(--hover);
+}
+#sj-palette #pal-actions [data-pal='edit'] svg {
+  color: var(--muted);
+}
+#sj-palette #pal-actions [data-pal='shades'] {
+  white-space: nowrap;
+}
+#sj-palette #pal-footer [data-pal='done'] {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 6px;
+  font-weight: 500;
+}
+#sj-palette.pal-selecting #pal-actions {
+  flex-wrap: wrap;
+}
+#sj-palette.pal-selecting #pal-actions button {
+  flex: 1 1 auto;
+}
+#sj-palette #pal-filters {
+  flex-wrap: wrap;
+}
+#sj-palette #pal-filters input[type='search'] {
+  min-width: 90px;
+}
 .pal-dialog strong {
   display: block;
   margin: 7px 0;
@@ -199,27 +306,30 @@
   padding: 6px;
   gap: 4px;
 }
-#sj-palette[data-side]
-  :is(.pal-line:not(#pal-chooser, #pal-pages), [data-pal='done'], [data-pal='more'], #pal-more, #pal-grid strong) {
+#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources) {
   display: none;
+}
+#sj-palette[data-side] #pal-footer {
+  bottom: -6px;
+  padding: 3px 0 0;
+  border: none;
+}
+#sj-palette[data-side] #pal-actions [data-pal='edit'] svg {
+  display: none;
+}
+#sj-palette[data-side] #pal-actions [data-pal='edit'] {
+  flex: 0 1 auto;
+}
+#sj-palette[data-side] #pal-actions [data-pal='shades'] {
+  flex: 1 0 auto;
 }
 #sj-palette[data-side] #pal-position {
   flex: 0 0 70px;
 }
 #sj-palette[data-side] #pal-grid {
+  --swatch: 22px;
   min-height: 36px;
-  overflow: auto;
-}
-#sj-palette[data-side] :is(.pal-loose, .pal-row) {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(auto-fit, minmax(22px, 1fr));
   gap: 4px;
-  margin: 0 0 5px;
-}
-#sj-palette[data-side] #pal-grid button {
-  min-height: 22px;
-  height: 22px;
-  border-radius: 3px;
 }
 #sj-palette[data-side] #pal-pages button {
   padding-inline: 2px;
@@ -228,17 +338,10 @@
   display: grid;
   width: 100%;
   grid-template-columns: 210px minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   min-height: 0;
 }
 #sj-palette:is([data-side='top'], [data-side='bottom']) #pal-grid {
   grid-column: 2;
-  grid-row: 1/4;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 24px);
-  align-content: start;
-  gap: 4px;
-}
-#sj-palette:is([data-side='top'], [data-side='bottom']) :is(.pal-row, .pal-loose) {
-  display: contents;
+  grid-row: 1/5;
 }
