@@ -28,6 +28,7 @@ import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
 import { SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { aiUpscale } from './sj-upscale.js';
+import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
@@ -153,6 +154,7 @@ function renderOverlay(){
   // The outline and handles are hidden while the selection is being moved, resized or rotated.
   const geometry=drag?.kind==='selection-transform'?null:doc.getSelectionGeometry({zoom:state.zoom});
   if(geometry){
+    if(doc.selection.outlined)drawMaskOutline(oc,doc.selection,state.zoom*Math.hypot(doc.selection.transform[0],doc.selection.transform[1]));
     oc.save();oc.lineWidth=1/state.zoom;oc.beginPath();geometry.corners.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.strokeStyle='#fff';oc.stroke();oc.strokeStyle='#333';oc.setLineDash([4/state.zoom,4/state.zoom]);oc.stroke();oc.setLineDash([]);
     const k=6/state.zoom;oc.fillStyle='#fff';oc.strokeStyle='#555';
     for(const [x,y] of geometry.handles){oc.fillRect(x-k/2,y-k/2,k,k);oc.strokeRect(x-k/2,y-k/2,k,k);}

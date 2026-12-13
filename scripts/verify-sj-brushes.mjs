@@ -58,7 +58,7 @@ export async function verifySjBrushes(page, check) {
         symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
-    check('the SJ brush library has at least sixty brushes in nine groups with unique ids and complete settings', unit.count >= 60 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Texture,Effects,Pixel,Stamps,Blend' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    check('the SJ brush library has at least ninety brushes in ten groups with unique ids and complete settings', unit.count >= 90 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
     const k = unit.kinds;
     check('TV static paints gray cells and Color static paints colored cells', k.staticGray && k.staticColor, k);
     check('the Pixel brush paints whole hard squares on a grid', k.grid, k);
@@ -146,6 +146,24 @@ export async function verifySjBrushes(page, check) {
     await page.locator('#dialog-alternate').click(); await frame();
     const removed = await page.evaluate(() => ({ current: paintApp.state.sjBrush, stored: localStorage.getItem('sj-brushes') }));
     check('a custom brush appears in the menu and can be deleted from the editor', listed.items === unit.count + 1 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
+    const surfaces = await page.evaluate(async () => {
+      const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke } = await import('/src/sj-brushes.js');
+      const paint = settings => {
+        const c = document.createElement('canvas'); c.width = 220; c.height = 90; const g = c.getContext('2d');
+        const stroke = createSjStroke(g, settings, { color: '#204080', size: 50, seed: 3 });
+        for (let t = 0; t <= 20; t++) stroke.move(30 + t * 8, 45, .5); stroke.end();
+        const data = g.getImageData(0, 0, 220, 90).data; let covered = 0, partial = 0;
+        for (let i = 3; i < data.length; i += 4) { if (data[i]) covered++; if (data[i] > 20 && data[i] < 235) partial++; }
+        return { url: c.toDataURL(), covered, partial };
+      };
+      const plain = paint({ spacing: 5, pressure: 0 });
+      const textures = BRUSH_TEXTURES.map(([id]) => paint({ spacing: 5, pressure: 0, grain: 50, texture: id }));
+      const clouds = SJ_BRUSHES.filter(brush => brush.group === 'Clouds'), puff = paint(clouds.find(brush => brush.id === 'soft-cloud'));
+      return { kinds: BRUSH_TEXTURES.length, distinct: new Set(textures.map(t => t.url)).size, thinner: textures.every(t => t.covered < plain.covered && t.covered > plain.covered * .15),
+        clouds: clouds.length, cloudsPaint: clouds.every(brush => paint(brush).covered > 200), soft: puff.partial > puff.covered * .5 };
+    });
+    check('every texture removes part of a stroke in its own pattern', surfaces.kinds === 7 && surfaces.distinct === 7 && surfaces.thinner, surfaces);
+    check('the Clouds group has at least ten brushes that paint, and a cloud puff is soft', surfaces.clouds >= 10 && surfaces.cloudsPaint && surfaces.soft, surfaces);
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
     await page.evaluate(async initial => { localStorage.removeItem('sj-brush-favorites'); if (initial.stored === null) localStorage.removeItem('sj-brushes'); else localStorage.setItem('sj-brushes', initial.stored);

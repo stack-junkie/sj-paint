@@ -1,8 +1,13 @@
 # Changelog
 
-Changes are grouped by version. New headings created by the version helper remain unreleased until publication.
+Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.16.0] - Unreleased
+## [0.16.1] - 2026-12-13
+
+- SJ brushes: a Clouds group with 11 cloud brushes on a new soft cloud puff tip, and 10 more texture brushes. A brush now has a Texture setting: paper, canvas weave, cloudy, fibers, halftone dots, cracks or stone. The library has 94 brushes in ten groups.
+- Magic wand: the selected area is hatched and its edge is drawn, so it is clear which pixels are selected.
+
+## [0.16.0] - 2026-12-13
 
 - Undo: history keeps only what each step changed, so many more steps fit in the same memory.
 - Paste: an image too large for the picture is offered at the largest size that fits. The picture memory limit is now 256 MiB.
@@ -16,12 +21,12 @@ Changes are grouped by version. New headings created by the version helper remai
 - SJ menu: an SJ Paint tools menu in the menu bar lists every SJ Paint tool by group.
 - SJ bar: it now holds a short set of shortcuts, can dock under the ribbon or on the left edge, and has an icon size setting from 16 to 48 px. Adjustments and filters moved to the SJ menu.
 
-## [0.15.0] - Unreleased
+## [0.15.0] - 2026-12-10
 
 - Layer masks: hide parts of a layer without erasing them. Add a mask, paint on it to hide and erase to show, then invert, apply or delete it.
 - Layer groups: put neighbouring layers in a group with its own visibility, opacity and name, and fold the group in the Layers panel.
 
-## [0.14.0] - Unreleased
+## [0.14.0] - Included in 0.15.0
 
 - PSD files: export the layers as a Photoshop document, and open 8-bit RGB PSD files with their layers.
 - ICO files: export a Windows icon with the standard sizes, and open icon files.
@@ -29,63 +34,63 @@ Changes are grouped by version. New headings created by the version helper remai
 - Pixel scale: scales the picture by a whole number with hard pixel edges.
 - Palette from picture: puts the picture's main colors in the custom colors.
 
-## [0.13.0] - Unreleased
+## [0.13.0] - Included in 0.15.0
 
 - History panel: a list of the undo steps by name. Click a step to go back or forward to it.
 - Snap shapes: with the toggle on, hold still at the end of a pencil or brush stroke to turn it into a clean line, arc, triangle, rectangle, polygon, circle or ellipse.
 
-## [0.12.0] - Unreleased
+## [0.12.0] - Included in 0.15.0
 
 - Line art fill: a fill that does not leak through small gaps in the lines, with options to expand under the lines and to read the lines from all layers.
 - Magic select: select an object, fill in the background behind it, and get the object back as a movable selection. Uses the optional local AI features.
 
-## [0.11.0] - Unreleased
+## [0.11.0] - Included in 0.15.0
 
 - Lock alpha: paint, fill and effects recolor what is on a layer without changing its shape.
 - Clip: a layer shows only where the layer below it has paint.
 
-## [0.10.0] - Unreleased
+## [0.10.0] - Included in 0.15.0
 
 - Layer blend modes: multiply, screen, overlay and 13 more, set from an SJ control in the Layers panel. SJ Paint projects store them. Saving a Paint project warns that it cannot.
 
-## [0.9.0] - Unreleased
+## [0.9.0] - Included in 0.15.0
 
 - Gradient tool: drag from the first color to the second. Linear, radial and reflected types, with an option to fade to transparent.
 - Symmetry for SJ brushes: left and right, top and bottom, four way, radial and kaleidoscope, with guides on the canvas.
 - The SJ bar keeps its options and the Customize button in view when the tool list is wider than the window.
 
-## [0.8.0] - Unreleased
+## [0.8.0] - Included in 0.15.0
 
 - SJ brushes: a new tool with 30 brushes in six groups (ink, paint, dry media, spray, stamps and effects), chosen from a menu with stroke samples.
 - Brush editor: change any brush setting, see a sample stroke and save the result as a custom brush.
 - Stabilizer: smooths shaky strokes made with SJ brushes.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - Included in 0.15.0
 
 - Vectorize to SVG: trace the picture or the selection into filled shapes and save an SVG file. Controls for colors, speck removal and smoothing, with a preview.
 - Coloring book filter: turn the picture into black line art, with an option for transparent paper.
 
-## [0.6.0] - Unreleased
+## [0.6.0] - Included in 0.15.0
 
 - SJ filters: blur, motion blur, sharpen, add noise, pixelate, emboss, find edges, outline, drop shadow and vignette. They use the same before and after dialog as the adjustments.
 
-## [0.5.0] - Unreleased
+## [0.5.0] - Included in 0.15.0
 
 - SJ adjustments: brightness and contrast, hue and saturation, temperature and tint, black and white, sepia, threshold and posterize. Each opens a dialog with before and after previews.
 - Reduce colors: bring the picture down to a chosen number of colors, from 2 to 256, with optional diffusion or pattern dither.
 - Adjustments change the selection when there is one, otherwise the active layer.
 
-## [0.4.0] - Unreleased
+## [0.4.0] - Included in 0.15.0
 
 - SJ Paint tools have their own compact bar below the Paint ribbon. Customize chooses which tools show in it and which are pinned to a quick bar beside Save, Undo and Redo. View > SJ Paint tools bar shows or hides it.
 - Magic wand, the first SJ Paint tool: click a color to select it. Options are tolerance, Contiguous, All layers, and New, Add and Subtract. Shift adds and Ctrl subtracts.
 
-## [0.3.7] - Unreleased
+## [0.3.7] - Included in 0.15.0
 
 - Copy and Cut give other apps the pixels as they look on the document background. Erased or empty areas no longer arrive transparent, which some apps showed as black.
 - Pasting a copied image back into SJ Paint keeps its transparent areas. A document with a transparent background still copies transparent pixels.
 
-## [0.3.6] - Unreleased
+## [0.3.6] - Included in 0.15.0
 
 - The selection outline and handles are hidden while a selection is moved, resized or rotated.
 - The app theme follows the system setting by default. Settings offers System, Dark and Light.
@@ -93,26 +98,26 @@ Changes are grouped by version. New headings created by the version helper remai
 - File > Import to canvas places an image file on the canvas, the same as Edit > Paste from file.
 - Brushes, the eraser, shapes and selections can start from the workspace just outside the canvas edge.
 
-## [0.3.5] - Unreleased
+## [0.3.5] - Included in 0.15.0
 
 - The text box can be moved by its border while typing.
 - Handles on the text box resize it from any side or corner. The text rewraps.
 - A rotate handle turns the text box to any angle. Hold Shift to snap to 15 degree steps.
 - The Windows display size query for the default canvas size waits up to 30 seconds instead of 15.
 
-## [0.3.4] - Unreleased
+## [0.3.4] - Included in 0.15.0
 
 - Size, Opacity and Tolerance sliders moved to the left edge of the canvas. The bar under the ribbon now appears only for the Text tool.
 - Dragging Size or Opacity shows the brush at its real size and opacity. A ring the size of the brush follows the pointer.
 - The Eraser has its own Opacity slider. Below 100% a stroke fades pixels instead of clearing them.
 
-## [0.3.3] - Unreleased
+## [0.3.3] - Included in 0.15.0
 
 - Shift+click a palette color to set Color 2, as in Microsoft Paint. Right-click still works.
 - Ctrl+B, Ctrl+I and Ctrl+U format the text being typed.
 - F12 opens Save as. Ctrl+Shift+S still works.
 
-## [0.3.2] - Unreleased
+## [0.3.2] - Included in 0.15.0
 
 - Paste at the top-left of the visible canvas instead of the canvas origin, so a paste while zoomed or scrolled lands in view.
 - Grow the canvas to fit the first image pasted into an untouched new document. Later pastes keep the canvas size. Paste, placement and growth cancel with Escape and share one Undo step.
