@@ -6,7 +6,7 @@ export async function verifyUpdateNotice(page, check) {
   try {
     const start = await notice();
     await page.evaluate(() => { localStorage.removeItem('sj-update-check'); localStorage.removeItem('sj-update-dismissed'); window.__bridge = window.paintDesktop; window.__update = { answer: { current: '0.16.0', available: true, version: '0.17.0' }, checks: 0, opened: 0 };
-      window.paintDesktop = { checkForUpdate: async () => { window.__update.checks++; if (window.__update.answer instanceof Error) throw window.__update.answer; return window.__update.answer; }, openUpdatePage: async () => { window.__update.opened++; return true; } }; });
+      window.paintDesktop = { setTitle: () => {}, checkForUpdate: async () => { window.__update.checks++; if (window.__update.answer instanceof Error) throw window.__update.answer; return window.__update.answer; }, openUpdatePage: async () => { window.__update.opened++; return true; } }; });
     const found = await page.evaluate(() => paintApp.checkForUpdates()); await frame();
     const shown = await notice();
     const layout = await page.evaluate(() => { const n = document.querySelector('#update-notice').getBoundingClientRect(), s = document.querySelector('.statusbar').getBoundingClientRect(); return n.bottom <= s.top + 1 && n.height > 0 && n.height < 50; });
