@@ -27,7 +27,7 @@ export async function verifySjTools(page, check) {
         old: m.loadSjLayout(store(JSON.stringify({ visible: false, bar: m.SJ_TOOLS.map(t => t.id), quick: ['wand'], seen: m.SJ_TOOLS.map(t => t.id) }))),
         kept: m.loadSjLayout(store(JSON.stringify({ version: 2, position: 'left', size: 99, bar: ['brightness', 'nope'], quick: [], seen: m.SJ_TOOLS.map(t => t.id) }))) }; });
     const bar = await page.evaluate(() => [...document.querySelectorAll('#sj-bar-items button')].map(b => b.getAttribute('aria-label')));
-    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'SJ Palette', 'Palette from picture', 'Pixel pen', 'Crunch recorder', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'pixel-pen', 'sj-palette', 'palette-from-picture', 'crunch-recorder', 'history']) &&
+    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'SJ Palette', 'Palette from picture', 'Pixel pen', 'Crunch recorder', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'crunch-recorder', 'history']) &&
       unit.fresh.position === 'top' && unit.fresh.size === 20, { bar, fresh: unit.fresh });
     check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 9 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
     check('a saved layout keeps its shortcuts and position, and an icon size out of range is clamped', same(unit.kept.bar, ['brightness']) && unit.kept.position === 'left' && unit.kept.size === 48, unit.kept);

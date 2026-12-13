@@ -25,7 +25,7 @@ const STORAGE_KEY = 'sj-tools';
 // Layouts saved before version 2 had every tool on the bar. Those bars are replaced with the short default.
 const LAYOUT_VERSION = 2;
 export const SJ_GROUPS = [...new Set(SJ_TOOLS.map(tool => tool.group))];
-export const SJ_DEFAULT_BAR = ['sj-brush', 'pixel-pen', 'wand', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'crunch-recorder', 'history'];
+export const SJ_DEFAULT_BAR = ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'crunch-recorder', 'history'];
 export const SJ_ICON_SIZE = { min: 16, max: 48, initial: 20 };
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
 const iconSize = value => Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(SJ_ICON_SIZE.max, Math.max(SJ_ICON_SIZE.min, Math.round(Number(value)))) : SJ_ICON_SIZE.initial;
