@@ -154,7 +154,17 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .crunch-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
 .crunch-row button{border:1px solid var(--border);padding:5px 12px;min-height:30px}
 #crunch-status{color:var(--muted)}
-/* Update notice (issue #73). */
+/* About and startup updates */
+#dialog:has(.about-paint){width:360px;text-align:center}
+#dialog:has(.about-paint) h2{padding:118px 24px 0;font-size:22px;font-weight:600}
+#dialog:has(.about-paint) .dialog-content{padding-top:4px}
+.about-paint img{position:absolute;top:24px;left:calc(50% - 42px)}
+.about-paint p{margin:0}
+.about-paint p:first-of-type{color:var(--muted);margin-bottom:20px}
+#dialog:has(.update-prompt){width:500px}
+#dialog:has(.update-prompt) footer{flex-wrap:wrap}
+#dialog:has(.update-prompt) footer button{padding-inline:12px}
+.update-prompt p{margin:10px 0 0}
 .update-notice{display:flex;align-items:center;gap:10px;flex-shrink:0;padding:5px 10px;background:var(--panel);border-top:1px solid var(--border)}
 .update-notice[hidden],.update-notice button[hidden],.settings-update button[hidden]{display:none}
 .update-notice span{flex:1}

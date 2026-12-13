@@ -1,5 +1,6 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
+import appLogo from '../assets/sj-paint.png';
 import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js';
 import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
@@ -567,11 +568,11 @@ $('#layer-list').addEventListener('change',safe(e=>{const id=e.target.dataset?.g
 $('#layer-list').addEventListener('dblclick',safe(async e=>{const row=e.target.closest('[data-layer]');if(row)await renameLayer(row.dataset.layer);}));
 
 let activeDialog=null;
-async function dialog(title,body,submit='OK',alternate=null){
+async function dialog(title,body,submit='OK',alternate=null,cancel='Cancel'){
   closeMenu();activeDialog?.finish(null);
   const d=$('#dialog');
   d.setAttribute('aria-labelledby','dialog-title');
-  d.innerHTML=`<form method="dialog"><h2 id="dialog-title">${esc(title)}</h2><div class="dialog-content">${body}</div><footer><button type="button" id="dialog-cancel">Cancel</button>${alternate?`<button type="button" id="dialog-alternate">${esc(alternate)}</button>`:''}<button class="accent" type="submit">${esc(submit)}</button></footer></form>`;
+  d.innerHTML=`<form method="dialog"><h2 id="dialog-title">${esc(title)}</h2><div class="dialog-content">${body}</div><footer>${cancel?`<button type="button" id="dialog-cancel">${esc(cancel)}</button>`:''}${alternate?`<button type="button" id="dialog-alternate">${esc(alternate)}</button>`:''}<button class="accent" type="submit">${esc(submit)}</button></footer></form>`;
   const form=d.querySelector('form');
   return new Promise(resolve=>{
     const owner={finish(result){
@@ -583,7 +584,7 @@ async function dialog(title,body,submit='OK',alternate=null){
     // earlier dialog must never submit or cancel its replacement.
     form.onsubmit=e=>{e.preventDefault();owner.finish(Object.fromEntries(new FormData(form)));};
     d.oncancel=e=>{e.preventDefault();owner.finish(null);};
-    form.querySelector('#dialog-cancel').onclick=()=>owner.finish(null);
+    if(cancel)form.querySelector('#dialog-cancel').onclick=()=>owner.finish(null);
     if(alternate)form.querySelector('#dialog-alternate').onclick=()=>owner.finish({alternate:true});
     d.showModal();
   });
@@ -807,6 +808,7 @@ const actions={
   properties:async()=>{if(await imageProperties({doc,fileInfo:currentFileInformation(),dialog,getDisplayMetrics:window.paintDesktop?.primaryDisplayMetrics,units:state.measurementUnits,onUnitsChange:units=>{state.measurementUnits=units;}}))fit();},
   'update-download':downloadUpdate,
   'update-dismiss':()=>{const version=$('#update-notice').dataset.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;},
+  about:()=>dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>`,'Close',null,null),
   settings:async()=>{const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label><p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
     const now=$('#update-check-now');
     if(now){
@@ -836,7 +838,7 @@ const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||v
 const menus={
   ai:[['Remove background','remove-background'],['Object select','object-select'],null,...Object.values(releaseCapabilities.generation).map(value=>[value.title,value.action]),null,['Set up local AI','ai-setup']],
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
-  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E']],
+  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
   view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
@@ -844,7 +846,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
 // One dialog serves every SJ adjustment: before and after previews, the effect's controls, Apply and Cancel.
 async function openEffect(fx){
   if(!doc.activeLayer.visible){toast('Show the active layer before changing it.');return;}
@@ -895,17 +897,31 @@ async function downloadUpdate(){
   else updateStatus('Could not download or verify the update. Try again.',true);
 }
 const updateCheckOn=()=>localStorage.getItem('sj-update-check')!=='off';
-async function checkForUpdates({manual=false}={}){
+async function promptForUpdate(found){
+  // A slow startup check must not replace an open dialog or interrupt a stroke.
+  if(activeDialog||document.querySelector('dialog[open]')||fileOperation||menuAnchor||
+    activePointerId!==null||textEditor||pendingShape||curve||polygon.length)return;
+  const choice=await dialog('SJ Paint update available',
+    `<div class="update-prompt">SJ Paint ${esc(found.version)} is available. You have ${esc(found.current)}.
+      <p class="hint">Download and verify the update now, or get it later from Settings.</p></div>`,
+    'Download update','Skip this version','Remind me later');
+  if(choice?.alternate)actions['update-dismiss']();
+  else if(choice)await downloadUpdate();
+  else $('#update-notice').hidden=true;
+}
+async function checkForUpdates({manual=false,startup=false}={}){
   if(downloadingUpdate||!window.paintDesktop?.checkForUpdate)return null;
   let found;
   try{found=await window.paintDesktop.checkForUpdate();}catch{return null;}
   if(downloadingUpdate||!found||typeof found.version!=='string'||!/^\d+\.\d+\.\d+$/.test(found.version))return null;
   const notice=$('#update-notice');
+  if(startup&&!updateCheckOn())return found;
   if(found.available&&(manual||localStorage.getItem('sj-update-dismissed')!==found.version)){
     notice.dataset.version=found.version;
     updateStatus(found.canDownload?`${PROJECT.productName} ${found.version} is available. You have ${found.current}.`:
       `Version ${found.version} is available. No verified package for this system yet.`,found.canDownload);
     notice.hidden=false;
+    if(startup&&found.canDownload)await promptForUpdate(found);
   }
   else if(!found.available)notice.hidden=true;
   return found;
@@ -1174,4 +1190,4 @@ $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.tar
 renderSjTools();render();requestAnimationFrame(fit);
 // Expose the document only in development for focused browser workflow checks.
 if(import.meta.env.DEV)window.paintApp={doc,state,actions,setZoom,checkForUpdates};
-if(updateCheckOn())void checkForUpdates();
+if(updateCheckOn())void safe(()=>checkForUpdates({startup:true}))();

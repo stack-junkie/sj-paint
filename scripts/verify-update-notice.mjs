@@ -1,3 +1,5 @@
+import { VERSION } from '../src/version.js';
+
 // The update notice and its setting. The desktop bridge is replaced, so no network is used.
 export async function verifyUpdateNotice(page, check) {
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -9,6 +11,33 @@ export async function verifyUpdateNotice(page, check) {
       window.paintDesktop = { setTitle: () => {}, checkForUpdate: async () => { window.__update.checks++; if (window.__update.answer instanceof Error) throw window.__update.answer; return window.__update.answer; }, onUpdateProgress: cb => { window.__update.progress = cb; return () => { delete window.__update.progress; }; },
         downloadUpdate: async (...args) => { if (!args.length) window.__update.downloads++; window.__update.progress(45); return new Promise(resolve => { window.__update.done = resolve; }); },
         cancelUpdate: () => window.__update.done('canceled') }; });
+    await page.locator('[data-menu="file"]').click();
+    await page.locator('[data-command="about"]').click();
+    const about = await page.evaluate(async () => {
+      const logo = document.querySelector('.about-paint img');
+      await logo.decode();
+      return { logo: logo.naturalWidth, title: document.querySelector('#dialog-title').textContent, lines: [...document.querySelectorAll('.about-paint p')].map(p => p.textContent) };
+    });
+    check('About displays the app logo, current version and project credit', about.logo > 0 && about.title === 'SJ Paint' &&
+      about.lines.join('|') === 'Version ' + VERSION + '|SJ Paint is a Stack-Junkie.com project', about);
+    await page.locator('#dialog button[type="submit"]').click();
+    const startup = async () => {
+      await page.evaluate(() => { void paintApp.checkForUpdates({ startup: true }); });
+      await page.locator('#dialog[open] .update-prompt').waitFor({ timeout: 3000 });
+    };
+    await startup();
+    await page.locator('#dialog-cancel').click(); await frame();
+    check('Remind me later clears this prompt without skipping the release', (await notice()).hidden &&
+      await page.evaluate(() => !localStorage.getItem('sj-update-dismissed') && !window.__update.downloads));
+    await startup();
+    await page.locator('#dialog button[type="submit"]').click(); await frame();
+    check('The startup prompt can download the update', /45%/.test((await notice()).text));
+    await page.locator('[data-action="update-download"]').click(); await frame();
+    await startup();
+    await page.locator('#dialog-alternate').click(); await frame();
+    await page.evaluate(() => paintApp.checkForUpdates({ startup: true })); await frame();
+    check('Skip this version suppresses the next prompt for that version', (await notice()).hidden && !await page.locator('#dialog[open]').count());
+    await page.evaluate(() => { localStorage.removeItem('sj-update-dismissed'); window.__update.downloads = 0; });
     const found = await page.evaluate(() => paintApp.checkForUpdates()); await frame();
     const shown = await notice();
     const layout = await page.evaluate(() => { const n = document.querySelector('#update-notice').getBoundingClientRect(), s = document.querySelector('.statusbar').getBoundingClientRect(); return n.bottom <= s.top + 1 && n.height > 0 && n.height < 50; });
@@ -50,7 +79,7 @@ export async function verifyUpdateNotice(page, check) {
     check('Settings can check now, and turns the startup check off and on', box === true && manual.result === 'Version 0.18.0 is available.' && manual.notice && off.stored === 'off' && off.hidden && remembered === false &&
       await page.evaluate(() => localStorage.getItem('sj-update-check')) === null, { box, manual, off, remembered });
   } finally {
-    if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
+    if (await page.locator('#dialog[open]').count()) await page.keyboard.press('Escape');
     await page.evaluate(saved => { window.paintDesktop = window.__bridge; if (window.paintDesktop === undefined) delete window.paintDesktop; delete window.__bridge; delete window.__update; document.querySelector('#update-notice').hidden = true;
       for (const [key, value] of [['sj-update-check', saved.check], ['sj-update-dismissed', saved.dismissed]]) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); }, saved);
     await frame();
