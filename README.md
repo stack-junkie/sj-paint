@@ -8,7 +8,7 @@ Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. Th
 
 ## Install
 
-Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. There is no automatic update; install a newer release over the old one.
+Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. For updates, open **Settings > Check now** and select **Download**. Choose the installer or portable archive. SJ Paint checks the file size and SHA-256, then shows the package in Downloads. Save your work and close SJ Paint before installing or extracting it.
 
 Releases can be behind `main`. To get everything listed below, [run from source](#run-from-source).
 
@@ -167,7 +167,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Platform**
 
 - Linux support.
-- Update notice: at startup the app asks GitHub whether a newer release exists and shows a notice with a Download button. It installs nothing. Settings turns the check off.
+- At startup, SJ Paint checks GitHub for a newer release. Download it from the notice above the status bar. You can turn off startup checks in Settings and still check manually.
 
 ## License
 

@@ -4,6 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.17.0] - Unreleased
 
+- Download and verify Windows and Linux updates directly from Settings or the startup notice.
 - SJ Palette saves named palettes, imports color sets and generates shades. Palette from picture now previews exact or representative colors and leaves the ribbon alone.
 - Added 60 SJ brushes, 23 textures, custom tips from selections, two-tip brushes, palette sampling, recent brushes and subject search.
 

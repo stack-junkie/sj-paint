@@ -43,6 +43,13 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('paint:close-requested', listener);
   },
   checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
-  openUpdatePage: () => ipcRenderer.invoke('paint:open-update-page'),
+  downloadUpdate: () => ipcRenderer.invoke('paint:download-update'),
+  cancelUpdate: () => ipcRenderer.invoke('paint:cancel-update'),
+  onUpdateProgress: callback => {
+    if (typeof callback !== 'function') throw new TypeError('A progress callback is required.');
+    const listener = (_event, percent) => callback(percent);
+    ipcRenderer.on('paint:update-progress', listener);
+    return () => ipcRenderer.removeListener('paint:update-progress', listener);
+  },
   finishClose: (request) => ipcRenderer.invoke('paint:finish-close', request),
 }));

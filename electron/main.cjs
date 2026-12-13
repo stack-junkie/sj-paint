@@ -10,6 +10,7 @@ const { createDisplayMetrics } = require('./display-metrics.cjs');
 const { createAiController } = require('./ai-controller.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
 const { createUpdateCheck } = require('./update-check.cjs');
+const { downloadPackage } = require('./update-download.cjs');
 const PROJECT = require('../src/project-format.json');
 
 app.setName(PROJECT.productName);
@@ -23,6 +24,7 @@ const entryUrl = pathToFileURL(entry).href;
 const hidden = process.argv.includes('--hidden');
 let mainWindow;
 let dialogBusy = false;
+let updateDownload = null;
 let closeRequest = null;
 const fileTargets = new FileTargets();
 const saveFile = createFileSaver({ getWindow: () => mainWindow, dialog, fileTargets });
@@ -190,14 +192,34 @@ function registerHandlers() {
       filters: [{ name: `${PROJECT.productName} project`, extensions: [PROJECT.extension] }],
     }, JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
   }));
-  // The update check reads the public release list. The renderer gets a version number, never a URL,
-  // and the only page that can be opened is the release page the check itself found.
   handle('check-for-update', () => updateCheck.check());
-  handle('open-update-page', async () => {
-    const page = updateCheck.page();
-    if (!page) return false;
-    await shell.openExternal(page);
-    return true;
+  handle('cancel-update', () => { updateDownload?.abort(); });
+  handle('download-update', async () => {
+    const choices = updateCheck.packages(), owner = mainWindow;
+    if (updateDownload || !choices.length) return 'failed';
+    // Only a native choice can start a download. Keep paths and URLs out of IPC.
+    const { response } = await withDialog(() => dialog.showMessageBox(owner, {
+      type: 'question', title: 'Download SJ Paint', message: 'Choose an update package',
+      detail: 'SJ Paint will verify the file and show it in Downloads. Save your work and close SJ Paint before installing.',
+      buttons: [...choices.map(asset => asset.label), 'Cancel'], cancelId: choices.length, defaultId: 0,
+    }));
+    if (!choices[response] || owner.isDestroyed()) return 'canceled';
+    const controller = updateDownload = new AbortController();
+    try {
+      const file = await downloadPackage(choices[response], {
+        fetch, downloads: app.getPath('downloads'),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)]),
+        progress(percent) {
+          if (!owner.isDestroyed()) owner.webContents.send('paint:update-progress', percent);
+        },
+      });
+      if (!owner.isDestroyed()) shell.showItemInFolder(file);
+      return 'saved';
+    } catch {
+      return controller.signal.aborted ? 'canceled' : 'failed';
+    } finally {
+      updateDownload = null;
+    }
   });
   handle('set-title', (title) => {
     if (typeof title !== 'string' || title.length > 500 || /[\u0000-\u001f]/.test(title)) throw new Error('Invalid title.');
@@ -276,6 +298,7 @@ function createWindow() {
     owner.webContents.send('paint:close-requested', closeRequest.requestId);
   });
   owner.on('closed', () => {
+    updateDownload?.abort();
     void fontCatalog.cancel();
     void displayMetrics.cancel();
     void localAi.releaseOwned();
