@@ -25,6 +25,7 @@
     "test:document-metadata": "node scripts/verify-text-workflows.mjs document-metadata file-information properties-default",
     "version:check": "node scripts/version.mjs check",
     "version:bump": "node scripts/version.mjs bump",
+    "version:release": "node scripts/version.mjs release",
     "hooks:install": "node scripts/install-hooks.mjs",
     "archive:linux": "sh scripts/archive-linux.sh",
     "installer:linux": "sh scripts/package-linux-installer.sh",

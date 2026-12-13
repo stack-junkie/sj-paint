@@ -22,6 +22,7 @@ SJ Paint is a desktop app only. Do not build, serve, publish or document a web o
 - Every change has a GitHub issue. Work on a branch and open a pull request that links the issue with `Closes #<n>` or `Part of #<n>`. Do not commit to `main`.
 - Use Conventional Commit subjects and PR titles.
 - A pull request that changes `src/` or `electron/` bumps the version once with `npm run version:bump -- <semver>` and adds a changelog entry.
+- Before a release is tagged, confirm the version is bumped past the last release tag, the changelog heading for it carries the release date and lists every change, and the release notes exist. `npm run version:release` checks this.
 - Run the checks that fit the change: `npm run version:check`, `npm run test:files`, `npm test`, `npm run build`. Report only checks you ran, with their results.
 - Details are in `CONTRIBUTING.md`.
 

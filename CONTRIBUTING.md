@@ -62,6 +62,14 @@ Then describe the change under the new heading in `CHANGELOG.md`. CI checks this
 
 The owner creates releases. CI builds the Windows installer and zip and the Linux `.deb` and tarball as workflow artifacts, each with a `.sha256` file.
 
+Before a release, in a pull request:
+
+- `VERSION` is newer than the last release tag. `npm run version:bump -- <semver>` sets it everywhere.
+- The `CHANGELOG.md` heading for that version has the release date, `## [<VERSION>] - YYYY-MM-DD`, and lists every change since the last release.
+- `docs/releases/v<VERSION>.md` holds the release notes.
+
+`npm run version:release` checks all three, and the Release workflow refuses to publish without them.
+
 To publish, wait for CI on `main` to pass, then run the **Release** workflow from the Actions tab on `main`. It tags `v<VERSION>` and attaches the packages CI built for that commit. It uses `docs/releases/v<VERSION>.md` as the notes if the file exists.
 
 ## Code rules

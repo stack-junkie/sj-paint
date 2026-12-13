@@ -80,6 +80,16 @@ function checkPullRequest(base) {
   console.log(`Version ${version} is consistent${material.length ? ` across ${material.length} runtime change(s) since ${previous}` : ''}.`);
 }
 
+// A release needs a dated changelog heading with at least one entry, and release notes.
+function checkRelease() {
+  const { version, data } = check(readWorking);
+  const heading = data['CHANGELOG.md'].match(new RegExp(`^## \\[${escape(version)}\\] - (.*)$`, 'm'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(heading?.[1] ?? '')) throw new Error(`Set the release date on the [${version}] heading in CHANGELOG.md, as "## [${version}] - YYYY-MM-DD".`);
+  if (!/^[-*] \S/m.test(section(data['CHANGELOG.md'], version))) throw new Error(`Add a changelog entry under [${version}].`);
+  try { readWorking(`docs/releases/v${version}.md`); } catch { throw new Error(`Add release notes in docs/releases/v${version}.md.`); }
+  console.log(`Version ${version} is ready to release.`);
+}
+
 function bump(version) {
   if (!semver.test(version ?? '')) throw new Error('Usage: node scripts/version.mjs bump <semver>');
   const current = check(readWorking);
@@ -111,11 +121,12 @@ function bump(version) {
 
 try {
   const [command = 'check', argument, ...extra] = process.argv.slice(2);
-  if (extra.length || (!['bump', 'pr'].includes(command) && argument !== undefined)) throw new Error('Usage: node scripts/version.mjs check|bump <semver>|pr <base-ref>');
+  if (extra.length || (!['bump', 'pr'].includes(command) && argument !== undefined)) throw new Error('Usage: node scripts/version.mjs check|release|bump <semver>|pr <base-ref>');
   if (command === 'check') console.log(`Version ${check(readWorking).version} is consistent.`);
   else if (command === 'pr') checkPullRequest(argument);
   else if (command === 'bump') bump(argument);
-  else throw new Error('Usage: node scripts/version.mjs check|bump <semver>|pr <base-ref>');
+  else if (command === 'release') checkRelease();
+  else throw new Error('Usage: node scripts/version.mjs check|release|bump <semver>|pr <base-ref>');
 } catch (error) {
   console.error(`Version check failed: ${error.message}`);
   process.exitCode = 1;

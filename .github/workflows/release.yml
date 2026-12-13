@@ -21,6 +21,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
+          node scripts/version.mjs release
           version=$(cat VERSION)
           case "$version" in ''|*[!0-9A-Za-z.+-]*) echo 'Invalid VERSION' >&2; exit 1;; esac
           tag="v$version"
