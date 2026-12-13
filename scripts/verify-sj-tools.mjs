@@ -34,7 +34,7 @@ export async function verifySjTools(page, check) {
     await page.locator('[data-menu="sj"]').click(); await frame();
     const menu = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu button')].map(b => [b.textContent.trim(), b.dataset.command]), headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent),
       icons: [...document.querySelectorAll('#menu .menu-glyph svg')].length, inMenubar: Boolean(document.querySelector('.menubar [data-menu="sj"] .sj-badge')), fits: document.querySelector('#menu').getBoundingClientRect().right <= innerWidth }));
-    check('the SJ menu in the menu bar lists every SJ Paint tool by group with its icon', menu.inMenubar && menu.fits && same(menu.items.slice(0, unit.tools.length), unit.tools) && same(menu.headings, [...unit.groups, 'SJ bar']) && menu.icons === unit.tools.length, menu);
+    check('the SJ menu in the menu bar lists every SJ Paint tool by group with its icon', menu.inMenubar && menu.fits && same(menu.items.slice(0, unit.tools.length), unit.tools) && same(menu.headings, [...unit.groups, 'SJ bar', 'Workspace']) && menu.items.at(-1)[1] === 'reset-viewports' && menu.icons === unit.tools.length, menu);
     await page.locator('#menu [data-command="fx-brightness"]').click(); await frame();
     const fromMenu = await page.evaluate(() => document.querySelector('#dialog').open && document.querySelector('#dialog-title').textContent);
     await page.locator('#dialog-cancel').click(); await frame();

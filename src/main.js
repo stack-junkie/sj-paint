@@ -722,6 +722,7 @@ async function resizeDialog(){
 const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
 const actions={
   'sj-palette':sjPalette.toggle,
+  'reset-viewports':()=>{sjPalette.resetPanels();render();toast('Panel layout reset.');},
   'selection-brush':()=>{
     if(!doc.selection){toast('Make a selection first.');return;}
     return openBrushEditor(selectionTip(doc.selectionCanvas()));
@@ -760,7 +761,7 @@ const actions={
   'rotate-right':()=>doc.rotate(90),'rotate-left':()=>doc.rotate(-90),'rotate-180':()=>doc.rotate(180),
   'rotate-custom':async()=>{const v=await dialog('Custom rotate','<label>Angle in degrees<input name="angle" type="number" min="-360" max="360" step=".1" value="0" required></label>');if(v)doc.rotate(+v.angle);},
   'flip-horizontal':()=>doc.flip(true),'flip-vertical':()=>doc.flip(false),
-  layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;sjPalette.layersChanged();render();},
+  layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;sjPalette.panelsChanged();render();},
   'sj-snap':()=>{state.sjSnap=!state.sjSnap;toast(state.sjSnap?'Snap shapes on. Hold still at the end of a stroke to clean it up.':'Snap shapes off');render();},
   'group-layer':()=>{commitText();finishPending();if(!doc.groupLayer())toast('This layer is already in a group. Move it up or down to take it out.');},
   'mask-add':()=>{commitText();finishPending();const selected=Boolean(doc.selection);if(doc.addLayerMask(doc.activeLayerId,{fromSelection:selected})){doc.maskEditing=!selected;toast(selected?'Mask added from the selection.':'Editing the mask: paint to hide, erase to show.');}},
@@ -768,7 +769,7 @@ const actions={
   'mask-invert':()=>{commitText();finishPending();doc.invertLayerMask();},
   'mask-apply':()=>{commitText();finishPending();doc.removeLayerMask(doc.activeLayerId,{apply:true});},
   'mask-delete':()=>{commitText();finishPending();doc.removeLayerMask();},
-  history:()=>{state.history=!state.history;$('#history-panel').hidden=!state.history;render();},
+  history:()=>{state.history=!state.history;$('#history-panel').hidden=!state.history;sjPalette.panelsChanged();render();},
   'history-step':(_e,step)=>{if(canvasResize.cancel()||cancelPointerInteraction())return;commitText();doc.historyJump(step);},
   'add-layer':()=>doc.addLayer(),'delete-layer':()=>doc.deleteLayer(),'duplicate-layer':()=>doc.duplicateLayer(),'merge-layer':()=>doc.mergeDown(),'layer-up':()=>doc.moveLayer(doc.activeLayerId,1),'layer-down':()=>doc.moveLayer(doc.activeLayerId,-1),'rename-layer':()=>renameLayer(),
   'toggle-layer':()=>doc.setLayer(doc.activeLayerId,{visible:!doc.activeLayer.visible}),
@@ -832,7 +833,7 @@ const actions={
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},
 };
 // The SJ menu lists every SJ Paint tool by group, whatever the SJ bar shows.
-const sjMenuEntries=()=>[...SJ_GROUPS.flatMap(group=>[['',group],...SJ_TOOLS.filter(t=>t.group===group).map(t=>[t.label,t.tool?`tool:${t.tool}`:t.action,'',t.icon])]),['','SJ bar'],['Show the SJ bar','sj-bar'],['Customize the SJ bar','sj-customize']];
+const sjMenuEntries=()=>[...SJ_GROUPS.flatMap(group=>[['',group],...SJ_TOOLS.filter(t=>t.group===group).map(t=>[t.label,t.tool?`tool:${t.tool}`:t.action,'',t.icon])]),['','SJ bar'],['Show the SJ bar','sj-bar'],['Customize the SJ bar','sj-customize'],['','Workspace'],['Reset viewports to default','reset-viewports']];
 // Serialized Paint menu order; labels and preview choices share this inventory.
 const shapeStyles=[['none','No'],['solid','Solid'],['crayon','Crayon'],['marker','Marker'],['oil','Oil brush'],['natural-pencil','Natural pencil'],['watercolor','Watercolor brush']];
 const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||value==='solid'?`${title} ${kind==='outline'?'outline':'fill'}`:title,`${kind}:${value}`]);
@@ -847,7 +848,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
 // One dialog serves every SJ adjustment: before and after previews, the effect's controls, Apply and Cancel.
 async function openEffect(fx){
   if(!doc.activeLayer.visible){toast('Show the active layer before changing it.');return;}

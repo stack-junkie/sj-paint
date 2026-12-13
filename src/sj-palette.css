@@ -1,24 +1,3 @@
-#palette-dock {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: none;
-}
-#palette-dock:has(#sj-palette:not([hidden])) {
-  width: min(296px, 55vw);
-}
-#palette-dock .layers-panel {
-  flex: 1;
-  min-height: 0;
-}
-#palette-dock:has(#sj-palette:not([hidden])) #layers-panel:not([hidden]) {
-  flex: 0 0 auto;
-  width: 100%;
-  height: 44%;
-  max-height: 70%;
-  min-height: 80px;
-  resize: vertical;
-}
 #sj-palette {
   display: flex;
   flex: 1;
@@ -179,9 +158,6 @@
   #sj-palette .pal-line {
     flex-wrap: wrap;
   }
-  #palette-dock:has(#sj-palette:not([hidden])) {
-    width: min(260px, 68vw);
-  }
 }
 
 #sj-brush-pick.uses-palette::before {
@@ -227,19 +203,6 @@
   :is(.pal-line:not(#pal-chooser, #pal-pages), [data-pal='done'], [data-pal='more'], #pal-more, #pal-grid strong) {
   display: none;
 }
-#sj-palette[data-side] .panel-title {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-#sj-palette[data-side] .panel-title:active {
-  cursor: grabbing;
-}
-#sj-palette[data-side] .panel-title strong::before {
-  content: '⠿';
-  color: var(--muted);
-  margin-right: 6px;
-}
 #sj-palette[data-side] #pal-position {
   flex: 0 0 70px;
 }
@@ -261,24 +224,12 @@
 #sj-palette[data-side] #pal-pages button {
   padding-inline: 2px;
 }
-#sj-palette[data-side='float'] {
-  position: fixed;
-  z-index: 35;
-  height: 226px;
-  min-width: 212px;
-  min-height: 160px;
-  max-width: 85vw;
-  max-height: 70vh;
-  resize: both;
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-}
 #sj-palette:is([data-side='top'], [data-side='bottom']) {
   display: grid;
   width: 100%;
   grid-template-columns: 210px minmax(0, 1fr);
   grid-template-rows: auto auto auto;
-  max-height: 132px;
+  min-height: 0;
 }
 #sj-palette:is([data-side='top'], [data-side='bottom']) #pal-grid {
   grid-column: 2;
@@ -290,12 +241,4 @@
 }
 #sj-palette:is([data-side='top'], [data-side='bottom']) :is(.pal-row, .pal-loose) {
   display: contents;
-}
-#pal-drop-preview {
-  position: fixed;
-  z-index: 40;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border: 2px solid var(--accent);
-  border-radius: 6px;
 }

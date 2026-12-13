@@ -1,4 +1,4 @@
-import { nearEdge } from '../src/palette-window.js';
+import { nearEdge, splitSizes } from '../src/panel-layout.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
@@ -115,4 +115,11 @@ test('the swatch window snaps to the nearest workspace edge and floats in the mi
   const bounds={left:0,top:200,right:800,bottom:600};
   assert.deepEqual([[0,400],[790,400],[420,210],[420,590],[300,350]].map(([x,y])=>nearEdge(x,y,bounds)),
     ['left','right','top','bottom','float']);
+});
+
+test('panel dividers preserve shared space and leave both panes reachable',()=>{
+  assert.deepEqual(splitSizes(200,300,40,90),[240,260]);
+  assert.deepEqual(splitSizes(200,300,800,90),[410,90]);
+  assert.deepEqual(splitSizes(200,300,-800,90),[90,410]);
+  assert.deepEqual(splitSizes(60,60,90,90),[60,60]);
 });

@@ -1,5 +1,6 @@
 import './sj-palette.css';
-import { paletteWindow } from './palette-window.js';
+import './panel-layout.css';
+import { panelLayout } from './panel-layout.js';
 import { histogram } from './palette-extract.js';
 import { hex, parseList, color, shades, expand, appendRows, total, loose, moveSwatch } from './palette.js';
 import { importPalette, serializePalette } from './palette-import.js';
@@ -36,12 +37,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     <div class="pal-line"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
     <div class="pal-line">${button('select', 'Select colors')}${button('clear', 'Clear selection')}</div>
     <div id="pal-error" role="status"></div>`;
-  const dock = document.createElement('div');
-  dock.id = 'palette-dock';
-  const layers = document.querySelector('#layers-panel');
-  layers.before(dock);
-  dock.append(layers, panel);
-  const layout = paletteWindow(panel, dock, render);
+  const layout = panelLayout(panel, state);
   function brushModeChanged() {
     const pick = document.querySelector('#sj-brush-pick');
     if (!pick) return;
@@ -86,10 +82,6 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   function show(value = true) {
     panel.hidden = !value;
     layout.visibility();
-    if (value && innerWidth < 700 && state.layers) {
-      state.layers = false;
-      layers.hidden = true;
-    }
     render();
   }
   function reset(focus) {
@@ -775,8 +767,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     },
     picture,
     brushColors,
-    layersChanged: () => {
-      if (state.layers && innerWidth < 700) panel.hidden = true;
-    },
+    panelsChanged: layout.visibility,
+    resetPanels: layout.reset,
   };
 }

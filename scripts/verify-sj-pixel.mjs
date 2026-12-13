@@ -75,6 +75,23 @@ export async function verifySjPixel(page, check) {
     }
     await page.locator('[data-pal="builder"]').click(); await frame();
     check('Edit returns to the palette builder', await page.locator('[data-pal="add"]').isVisible());
+    const layers = page.locator('.layers-group [data-action="layers"]');
+    const opened = !await page.locator('#layers-panel').isVisible();
+    if (opened) await layers.click();
+    await frame();
+    const split = page.locator('[data-dock="right"] .pane-split:not(.pane-depth)').first();
+    const originalHeight = (await page.locator('#layers-panel').boundingBox()).height;
+    await split.press('ArrowDown'); await frame();
+    check('The divider resizes Layers and the palette together', (await page.locator('#layers-panel').boundingBox()).height > originalHeight);
+    await page.locator('#layers-panel .pane-toggle').click(); await frame();
+    const floating = await page.locator('#layers-panel.floating-pane').count();
+    await page.locator('#layers-panel .pane-toggle').click(); await frame();
+    check('Layers floats and returns to the last dock', floating === 1 && await page.locator('[data-dock="right"] #layers-panel').isVisible());
+    await page.locator('#sj-palette .pane-toggle').click();
+    await page.locator('[data-menu="sj"]').click();
+    await page.locator('[data-command="reset-viewports"]').click(); await frame();
+    check('Reset restores the builder and leaves its colors intact', await page.locator('[data-dock="right"] #pal-grid [data-pos]').count() === 2);
+    if (opened) await layers.click();
     await page.locator('[data-pal="close"]').click();
   } finally {
     await page.evaluate(async saved => { if (saved.colors === null) localStorage.removeItem('paint-colors'); else localStorage.setItem('paint-colors', saved.colors);
