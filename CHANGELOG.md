@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.16.1] - 2026-12-13
+
+- Magic wand: the selected area is hatched and its edge is drawn, so it is clear which pixels are selected.
+
 ## [0.16.0] - 2026-12-13
 
 - Undo: history keeps only what each step changed, so many more steps fit in the same memory.

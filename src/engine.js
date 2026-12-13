@@ -83,8 +83,9 @@ export function maskedCanvas(source, mask, matte) {
   context(result).putImageData(image, 0, 0);
   return result;
 }
-function makeSelection({ canvas, mask, layerId, transform = translation(0, 0) }) {
-  const selected = { canvas, mask, layerId, transform: matrix(transform) };
+// `outlined` selections come from the magic wand. The editor draws the edge of their mask, not only their frame.
+function makeSelection({ canvas, mask, layerId, transform = translation(0, 0), outlined = false }) {
+  const selected = { canvas, mask, layerId, transform: matrix(transform), outlined: Boolean(outlined) };
   // Compatibility views for existing integrations. Geometry has one canonical owner.
   for (const key of ['x', 'y', 'width', 'height']) {
     Object.defineProperty(selected, key, { enumerable: true, get() { return selectionGeometry(this).bounds[key]; } });
@@ -773,7 +774,7 @@ export class PaintDocument extends EventTarget {
           const px = Math.floor((x+.5)*source.canvas.width/frame.frameWidth), py = Math.floor((y+.5)*source.canvas.height/frame.frameHeight);
           if (px < source.canvas.width && py < source.canvas.height) mask[y*baseWidth+x] = source.mask?.[py*source.canvas.width+px] ?? 1;
         }
-        this.selection = makeSelection({ canvas, mask, layerId: source.layerId, transform });
+        this.selection = makeSelection({ canvas, mask, layerId: source.layerId, transform, outlined: source.outlined });
       }, { selection: true });
       return;
     }
@@ -1248,7 +1249,7 @@ export class PaintDocument extends EventTarget {
     }
     ctx.putImageData(captured, 0, 0);
     source.putImageData(pixels, x, y);
-    this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y) });
+    this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y), outlined: options.outlined });
   }
   selectRect(x, y, width, height, options = {}) {
     if (![x, y, width, height].every(Number.isFinite)) return;
@@ -1362,7 +1363,7 @@ export class PaintDocument extends EventTarget {
     for (let row = 0; row < height; row++) {
       cropped.set(mask.subarray((top + row) * this.width + left, (top + row) * this.width + left + width), row * width);
     }
-    this._capture(left, top, width, height, null, { transparent: false }, cropped);
+    this._capture(left, top, width, height, null, { transparent: false, outlined: true }, cropped);
   }
   deselect() { this.commitSelection(); }
   deleteSelection() { if (this.selection) this._edit('Delete selection', () => { this.selection = null; }, { selection: true, finishSelection: true }); }
