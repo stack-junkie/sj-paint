@@ -4,6 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.16.1] - 2026-12-13
 
+- SJ brushes: a Clouds group with 11 cloud brushes on a new soft cloud puff tip, and 10 more texture brushes. A brush now has a Texture setting: paper, canvas weave, cloudy, fibers, halftone dots, cracks or stone. The library has 94 brushes in ten groups.
 - Magic wand: the selected area is hatched and its edge is drawn, so it is clear which pixels are selected.
 
 ## [0.16.0] - 2026-12-13
