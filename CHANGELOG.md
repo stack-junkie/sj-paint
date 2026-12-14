@@ -4,6 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.17.0] - Unreleased
 
+- SJ tool badges now use the Stack Junkie website logo.
 - Click the width or height in the status bar to resize the canvas in pixels. Enter applies both dimensions in one undo step. Esc cancels.
 - Fixed left brush strokes turning into text drags after dragging across a docked palette. The canvas drop outline now appears only for files.
 - Detect swatches in a picture or selection. Review rectangles and circles on the image, click to add or remove colors and keep the rows in SJ Palette.
