@@ -1,6 +1,6 @@
 {
   "name": "sj-paint",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "private": true,
   "type": "module",
   "description": "Stack Junkie Paint: an independent Microsoft Paint-inspired editor for Windows and Linux.",
@@ -37,8 +37,8 @@
     "test:local-ai": "node --test electron/local-ai-process.test.cjs electron/local-ai.test.cjs electron/local-ai-service.test.cjs electron/ai-setup.test.cjs electron/ai-controller.test.cjs electron/quit-coordinator.test.cjs electron/generative-worker.test.cjs"
   },
   "devDependencies": {
-    "electron": "44.7.2",
-    "electron-builder": "26.15.3",
+    "electron": "44.12.2",
+    "electron-builder": "26.18.0",
     "imagetracerjs": "1.2.6",
     "playwright-core": "1.56.1",
     "vite": "^7.1.0"
@@ -106,6 +106,9 @@
   },
   "desktopName": "io.stackjunkie.sjpaint.desktop",
   "dependencies": {
-    "tar": "7.5.22"
+    "tar": "8.1.8"
+  },
+  "overrides": {
+    "tar": "$tar"
   }
 }

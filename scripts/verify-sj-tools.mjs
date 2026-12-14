@@ -27,9 +27,9 @@ export async function verifySjTools(page, check) {
         old: m.loadSjLayout(store(JSON.stringify({ visible: false, bar: m.SJ_TOOLS.map(t => t.id), quick: ['wand'], seen: m.SJ_TOOLS.map(t => t.id) }))),
         kept: m.loadSjLayout(store(JSON.stringify({ version: 2, position: 'left', size: 99, bar: ['brightness', 'nope'], quick: [], seen: m.SJ_TOOLS.map(t => t.id) }))) }; });
     const bar = await page.evaluate(() => [...document.querySelectorAll('#sj-bar-items button')].map(b => b.getAttribute('aria-label')));
-    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'SJ Palette', 'Palette from picture', 'Pixel pen', 'Crunch recorder', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'crunch-recorder', 'history']) &&
+    check('a new SJ bar holds a short set of shortcuts', same(bar, ['Magic wand', 'SJ brushes', 'Gradient', 'Line art fill', 'SJ Palette', 'Palette from picture', 'Pixel pen', 'History']) && same(unit.fresh.bar, ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'history']) &&
       unit.fresh.position === 'top' && unit.fresh.size === 20, { bar, fresh: unit.fresh });
-    check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 9 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
+    check('a layout saved when every tool was on the bar gets the short bar and keeps its other choices', unit.old.bar.length === 8 && unit.old.visible === false && same(unit.old.quick, ['wand']), unit.old);
     check('a saved layout keeps its shortcuts and position, and an icon size out of range is clamped', same(unit.kept.bar, ['brightness']) && unit.kept.position === 'left' && unit.kept.size === 48, unit.kept);
     await page.locator('[data-menu="sj"]').click(); await frame();
     const menu = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu button')].map(b => [b.textContent.trim(), b.dataset.command]), headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent),
@@ -43,6 +43,17 @@ export async function verifySjTools(page, check) {
     const picked = await page.evaluate(() => ({ tool: paintApp.state.tool, checked: document.querySelector('#menu [data-command="tool:gradient"]').getAttribute('aria-checked'), role: document.querySelector('#menu [data-command="tool:gradient"]').getAttribute('role') }));
     await page.keyboard.press('Escape');
     check('SJ menu entries run their command or choose their tool, and the chosen tool is checked', /brightness/i.test(fromMenu || '') && picked.tool === 'gradient' && picked.checked === 'true' && picked.role === 'menuitemradio', { fromMenu, picked });
+
+    const glyphs = await page.locator('#menu .menu-glyph path').evaluateAll(paths => paths.map(p => p.getAttribute('d')));
+    check('each SJ command has a distinct icon', new Set(glyphs).size === unit.tools.length);
+    const palette = page.locator('#sj-bar [data-action="sj-palette"]');
+    await palette.click(); await frame();
+    await page.locator('[data-menu="sj"]').click();
+    check('SJ Palette shows its open state in the menu and on the bar',
+      await palette.getAttribute('aria-pressed') === 'true' && await page.locator('#menu [data-command="sj-palette"]').getAttribute('aria-checked') === 'true');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-pal="close"]').click(); await frame();
+    check('closing the palette releases its shortcut', await palette.getAttribute('aria-pressed') === 'false');
 
     // Magic wand.
     await page.locator('#sj-bar [data-tool="wand"]').click(); await frame();
@@ -117,6 +128,30 @@ export async function verifySjTools(page, check) {
     await page.locator('[data-command="sj-bar"]').click(); await frame();
     check('the SJ menu shows and hides the SJ bar, and a hidden bar still shows the options of an SJ Paint tool', hidden.shortcuts && hidden.options && gone && hidden.saved === false && unchecked === 'false' &&
       await page.evaluate(() => !document.querySelector('#sj-bar').hidden && !document.querySelector('#sj-shortcuts').hidden), { hidden, gone, unchecked });
+
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 800, height: 560 });
+      await customize(async d => {
+        const submit = await d.locator('button[type="submit"]').boundingBox();
+        check('Customize keeps its action buttons visible at minimum window size', submit.y + submit.height <= 560, submit);
+        await d.locator('input[name^="quick."]').evaluateAll(boxes => boxes.forEach(b => b.checked = true));
+      });
+      const pins = await page.evaluate(() => {
+        const bar = document.querySelector('#sj-quick'), last = bar.lastElementChild;
+        last.focus();
+        return { settings: document.querySelector('.menubar [data-action="settings"]').getBoundingClientRect().right,
+          visible: last.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1, scrolled: bar.scrollLeft > 0 };
+      });
+      check('all pins remain accessible without pushing Settings outside the window', pins.settings <= 800 && pins.visible && pins.scrolled, pins);
+      await customize(async d => {
+        await d.locator('#sj-pick-reset').click();
+        check('reset restores both sets of shortcuts', await d.locator('input[name^="quick."]:checked').count() === 0 &&
+          await d.locator('input[name^="bar."]:checked').count() === 8);
+        await d.locator('input[name="quick.wand"]').check();
+        await d.locator('input[name="bar.wand"]').uncheck();
+      });
+    } finally { await page.setViewportSize(viewport); }
 
     // Position and icon size.
     await customize(async d => { await d.locator('select[name="position"]').selectOption('left'); await d.locator('input[name="size"]').fill('40'); });

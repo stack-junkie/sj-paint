@@ -77,10 +77,13 @@ const customColorSlots=Array.from({length:10},(_,i)=>{
 });
 const selectionRotation=document.createElement('button');
 selectionRotation.id='selection-rotation';selectionRotation.type='button';selectionRotation.title='Rotate selection';selectionRotation.setAttribute('aria-label','Rotate selection');selectionRotation.innerHTML=icon('rotate',12);selectionRotation.hidden=true;stage.append(selectionRotation);
+const cursorLayer=document.createElement('div');
+cursorLayer.className='cursor-layer';
+stage.append(cursorLayer);
 const eraserCursor=document.createElement('div');
-eraserCursor.id='eraser-cursor';eraserCursor.hidden=true;eraserCursor.setAttribute('aria-hidden','true');stage.append(eraserCursor);
+eraserCursor.id='eraser-cursor';eraserCursor.hidden=true;eraserCursor.setAttribute('aria-hidden','true');cursorLayer.append(eraserCursor);
 const brushCursor=document.createElement('div');
-brushCursor.id='brush-cursor';brushCursor.hidden=true;brushCursor.setAttribute('aria-hidden','true');stage.append(brushCursor);
+brushCursor.id='brush-cursor';brushCursor.hidden=true;brushCursor.setAttribute('aria-hidden','true');cursorLayer.append(brushCursor);
 // A ring the size of the brush follows the pointer. Dragging the Size or
 // Opacity slider shows the same brush in the middle of the workspace.
 const roundBrush=()=>state.tool==='sj-brush'||BRUSHES.some(b=>b.id===state.tool);
@@ -97,8 +100,10 @@ let brushPreviewTimer;
 function showBrushPreview(){
   if(!roundBrush()&&state.tool!=='eraser')return;
   const preview=$('#brush-preview'),eraser=state.tool==='eraser',diameter=Math.max(1,state.size*state.zoom);
-  Object.assign(preview.style,{width:`${diameter}px`,height:`${diameter}px`,borderRadius:eraser?'0':'50%',background:eraser?'#ffffff':state.primary,opacity:String(eraser?state.eraserOpacity:state.opacity),
-    left:`${viewport.scrollLeft+viewport.clientWidth/2-diameter/2}px`,top:`${viewport.scrollTop+viewport.clientHeight/2-diameter/2}px`});
+  const rect=viewport.getBoundingClientRect();
+  const trimX=Math.max(0,(diameter-viewport.clientWidth)/2),trimY=Math.max(0,(diameter-viewport.clientHeight)/2);
+  Object.assign(preview.style,{clipPath:`inset(${trimY}px ${trimX}px)`,width:`${diameter}px`,height:`${diameter}px`,borderRadius:eraser?'0':'50%',background:eraser?'#ffffff':state.primary,opacity:String(eraser?state.eraserOpacity:state.opacity),
+    left:`${rect.left+viewport.clientWidth/2-diameter/2}px`,top:`${rect.top+viewport.clientHeight/2-diameter/2}px`});
   preview.hidden=false;clearTimeout(brushPreviewTimer);brushPreviewTimer=setTimeout(()=>{preview.hidden=true;},900);
 }
 function renderEraserCursor(){
@@ -232,7 +237,7 @@ function renderSjTools(){
 function updateToolState(){
   $('#outline').value=state.outline;$('#shape-fill').value=state.fillStyle;
   document.querySelectorAll('[data-tool]').forEach(el=>{const active=el.dataset.tool===state.tool;el.classList.toggle('active',active);el.setAttribute('aria-pressed',String(active));});
-  for(const [action,on] of [['sj-snap',state.sjSnap],['history',state.history]])document.querySelectorAll(`#sj-shortcuts [data-action="${action}"],#sj-quick [data-action="${action}"]`).forEach(el=>{el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));});
+  for(const [action,on] of [['sj-snap',state.sjSnap],['history',state.history],['sj-palette',!!$('#sj-palette') && !$('#sj-palette').hidden]])document.querySelectorAll(`#sj-shortcuts [data-action="${action}"],#sj-quick [data-action="${action}"]`).forEach(el=>{el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));});
   $('.brush-selector').classList.toggle('active',BRUSHES.some(b=>b.id===state.tool));
   $('#primary').style.background=state.primary;$('#secondary').style.background=state.secondary;
   for(const [i,button] of customColorSlots.entries()){
@@ -294,7 +299,7 @@ function cancelPointerInteraction() {
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
 viewport.addEventListener('scroll',()=>{renderEraserCursor();renderBrushCursor();},{passive:true});
-new ResizeObserver(renderEraserCursor).observe(viewport);
+new ResizeObserver(()=>{$('#brush-preview').hidden=true;renderEraserCursor();renderBrushCursor();}).observe(viewport);
 window.addEventListener('resize',renderEraserCursor);
 overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];renderEraserCursor();renderBrushCursor();updateCursor();});
 overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor();renderBrushCursor();updateCursor();});
@@ -500,7 +505,7 @@ function commitText(){
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
 function applyTypedZoom(input){const percent=Number(input.value.replace('%','').trim());if(input.value.trim()&&Number.isFinite(percent)&&percent>0)setZoom(percent/100);input.value=zoomLabel();}
-function setZoom(value){canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
+function setZoom(value){$('#brush-preview').hidden=true;canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
 function fit(){
   // Scrollbars from the previous zoom must not reduce the next Fit result.
   // The viewport owns its responsive padding; measure its full content box.
@@ -604,7 +609,8 @@ async function canDiscard({fileOperationOwned=false}={}){
   if(!doc.matchesEditTarget(target)){toast('The drawing changed. Your work has been kept.');return false;}
   if(choice==='discard')return true;
   if(choice!=='save')return false;
-  return Boolean(await (fileOperationOwned?saveCurrent():withFileOperation(saveCurrent)));
+  const saved = await (fileOperationOwned ? saveCurrent() : withFileOperation(saveCurrent));
+  return Boolean(saved && !doc.dirty);
 }
 // A pasted image lands on the first fully visible document pixel. Only the
 // first paste into an untouched new document grows the canvas to fit it.
@@ -679,14 +685,17 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   settleForOutput();
   const target = doc.captureEditTarget(), revision = doc.revision;
   const project = format === 'paint' || format === PROJECT.extension;
-  const canMarkSaved = project || (doc.layers.length === 1 && doc.activeLayer.visible && doc.activeLayer.opacity === 1 && !state.project);
-  if (!project && (doc.layers.length > 1 || !doc.activeLayer.visible || doc.activeLayer.opacity !== 1)) {
-    if (!await dialog('Save as flattened image?', '<p>This image format combines visible layers. Save a project to keep layers editable.</p>', 'Save image')) return false;
+  const losesSettings = format === 'paint' && doc.hasSjLayerSettings;
+  const flattens = !project && doc.needsLayeredSave;
+  const canMarkSaved = !losesSettings && !flattens && (project || !state.project);
+  if (flattens || losesSettings) {
+    const choice = await dialog(
+      flattens ? 'Save as flattened image?' : 'Save without SJ layer settings?',
+      `<p>${flattens ? 'The image combines visible layers.' : 'This Paint file cannot keep blend modes, alpha lock, clipping, masks or groups.'} Save a .sjpaint project to keep all layer settings. Otherwise the drawing stays open with unsaved changes.</p>`,
+      flattens ? 'Save image' : 'Save anyway', 'Save .sjpaint');
+    if (!choice) return false;
     if (!doc.matchesEditTarget(target)) { toast('Save canceled because the drawing changed.'); return false; }
-  }
-  if (format === 'paint' && doc.layers.some(layer => layer.blend !== 'normal' || layer.clip || layer.lockAlpha || layer.mask || layer.group)) {
-    if (!await dialog('Save without SJ layer settings?', `<p>Paint projects cannot store blend modes, alpha lock, clipping, masks or groups. Masks and group settings are applied to the saved layers. Save an ${esc(PROJECT.shortName)} project to keep them.</p>`, 'Save anyway')) return false;
-    if (!doc.matchesEditTarget(target)) { toast('Save canceled because the drawing changed.'); return false; }
+    if (choice.alternate) return saveDocument(PROJECT.extension, name, { saveAs: true });
   }
   const destination = saveAs ? undefined : currentFileTarget(format);
   const options = { target: destination, resolution: doc.resolution };
@@ -706,7 +715,7 @@ async function saveAs() {
   settleForOutput();
   const target = doc.captureEditTarget();
   const pending = dialog('Save image', `<label>File name<input name="name" value="${esc(state.name)}" required></label><label>File type<select name="format"><option value="png">PNG image (.png)</option><option value="jpeg">JPEG image (.jpg)</option><option value="bmp">Bitmap image (.bmp)</option><option value="webp">WebP image (.webp)</option><option value="gif">GIF image (.gif)</option><option value="tiff">TIFF image (.tiff)</option><option value="paint">Paint project (.paint)</option><option value="${PROJECT.extension}">${PROJECT.shortName} project (.${PROJECT.extension})</option></select></label><p class="hint">Paint projects preserve visible layers at full opacity. ${PROJECT.shortName} projects also preserve hidden layers and layer opacity.</p>`, 'Save');
-  $('#dialog [name="format"]').value=state.format;
+  $('#dialog [name="format"]').value=state.name==='Untitled' && !currentFileInformation() && doc.needsLayeredSave ? PROJECT.extension : state.format;
   const values=await pending;
   if (values && doc.matchesEditTarget(target)) return saveDocument(values.format, values.name, { saveAs: true });
   return false;
@@ -798,12 +807,12 @@ const actions={
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
   'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{
-    const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('')).join('');
-    const pending=dialog('Customize the SJ bar',`<p>The SJ bar holds shortcuts. Every SJ Paint tool is always in the SJ Paint tools menu. The quick bar sits beside Save, Undo and Redo.</p><div class="sj-pick-layout"><label>Position<select name="position"><option value="top" ${sjLayout.position==='top'?'selected':''}>Under the ribbon</option><option value="left" ${sjLayout.position==='left'?'selected':''}>Left edge</option></select></label><label>Icon size<input type="range" name="size" min="${SJ_ICON_SIZE.min}" max="${SJ_ICON_SIZE.max}" value="${sjLayout.size}"><output id="sj-size-value">${sjLayout.size} px</output></label><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label><button type="button" id="sj-pick-reset">Reset shortcuts</button></div><div class="sj-pick">${groups}</div>`);
+    const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" aria-label="SJ bar: ${esc(t.label)}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" aria-label="Quick bar: ${esc(t.label)}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('')).join('');
+    const pending=dialog('Customize the SJ bar',`<p>The quick bar sits beside Save, Undo and Redo. All tools stay in the SJ Paint tools menu.</p><div class="sj-pick-layout"><label>Position<select name="position"><option value="top" ${sjLayout.position==='top'?'selected':''}>Under the ribbon</option><option value="left" ${sjLayout.position==='left'?'selected':''}>Left edge</option></select></label><label>Icon size<input type="range" name="size" min="${SJ_ICON_SIZE.min}" max="${SJ_ICON_SIZE.max}" value="${sjLayout.size}"><output id="sj-size-value">${sjLayout.size} px</output></label><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label><button type="button" id="sj-pick-reset">Reset shortcuts</button></div><div class="sj-pick">${groups}</div>`);
     const form=$('#dialog form'),before=sjLayout.size;
     // The slider resizes the real bar while it moves. Cancel puts the size back.
     form.elements.size.oninput=e=>{$('#sj-size-value').textContent=`${e.target.value} px`;document.body.style.setProperty('--sj-icon',`${e.target.value}px`);};
-    form.querySelector('#sj-pick-reset').onclick=()=>{for(const t of SJ_TOOLS)form.elements[`bar.${t.id}`].checked=SJ_DEFAULT_BAR.includes(t.id);};
+    form.querySelector('#sj-pick-reset').onclick=()=>{for(const t of SJ_TOOLS){form.elements[`bar.${t.id}`].checked=SJ_DEFAULT_BAR.includes(t.id);form.elements[`quick.${t.id}`].checked=false;}};
     const v=await pending;
     if(!v){document.body.style.setProperty('--sj-icon',`${before}px`);return;}
     sjLayout=normalizeSjLayout({visible:'visible' in v,position:v.position,size:v.size,bar:SJ_TOOLS.filter(t=>`bar.${t.id}` in v).map(t=>t.id),quick:SJ_TOOLS.filter(t=>`quick.${t.id}` in v).map(t=>t.id)});
@@ -1067,6 +1076,14 @@ function updateBrushLibrary(){
   $('#brush-category').value=group==='Favorites'||group==='Recent'?'All':group;
   previewBrushes(list,all,toHex(getComputedStyle(m).color));
 }
+for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
+  strip.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.shiftKey || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
+    if (strip.closest('#sj-side')) return;
+    e.preventDefault();
+    strip.scrollLeft += e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+  }, { passive: false });
+}
 $('#menu').addEventListener('input',e=>{
   if(e.target.id==='brush-search')brushFilter.text=e.target.value;
   else if(e.target.id==='brush-category')brushFilter.group=e.target.value;
@@ -1079,7 +1096,7 @@ function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
   const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!['blur','smudge','lift','replace','darken'].includes(b.effect)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
-  const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined};
+  const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
   m.innerHTML=entries.map(item=>{
     if(!item)return '<hr role="separator">';
     if(!item[0])return `<div class="menu-heading" role="presentation">${item[2]==='sj'?'<span class="sj-badge" title="SJ Paint tools">SJ</span>':''}${esc(item[1])}</div>`;
@@ -1109,7 +1126,10 @@ function showMenu(name,anchor){
       context.beginPath();context.moveTo(14,31);context.lineTo(66,9);context.stroke();
     }else drawShape(context,'rectangle',14,8,66,32,{stroke:color,fill:color,lineWidth:5,outline:name==='outline'?style:'none',fillStyle:name==='fillStyle'?style:'none'});
   }
-  const r=anchor.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(10,Math.min(r.left,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(r.bottom+4,innerHeight-m.offsetHeight-10))+'px';(name==='sj-brushes'?m.querySelector('[aria-checked="true"]')||m.querySelector('#brush-search'):m.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
+  const r=anchor.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(10,Math.min(r.left,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(r.bottom+4,innerHeight-m.offsetHeight-10))+'px';
+  const first = name==='sj-brushes' ? m.querySelector('[aria-checked="true"]') || m.querySelector('#brush-search') : m.querySelector('button:not(:disabled)');
+  first?.focus({preventScroll:true});
+  first?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function closeMenu(){const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
 $('#menu').setAttribute('role','menu');
@@ -1122,7 +1142,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
   if(t.dataset.brushGroup){brushFilter.group=t.dataset.brushGroup;updateBrushLibrary();$('#brush-lib-list').scrollTop=0;return;}
-  if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();$(`#brush-lib-list [data-brush-fav="${id}"]`)?.focus({preventScroll:true});return;}
+  if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();($(`#brush-lib-list [data-brush-fav="${id}"]`) || $('[data-brush-group="Favorites"]'))?.focus();return;}
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);rememberBrush(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color){const focus=takeTextFocus(t);state[e.shiftKey?'secondary':'primary']=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
@@ -1146,6 +1166,10 @@ document.addEventListener('keydown',safe(async e=>{
   if(e.key==='Escape'&&!$('#menu').hidden){e.preventDefault();closeMenu();return;}
   if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='selection'&&e.key==='Delete'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
     e.preventDefault();if(doc.selection){closeMenu();await executeAction('delete-selection',e);}return;
+  }
+  if(e.target.id==='brush-search' && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+    if(e.key==='ArrowDown'){e.preventDefault();$('#brush-lib-list [data-command]')?.focus();}
+    return;
   }
   if(e.target.id!=='brush-category'&&!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
     e.preventDefault();const buttons=[...$('#menu').querySelectorAll('button:not(:disabled)')];const index=buttons.indexOf(document.activeElement);
@@ -1207,8 +1231,6 @@ const renderDimensions=bindDimensions({
   prepare:()=>{commitText();finishPending();},
   focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(error.message),
 });
-// The tool list scrolls sideways when the bar is too narrow, so the options and Customize stay in view.
-$('#sj-bar-items').addEventListener('wheel',e=>{const el=e.currentTarget;if(el.scrollWidth>el.clientWidth){el.scrollLeft+=e.deltaY||e.deltaX;e.preventDefault();}},{passive:false});
 $('#pixel-perfect').addEventListener('change',e=>{state.pixelPerfect=e.target.checked;});
 $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.target.value)||0;});$('#sj-symmetry').addEventListener('change',e=>{state.sjSymmetry=e.target.value;changed();});$('#fill-gap').addEventListener('change',e=>{state.fillGap=Math.max(0,Math.min(40,Math.round(Number(e.target.value)||0)));e.target.value=state.fillGap;});$('#fill-expand').addEventListener('change',e=>{state.fillExpand=Math.max(0,Math.min(20,Math.round(Number(e.target.value)||0)));e.target.value=state.fillExpand;});$('#fill-all-layers').addEventListener('change',e=>{state.fillAllLayers=e.target.checked;});$('#gradient-type').addEventListener('change',e=>{state.gradientType=e.target.value;});$('#gradient-fade').addEventListener('change',e=>{state.gradientFade=e.target.checked;});$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});
 renderSjTools();render();requestAnimationFrame(fit);

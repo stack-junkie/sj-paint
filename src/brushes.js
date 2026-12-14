@@ -28,13 +28,13 @@ export function randomSource(seed) {
   };
 }
 
-export function makeSurface(canvas) {
+export function makeSurface(canvas, contextOptions) {
   const surface = typeof OffscreenCanvas !== 'undefined'
     ? new OffscreenCanvas(canvas.width, canvas.height)
     : (canvas.ownerDocument ?? globalThis.document).createElement('canvas');
   surface.width = canvas.width;
   surface.height = canvas.height;
-  const context = surface.getContext('2d');
+  const context = surface.getContext('2d', contextOptions);
   if (!context) throw new Error('A 2D canvas context is required to paint.');
   return { canvas: surface, context };
 }

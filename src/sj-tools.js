@@ -5,12 +5,12 @@ export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
   { id: 'magic-select', label: 'Magic select', group: 'Select', icon: 'magic-select', action: 'magic-select' },
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
-  { id: 'selection-brush', label: 'Make brush from selection', group: 'Draw', icon: 'sj-brush', action: 'selection-brush' },
+  { id: 'selection-brush', label: 'Make brush from selection', group: 'Draw', icon: 'selection-brush', action: 'selection-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
   { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   { id: 'sj-palette', label: 'SJ Palette', group: 'Colors', icon: 'swatches', action: 'sj-palette' },
-  { id: 'palette-from-picture', label: 'Palette from picture', group: 'Colors', icon: 'palette', action: 'palette-from-picture' },
+  { id: 'palette-from-picture', label: 'Palette from picture', group: 'Colors', icon: 'picture-colors', action: 'palette-from-picture' },
   { id: 'pixel-pen', label: 'Pixel pen', group: 'Pixel art', icon: 'pixel-pen', tool: 'pixel-pen' },
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
   ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
@@ -25,7 +25,7 @@ const STORAGE_KEY = 'sj-tools';
 // Layouts saved before version 2 had every tool on the bar. Those bars are replaced with the short default.
 const LAYOUT_VERSION = 2;
 export const SJ_GROUPS = [...new Set(SJ_TOOLS.map(tool => tool.group))];
-export const SJ_DEFAULT_BAR = ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'crunch-recorder', 'history'];
+export const SJ_DEFAULT_BAR = ['wand', 'sj-brush', 'gradient', 'line-fill', 'sj-palette', 'palette-from-picture', 'pixel-pen', 'history'];
 export const SJ_ICON_SIZE = { min: 16, max: 48, initial: 20 };
 const known = ids => Array.isArray(ids) ? [...new Set(ids)].filter(id => SJ_TOOLS.some(tool => tool.id === id)) : null;
 const iconSize = value => Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(SJ_ICON_SIZE.max, Math.max(SJ_ICON_SIZE.min, Math.round(Number(value)))) : SJ_ICON_SIZE.initial;

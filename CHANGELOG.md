@@ -2,6 +2,18 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.17.1] - Unreleased
+
+- New layered drawings default to .sjpaint. Exporting a flattened image or a Paint file without SJ layer settings keeps unsaved work open. Both warnings offer Save .sjpaint.
+- Smudge keeps opaque paint opaque. Mirrored Splatter strokes match on both sides.
+- The SJ bar starts with eight shortcuts. Crunch recorder stays under Audio and can still be pinned. Reset shortcuts restores both bars.
+- Settings stays visible with many quick shortcuts. Customize keeps its buttons in view in small windows. The ribbon and shortcut bars scroll with the mouse wheel.
+- Large brush previews and cursors no longer add scrollbars after Fit. Zoom controls stay on the right as the status text changes.
+- Aligned SJ menu icons and improved dark theme contrast for the active layer and brush search.
+- SJ Palette shows when it is open. Make brush from selection and Palette from picture have distinct icons. Settings has a gear and the zoom menu has a visible arrow.
+- Brush search keeps Home and End in the search field. Down focuses the first result. Removing the last favorite keeps focus in the picker.
+- Updated Electron, electron-builder and the archive reader used by local AI setup.
+
 ## [0.17.0] - Unreleased
 
 - SJ tool badges now use the Stack Junkie website logo.

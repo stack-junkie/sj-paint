@@ -328,6 +328,12 @@ export class PaintDocument extends EventTarget {
   get hasSelectionSession() { return Boolean(this._selectionSession); }
   get revision() { return this._revision; }
   get dirty() { return this._revision !== this._savedRevision; }
+  get hasSjLayerSettings() {
+    return this.layers.some(layer => layer.blend !== 'normal' || layer.clip || layer.lockAlpha || layer.mask || layer.group);
+  }
+  get needsLayeredSave() {
+    return this.layers.length > 1 || !this.activeLayer.visible || this.activeLayer.opacity !== 1 || this.hasSjLayerSettings;
+  }
   set dirty(value) {
     if (!value) this.markSaved();
     else if (!this.dirty) this._revision = this._nextRevision++;
