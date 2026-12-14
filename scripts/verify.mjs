@@ -65,6 +65,7 @@ import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
+import { verifySjDiscovery } from './verify-sj-discovery.mjs';
 import { verifySjEffects } from './verify-sj-effects.mjs';
 import { verifySjShapeOutline } from './verify-sj-shape-outline.mjs';
 import { verifySjCrunch } from './verify-sj-crunch.mjs';
@@ -158,6 +159,7 @@ try{
  await verifyCopyShown(page,check);
  await verifySjTools(page,check);
  await verifySjEffects(page,check);
+ await verifySjDiscovery(page,check);
  await verifySjShapeOutline(page,check);
  await verifySjCrunch(page,check);
  await verifySjUpscale(page,check);

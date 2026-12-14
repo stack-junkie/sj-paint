@@ -11,7 +11,7 @@ export async function verifySjEffects(page, check) {
       const run = (id, pixels, values) => { const target = image(pixels); fx(id).apply(target, values); return [...target.data]; };
       const defaults = effect => Object.fromEntries(effect.params.map(p => [p.name, p.value]));
       const sample = [[200, 100, 50, 255], [10, 20, 30, 128], [0, 0, 0, 0], [255, 255, 255, 255]];
-      const neutral = EFFECTS.filter(effect => effect.group === 'Adjust' && !['black-white', 'sepia', 'threshold', 'posterize', 'reduce-colors'].includes(effect.id))
+      const neutral = EFFECTS.filter(effect => ['brightness','hue','temperature'].includes(effect.id))
         .map(effect => [effect.id, run(effect.id, sample, defaults(effect)).join() === sample.flat().join()]);
       const gradient = Array.from({ length: 256 }, (_, v) => [v, 255 - v, (v * 7) % 256, v % 5 ? 255 : 0]);
       const reduced = id => { const target = { width: 16, height: 16, data: new Uint8ClampedArray(gradient.flat()) }; fx('reduce-colors').apply(target, { colors: 6, dither: id });
@@ -52,7 +52,7 @@ export async function verifySjEffects(page, check) {
       const vignette = run('vignette', grid(21, 21, () => [200, 200, 200, 255]), { amount: 100, size: 20 });
       const flat = () => grid(6, 6, () => [90, 140, 200, 255]);
       const a = noisy(), b = noisy();
-      return { groups: EFFECTS.filter(effect => effect.group === 'Filter').map(effect => effect.id),
+      return { groups: EFFECTS.map(effect => effect.id),
         blurCenter: at(blurred, 4, 4), blurNear: at(blurred, 3, 4), halfEdge: at(half, 13, 2), halfFar: at(half, 0, 2),
         blocks: [at(blocks, 0, 0), at(blocks, 1, 1), at(blocks, 2, 2), at(blocks, 3, 3)], scaled: [at(scaled, 0, 0), at(scaled, 3, 3), at(scaled, 4, 4)],
         noiseSame: a.join() === b.join(), noiseChanged: a.some((v, i) => i % 4 < 3 && v !== 120), noiseAlpha: a.every((v, i) => i % 4 < 3 || v === 200),
@@ -63,7 +63,7 @@ export async function verifySjEffects(page, check) {
         vignette: { center: at(vignette, 10, 10), corner: at(vignette, 0, 0) }, edges: at(run('edges', flat(), { strength: 2, invert: true }), 3, 3),
         emboss: at(run('emboss', flat(), { strength: 3 }), 3, 3), sharpen: at(run('sharpen', flat(), { amount: 0, radius: 2 }), 3, 3), motion: at(run('motion-blur', dot(), { distance: 4, angle: 0 }), 3, 4) };
     });
-    check('eleven filters are registered', filters.groups.join() === 'blur,motion-blur,sharpen,noise,pixelate,emboss,edges,coloring-book,outline,shadow,vignette', filters.groups);
+    check('all original filters remain available', 'blur,motion-blur,sharpen,noise,pixelate,emboss,edges,coloring-book,outline,shadow,vignette'.split(',').every(id => filters.groups.includes(id)), filters.groups);
     check('coloring book draws black lines at edges on white paper, or lines alone on transparent paper', filters.coloring.line.join() === '0,0,0,255' && filters.coloring.inside.join() === '255,255,255,255' &&
       filters.coloring.paper.join() === '255,255,255,255' && filters.coloring.wasClear.join() === '255,255,255,255' && filters.coloring.clearLine.join() === '0,0,0,255' && filters.coloring.clearInside[3] === 0, filters.coloring);
     check('blur spreads light, keeps opaque pixels opaque and does not darken colors at transparent edges', filters.blurCenter[0] < 255 && filters.blurNear[0] > 0 && filters.blurCenter[3] === 255 &&

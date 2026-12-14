@@ -23,6 +23,8 @@ import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
 import { setupPalette } from './sj-palette.js';
+import { showEffect } from './effect-dialog.js';
+import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
 import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
 import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
@@ -791,7 +793,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
-  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>openEffect(fx)])),
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,doc,{dialog,toast,esc})])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'pixel-scale':async()=>{
     commitText();finishPending();const target=doc.captureEditTarget();
@@ -807,9 +809,11 @@ const actions={
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
   'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{
-    const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" aria-label="SJ bar: ${esc(t.label)}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" aria-label="Quick bar: ${esc(t.label)}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label>`).join('')).join('');
+    const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<div class="sj-choice" data-command="${t.tool?'tool:'+t.tool:t.action}"><span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" aria-label="SJ bar: ${esc(t.label)}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" aria-label="Quick bar: ${esc(t.label)}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label></div>`).join('')).join('');
     const pending=dialog('Customize the SJ bar',`<p>The quick bar sits beside Save, Undo and Redo. All tools stay in the SJ Paint tools menu.</p><div class="sj-pick-layout"><label>Position<select name="position"><option value="top" ${sjLayout.position==='top'?'selected':''}>Under the ribbon</option><option value="left" ${sjLayout.position==='left'?'selected':''}>Left edge</option></select></label><label>Icon size<input type="range" name="size" min="${SJ_ICON_SIZE.min}" max="${SJ_ICON_SIZE.max}" value="${sjLayout.size}"><output id="sj-size-value">${sjLayout.size} px</output></label><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label><button type="button" id="sj-pick-reset">Reset shortcuts</button></div><div class="sj-pick">${groups}</div>`);
     const form=$('#dialog form'),before=sjLayout.size;
+    form.querySelector('footer').prepend(form.querySelector('#sj-pick-reset'));
+    installDiscovery(form,true).focus({preventScroll:true});
     // The slider resizes the real bar while it moves. Cancel puts the size back.
     form.elements.size.oninput=e=>{$('#sj-size-value').textContent=`${e.target.value} px`;document.body.style.setProperty('--sj-icon',`${e.target.value}px`);};
     form.querySelector('#sj-pick-reset').onclick=()=>{for(const t of SJ_TOOLS){form.elements[`bar.${t.id}`].checked=SJ_DEFAULT_BAR.includes(t.id);form.elements[`quick.${t.id}`].checked=false;}};
@@ -862,26 +866,6 @@ const menus={
 };
 // These commands change presentation or pending style, so the shape stays editable.
 const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
-// One dialog serves every SJ adjustment: before and after previews, the effect's controls, Apply and Cancel.
-async function openEffect(fx){
-  if(!doc.activeLayer.visible){toast('Show the active layer before changing it.');return;}
-  const source=doc.editableImage(),scale=Math.min(1,300/source.width,220/source.height),pw=Math.max(1,Math.round(source.width*scale)),ph=Math.max(1,Math.round(source.height*scale));
-  const full=createCanvas(source.width,source.height);full.getContext('2d').putImageData(source,0,0);
-  const small=createCanvas(pw,ph),sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(full,0,0,pw,ph);
-  const base=sc.getImageData(0,0,pw,ph);
-  const controls=fx.params.map(p=>p.type==='color'?`<label>${esc(p.label)}<input type="color" name="${p.name}" value="${p.value}"></label>`:p.type==='check'?`<label class="fx-check"><input type="checkbox" name="${p.name}"${p.value?' checked':''}>${esc(p.label)}</label>`:p.options?`<label>${esc(p.label)}<select name="${p.name}">${p.options.map(([value,title])=>`<option value="${value}"${value===p.value?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`:
-    `<label>${esc(p.label)}<span class="fx-slider"><input type="range" name="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}"><input type="number" data-for="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}" aria-label="${esc(p.label)} value"></span></label>`).join('');
-  // Effects change paint, not empty areas. An empty target looks like a missing preview, so say why nothing changes.
-  let painted=false;for(let i=3;i<source.data.length;i+=4)if(source.data[i]){painted=true;break;}
-  const pending=dialog(fx.label,`<p class="fx-target">${doc.selection?'Changes the selection.':'Changes the active layer.'}</p>${painted?'':`<p class="fx-empty" role="status">${doc.selection?'This selection':'This layer'} has no paint yet, so there is nothing to change. Pick a layer with paint on it in the Layers panel.</p>`}<div class="fx-preview"><figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure><figure><canvas id="fx-after" width="${pw}" height="${ph}"></canvas><figcaption>After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Apply');
-  const form=$('#dialog form'),after=$('#fx-after').getContext('2d');
-  const read=()=>Object.fromEntries(fx.params.map(p=>{const el=form.elements[p.name];return [p.name,p.type==='check'?el.checked:p.options||p.type==='color'?el.value:Math.max(p.min,Math.min(p.max,Number(el.value)||0))];}));
-  let latest;const draw=()=>{latest=read();const copy=new ImageData(new Uint8ClampedArray(base.data),pw,ph);fx.apply(copy,latest,scale);after.putImageData(copy,0,0);};
-  $('#fx-before').getContext('2d').putImageData(base,0,0);draw();
-  form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
-  $('#fx-reset').onclick=()=>{for(const p of fx.params){if(p.type==='check')form.elements[p.name].checked=p.value;else form.elements[p.name].value=p.value;const n=form.querySelector(`[data-for="${p.name}"]`);if(n)n.value=p.value;}draw();};
-  if(await pending)doc.editPixels(fx.label,image=>fx.apply(image,latest));
-}
 // The notice and Settings share one download. Closing Settings leaves it visible.
 let downloadingUpdate=false;
 function updateStatus(message,canDownload){
@@ -1126,14 +1110,17 @@ function showMenu(name,anchor){
       context.beginPath();context.moveTo(14,31);context.lineTo(66,9);context.stroke();
     }else drawShape(context,'rectangle',14,8,66,32,{stroke:color,fill:color,lineWidth:5,outline:name==='outline'?style:'none',fillStyle:name==='fillStyle'?style:'none'});
   }
+  m.setAttribute('role', name==='sj'?'dialog':'menu');
+  if(name==='sj')m.setAttribute('aria-label','SJ Paint tools');else m.removeAttribute('aria-label');
+  const search=name==='sj'?installDiscovery(m):null;
   const r=anchor.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(10,Math.min(r.left,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(r.bottom+4,innerHeight-m.offsetHeight-10))+'px';
-  const first = name==='sj-brushes' ? m.querySelector('[aria-checked="true"]') || m.querySelector('#brush-search') : m.querySelector('button:not(:disabled)');
+  const first = search ?? (name==='sj-brushes' ? m.querySelector('[aria-checked="true"]') || m.querySelector('#brush-search') : m.querySelector('button:not(:disabled)'));
   first?.focus({preventScroll:true});
   first?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function closeMenu(){const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
 $('#menu').setAttribute('role','menu');
-for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup','menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
+for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup',opener.dataset.menu==='sj'?'dialog':'menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
 document.addEventListener('focusin',e=>{if(!$('#menu').hidden&&!$('#menu').contains(e.target)&&e.target!==menuAnchor)closeMenu();});
 document.addEventListener('click',safe(async e=>{
@@ -1167,12 +1154,13 @@ document.addEventListener('keydown',safe(async e=>{
   if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='selection'&&e.key==='Delete'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
     e.preventDefault();if(doc.selection){closeMenu();await executeAction('delete-selection',e);}return;
   }
+  if(e.target.closest('.sj-search') && e.key!=='Escape')return;
   if(e.target.id==='brush-search' && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
     if(e.key==='ArrowDown'){e.preventDefault();$('#brush-lib-list [data-command]')?.focus();}
     return;
   }
   if(e.target.id!=='brush-category'&&!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
-    e.preventDefault();const buttons=[...$('#menu').querySelectorAll('button:not(:disabled)')];const index=buttons.indexOf(document.activeElement);
+    e.preventDefault();const buttons=[...$('#menu').querySelectorAll('button:not(:disabled):not([hidden]):not(.sj-search button)')];const index=buttons.indexOf(document.activeElement);
     buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus();return;
   }
   const edit=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName);

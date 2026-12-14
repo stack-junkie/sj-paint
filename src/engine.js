@@ -1000,15 +1000,40 @@ export class PaintDocument extends EventTarget {
       }
     });
   }
+  /** A delayed filter must still refer to the same drawing, selection and layer. */
+  applyEffect(target, label, image, asCopy = false) {
+    if (!this.matchesEditTarget(target) || this._transaction || this.maskEditing || !this.layerShown(this.activeLayer))
+      throw new Error('The drawing changed. Reopen the filter to update its preview.');
+    const canvas = this.selection?.canvas ?? this.activeLayer.canvas;
+    if (!(image instanceof ImageData) || image.width !== canvas.width || image.height !== canvas.height)
+      throw new Error('The filter returned an unexpected image size.');
+    if (asCopy) {
+      if (this.selection) throw new Error('Finish the selection before making a layer copy.');
+      return this._duplicateLayer(this.activeLayerId, label, image);
+    }
+    const selected = this.selection;
+    this._edit(label, () => {
+      const edited = selected ? createCanvas(canvas.width, canvas.height) : canvas;
+      context(edited).putImageData(image, 0, 0);
+      if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
+    }, { selection: Boolean(selected), paint: !selected });
+  }
   duplicateLayer(layerId = this.activeLayerId) {
+    return this._duplicateLayer(layerId, 'Duplicate layer');
+  }
+  _duplicateLayer(layerId, label, image) {
     const index = this.layers.findIndex(layer => layer.id === layerId);
     if (index < 0) return;
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
     assertDocumentBudget(this.width, this.height, this._surfaces + (this.layers[index].mask ? 2 : 1));
-    return this._edit('Duplicate layer', () => {
+    return this._edit(label, () => {
       this._stampSelection();
       const original = this.layers[index];
-      const layer = { ...original, id: id(), name: `${original.name} copy`, canvas: copy(original.canvas), mask: original.mask ? copy(original.mask) : null };
+      const layer = { ...original, id: id(), name: image ? `${original.name} (${label})` : `${original.name} copy`, canvas: copy(original.canvas), mask: original.mask ? copy(original.mask) : null };
+      if (image) {
+        context(layer.canvas).putImageData(image, 0, 0);
+        original.visible = false;
+      }
       this.layers.splice(index + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;
