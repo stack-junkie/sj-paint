@@ -705,8 +705,12 @@ export class PaintDocument extends EventTarget {
     this.selection = null;
   }
 
+  assertCanvasSize(width, height) {
+    return assertDocumentBudget(width, height, this._surfaces);
+  }
+
   resizeCanvas(width, height, { offsetX = 0, offsetY = 0 } = {}) {
-    const [nextWidth, nextHeight] = assertDocumentBudget(width, height, this._surfaces);
+    const [nextWidth, nextHeight] = this.assertCanvasSize(width, height);
     if (!Number.isSafeInteger(offsetX) || !Number.isSafeInteger(offsetY)) {
       throw new RangeError('Canvas offsets must be finite safe integers.');
     }

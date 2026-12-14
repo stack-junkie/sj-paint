@@ -6,7 +6,7 @@ import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js
 import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
-import { bindCanvasResize } from './canvas-resize.js';
+import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
 import { PaintDocument, createCanvas, BLEND_MODES } from './engine.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
@@ -128,7 +128,7 @@ function render(){
   renderOverlay();
   const hasPendingDrawing=pendingDrawing(),dirty=doc.dirty||hasPendingDrawing?' •':'';const title=`${state.name}${dirty} - ${PROJECT.productName}`;
   $('#title').textContent=title;document.title=title;window.paintDesktop?.setTitle(title);
-  const size=canvasResize.candidate||doc;$('#dimensions').textContent=`${size.width} × ${size.height}px`;
+  renderDimensions(canvasResize.candidate||doc);
   $('#document-state').textContent=doc.dirty||hasPendingDrawing?'Unsaved changes':'';
   const file = currentFileInformation(); $('#file-size').textContent = file?.encodedBytes == null ? '' : `Size: ${fileSizeLabel(file.encodedBytes)}`;
   const geometry=doc.getSelectionGeometry({zoom:state.zoom});
@@ -1201,6 +1201,12 @@ viewport.addEventListener('dragover',e=>{
 viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
 const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
+const renderDimensions=bindDimensions({
+  doc,element:$('#dimensions'),applyIcon:icon('check',14),
+  canStart:()=>activePointerId===null&&!canvasResize.candidate,
+  prepare:()=>{commitText();finishPending();},
+  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(error.message),
+});
 // The tool list scrolls sideways when the bar is too narrow, so the options and Customize stay in view.
 $('#sj-bar-items').addEventListener('wheel',e=>{const el=e.currentTarget;if(el.scrollWidth>el.clientWidth){el.scrollLeft+=e.deltaY||e.deltaX;e.preventDefault();}},{passive:false});
 $('#pixel-perfect').addEventListener('change',e=>{state.pixelPerfect=e.target.checked;});
