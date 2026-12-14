@@ -341,7 +341,11 @@ const beginPointer=safe(e=>{
   }
   doc.deselect();doc.begin(label(state.tool),{paint:true});
   if(SHAPES.includes(state.tool)){drag={kind:'shape',start:p,current:p,shift:e.shiftKey};shapePreview=[...p,...p];}
-  else{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();}
+  else{
+    // A native text drag can cancel a captured stroke if a range spans the canvas.
+    e.preventDefault();
+    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+  }
   changed();
 });
 overlay.addEventListener('pointerdown',beginPointer);
@@ -1188,7 +1192,13 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
   try {await window.paintDesktop.finishClose({requestId,allow});}
   catch(error){leaveAuthorization=null;toast(error.message||String(error));}
 });
-viewport.addEventListener('dragover',e=>{e.preventDefault();viewport.classList.add('drop-target');});viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
+viewport.addEventListener('dragover',e=>{
+  e.preventDefault();
+  const files=e.dataTransfer.types.includes('Files');
+  viewport.classList.toggle('drop-target',files);
+  if(!files)e.dataTransfer.dropEffect='none';
+});
+viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
 const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
 // The tool list scrolls sideways when the bar is too narrow, so the options and Customize stay in view.

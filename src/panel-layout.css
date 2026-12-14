@@ -1,4 +1,11 @@
 /* Docks share the available canvas space. Only floating panes overlay the canvas. */
+.workspace,
+.pane-dock {
+  user-select: none;
+}
+:is(.workspace, .pane-dock) :is(input, textarea, [contenteditable="true"]) {
+  user-select: text;
+}
 .pane-dock {
   display: flex;
   flex: none;

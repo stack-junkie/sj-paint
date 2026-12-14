@@ -4,6 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.17.0] - Unreleased
 
+- Fixed left brush strokes turning into text drags after dragging across a docked palette. The canvas drop outline now appears only for files.
 - Detect swatches in a picture or selection. Review rectangles and circles on the image, click to add or remove colors and keep the rows in SJ Palette.
 - At startup, choose Download update, Remind me later or Skip this version. Settings can check for updates even when startup checks are off. SJ Paint verifies Windows and Linux packages before showing them in Downloads.
 - File > About SJ Paint shows the logo, version and project credit.

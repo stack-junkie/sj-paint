@@ -81,6 +81,7 @@ export async function verifySjPixel(page, check) {
     await page.locator('[data-pal="done"]').click();
     for (const side of ['left','right','top','bottom']) {
       await page.locator('#pal-position').selectOption(side); await frame();
+      if (side === 'left') await checkPaletteDrag(page, check);
       const docked = await page.evaluate(side => {
         const panel = document.querySelector('#sj-palette'), area = document.querySelector('#viewport');
         const bounds = panel.getBoundingClientRect(), canvas = area.getBoundingClientRect();
@@ -180,4 +181,52 @@ export async function verifySjPixel(page, check) {
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();
   }
+}
+
+async function checkPaletteDrag(page, check) {
+  await page.evaluate(() => {
+    paintApp.doc.newDocument(320, 160);
+    paintApp.setZoom(1);
+    paintApp.state.size = 30;
+  });
+  await page.locator('#sj-bar [data-tool="sj-brush"]').click();
+  await page.locator('#sj-brush-pick').click();
+  await page.locator('#menu [data-command="sjbrush:mark-water"]').click();
+  const grid = await page.locator('#pal-grid').boundingBox();
+  const canvas = await page.locator('#overlay').boundingBox();
+  // A selection from the palette footer across the canvas used to start a
+  // native text drag on the next left stroke, cancelling the paint gesture.
+  await page.mouse.move(grid.x + 15, grid.y + grid.height - 12);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width + 14, canvas.y + 90, { steps: 8 });
+  await page.mouse.up();
+  const covered = await page.evaluate(() => getSelection().containsNode(document.querySelector('#overlay'), true));
+  const before = await page.evaluate(() => paintApp.doc._undo.length);
+  for (const [button, y] of [['left', 40], ['right', 120]]) {
+    await page.mouse.move(canvas.x + 40, canvas.y + y);
+    await page.mouse.down({ button });
+    await page.mouse.move(canvas.x + 260, canvas.y + y, { steps: 8 });
+    await page.mouse.up({ button });
+  }
+  const after = await page.evaluate(() => {
+    const doc = paintApp.doc, c = doc.activeLayer.canvas.getContext('2d');
+    return { undo: doc._undo.length, painted: [0, 80].map(y => c.getImageData(0, y, 320, 80).data.some((v, i) => i % 4 === 3 && v)) };
+  });
+  check('Left and right brushes both paint after dragging across a docked palette',
+    !covered && after.undo === before + 2 && after.painted.every(Boolean), { covered, before, after });
+  const drops = await page.evaluate(() => {
+    const view = document.querySelector('#viewport');
+    const hover = transfer => {
+      view.dispatchEvent(new DragEvent('dragover', { dataTransfer: transfer, cancelable: true }));
+      return view.classList.contains('drop-target');
+    };
+    const transfer = new DataTransfer();
+    transfer.setData('text/plain', 'Palette label');
+    const text = hover(transfer);
+    transfer.items.add(new File([''], 'drawing.png'));
+    const file = hover(transfer);
+    view.dispatchEvent(new DragEvent('dragleave'));
+    return { text, file, cleared: !view.classList.contains('drop-target') };
+  });
+  check('Only dragged files highlight the canvas for dropping', !drops.text && drops.file && drops.cleared, drops);
 }
