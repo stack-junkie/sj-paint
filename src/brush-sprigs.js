@@ -857,7 +857,7 @@ export const SPRIG_REACH = 3.2;
 export const sprigTips = Object.entries(SPRIGS).map(([id, { label }]) => [id, label]);
 /** The subjects a sprig brush is also found by. */
 export const sprigWords = tip => isSprig(tip) ? SPRIGS[tip].words : '';
-export const sprigBrushes = preset => Object.entries(SPRIGS).map(([tip, { label, track, settings }]) => preset('Sprigs', tip, label, { tip, pressure: 0, turn: 'follow', taper: 2.5, ...(track ? { angleVary: 11, sizeVary: 16 } : {}), ...settings }));
+export const sprigBrushes = preset => Object.entries(SPRIGS).map(([tip, { label, track, settings }]) => preset('Sprigs', tip, label, { tip, pressure: 0, turn: 'follow', taper: 2, ...(track ? { angleVary: 11, sizeVary: 16 } : {}), ...settings }));
 
 // --- Sprites ---
 
