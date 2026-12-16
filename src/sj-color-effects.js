@@ -1,12 +1,12 @@
 // These point adjustments use straight RGBA. Only Color to alpha changes coverage.
 import { slider, color, choice } from './effect-params.js';
 import { luma } from './luma.js';
+import { hexToRgb as swatch } from './hex-color.js';
 const amount = (value = 100) => slider('amount', 'Strength (%)', 0, 100, value);
 const balance = (name, label) => slider(name, label, -100, 100, 0);
 const rgb = [['red', 'Red'], ['green', 'Green'], ['blue', 'Blue']];
 const channel = () => choice('channel', 'Channel', [['rgb', 'RGB'], ...rgb]);
 const channelIndex = name => rgb.findIndex(([id]) => id === name);
-const swatch = hex => [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16));
 const mix = (a, b, t) => a + (b - a) * t;
 const unit = t => Math.max(0, Math.min(1, t));
 const byte = t => Math.round(Math.max(0, Math.min(255, t)));

@@ -1,10 +1,9 @@
 // Brush textures. A texture is a field over unbounded coordinates in pixels, so it never repeats as a tile does.
 import { makeSurface } from './brushes.js';
+import { clamp, smooth } from './math.js';
 import { hash, lattice } from './value-noise.js';
 
 const { abs, ceil, cos, exp, floor, hypot, max, min, sin, sqrt, PI } = Math;
-const clamp = (value, low, high) => min(high, max(low, value));
-const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
 /** 1 above zero and 0 below, without a branch the processor would have to guess at for every pixel. */
 const over = value => min(1, max(0, value * 1e12));
 const mod = (value, n) => ((value % n) + n) % n;

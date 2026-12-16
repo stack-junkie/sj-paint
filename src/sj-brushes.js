@@ -1,5 +1,7 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface } from './brushes.js';
+import { clamp } from './math.js';
+import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
 import { drawMark } from './brush-marks.js';
@@ -9,7 +11,6 @@ import { mediaBrushes } from './natural-media-brushes.js';
 import { createSprigs, isSprig, sprigBrushes, sprigTips, sprigWords, SPRIG_REACH } from './brush-sprigs.js';
 
 const TAU = Math.PI * 2;
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
@@ -229,7 +230,7 @@ function paths() {
 }
 
 function hsl(hex) {
-  const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const [r, g, b] = hexToRgb(hex, 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
   if (!d) return [0, 0, l * 100];
   const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [h * 60, d / (1 - Math.abs(2 * l - 1)) * 100, l * 100];

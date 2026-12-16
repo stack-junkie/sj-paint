@@ -1,10 +1,9 @@
 // Watercolor and ink wash. Wet paint spreads to a ragged edge, pools there, and settles between the bumps of the paper.
 import { noise, paperReader } from './brush-textures.js';
+import { smooth } from './math.js';
 import { TILE, writePixel } from './media-surface.js';
 
 const { ceil, exp, floor, log, max, min, sqrt } = Math;
-const clamp = (value, low, high) => min(high, max(low, value));
-const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
 // Per pixel: how far inside the wet area it lies in pixels, plus the margin, and the amount of pigment. A stroke that
 // changes color also keeps the color times that amount.
 const DEPTH = 0, AMOUNT = 1, COLOR = 2, CELL = 16;

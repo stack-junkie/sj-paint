@@ -1,3 +1,5 @@
+import { clamp } from './math.js';
+
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
   { id: 'brush', label: 'Brush' },
@@ -12,7 +14,6 @@ export const BRUSHES = [
 ];
 
 const TAU = Math.PI * 2;
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
 
 export function randomSource(seed) {

@@ -1,5 +1,7 @@
 // Natural media: brushes that simulate paint, water, particles, warping and light instead of stamping a tip.
 import { randomSource } from './brushes.js';
+import { clamp } from './math.js';
+import { hexToRgb } from './hex-color.js';
 import { createMediaSurface } from './media-surface.js';
 import { createBristles } from './media-bristles.js';
 import { createWatercolor } from './media-watercolor.js';
@@ -8,7 +10,6 @@ import { createWarp } from './media-warp.js';
 import { createTone } from './media-tone.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, sign, sin, sqrt, PI } = Math;
-const clamp = (value, low, high) => min(high, max(low, value));
 
 /** Every natural media effect: what makes it, and which brush settings change it. */
 const MEDIA = {
@@ -47,7 +48,7 @@ export const isMedia = effect => Object.hasOwn(MEDIA, effect);
 /** Whether a brush only changes paint that is already there. */
 export const needsPaint = brush => isMedia(brush.effect) && (!MEDIA[brush.effect].ink || 'load' in brush && brush.load === 0 && MEDIA[brush.effect].settings.includes('load'));
 
-const toRgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255);
+const toRgb = hex => hexToRgb(hex, 255);
 /** Turn the hue of a color. `vivid` also gives black, white and gray a hue. */
 function turnHue([r, g, b], degrees, vivid) {
   const high = max(r, g, b), low = min(r, g, b), d = high - low;

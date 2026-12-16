@@ -3,6 +3,7 @@
 // `image` is an ImageData-like object: { data, width, height }.
 import { slider, color, check } from './effect-params.js';
 import { luma } from './luma.js';
+import { hexToRgb } from './hex-color.js';
 import { COLOR_EFFECTS } from './sj-color-effects.js';
 import { ART_EFFECTS } from './sj-art-effects.js';
 import { SPATIAL_EFFECTS } from './sj-spatial-effects.js';
@@ -157,7 +158,6 @@ function convolve(image, kernel, bias = 0) {
     }
   }
 }
-const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
 // Distance sliders are in picture pixels. `scale` shrinks them for a scaled-down preview.
 const px = (value, scale) => value * scale;
 
@@ -255,7 +255,7 @@ const FILTERS = [
   { id: 'outline', label: 'Outline', group: 'Layer style', icon: 'fx-outline', params: [slider('width', 'Width', 1, 40, 4, 'px'), color('color', 'Color', '#000000')],
     apply(image, { width: thickness, color: hex }, scale = 1) {
       const { data, width, height } = image, limit = Math.max(1, px(thickness, scale)) * 3, distance = chamfer(width, height, p => data[p * 4 + 3] >= 128);
-      const [r, g, b] = rgb(hex);
+      const [r, g, b] = hexToRgb(hex);
       for (let p = 0; p < distance.length; p++) {
         if (distance[p] > limit) continue;
         const i = p * 4, a = data[i + 3] / 255;
@@ -272,7 +272,7 @@ const FILTERS = [
         if (sx >= 0 && sy >= 0 && sx < width && sy < height) shade[(py * width + qx) * 4 + 3] = data[(sy * width + sx) * 4 + 3];
       }
       shade = blurValues(shade, width, height, px(blur, scale) / 2);
-      const [r, g, b] = rgb(hex), strength = opacity / 100;
+      const [r, g, b] = hexToRgb(hex), strength = opacity / 100;
       for (let i = 0; i < data.length; i += 4) {
         const a = data[i + 3] / 255, s = shade[i + 3] / 255 * strength * (1 - a), total = a + s;
         if (!total) continue;

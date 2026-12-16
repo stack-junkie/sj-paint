@@ -1,9 +1,9 @@
 // Dodge and burn: lighten or darken the picture and keep every hue.
 import { paperReader } from './brush-textures.js';
+import { smooth } from './math.js';
 import { TILE } from './media-surface.js';
 
 const { max, min, sqrt } = Math;
-const smooth = (low, high, value) => { const t = min(1, max(0, (value - low) / (high - low))); return t * t * (3 - 2 * t); };
 const TONES = { all: () => 1, shadows: light => 1 - smooth(.15, .6, light), midtones: light => smooth(0, .35, light) * (1 - smooth(.65, 1, light)), highlights: light => smooth(.4, .85, light) };
 
 export function createTone({ brush, size, opacity }) {

@@ -1,10 +1,9 @@
 // Real bristles and thick paint. Every hair paints its own line: it has its own shade, picks up color, and runs dry.
 import { paperReader } from './brush-textures.js';
+import { clamp, smooth } from './math.js';
 import { TILE, writePixel } from './media-surface.js';
 
 const { abs, ceil, cos, exp, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
-const clamp = (value, low, high) => min(high, max(low, value));
-const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
 /** Slow chance along one hair, 0 to 1. */
 function waver(seed, at) {
   const cell = floor(at), part = at - cell, value = n => { const v = sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - floor(v); };
