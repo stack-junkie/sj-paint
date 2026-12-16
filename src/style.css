@@ -59,6 +59,8 @@
 .tool-rail output{font-size:11px}
 body.collapsed .tool-rail{display:flex}
 #brush-cursor{position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;border-radius:50%;border:1px solid #000;outline:1px solid #fff}
+#brush-cursor.sprig{border:0;outline:0;border-radius:0}
+#brush-cursor canvas{position:absolute;left:50%;top:50%;transform-origin:0 0;will-change:transform}
 .cursor-layer{position:absolute;inset:0;overflow:clip;pointer-events:none}
 #brush-preview{position:fixed;z-index:5;pointer-events:none;box-sizing:border-box;border:1px solid #000;outline:1px solid #fff}
 @media(max-height:560px){#tool-rail input[type=range]{height:70px}.tool-rail{gap:8px;padding:6px 4px}}

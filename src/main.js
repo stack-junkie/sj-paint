@@ -36,7 +36,8 @@ import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
-import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { createSprigCursor } from './sprig-cursor.js';
 import { settingApplies } from './natural-media.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
@@ -92,7 +93,8 @@ const eraserCursor=document.createElement('div');
 eraserCursor.id='eraser-cursor';eraserCursor.hidden=true;eraserCursor.setAttribute('aria-hidden','true');cursorLayer.append(eraserCursor);
 const brushCursor=document.createElement('div');
 brushCursor.id='brush-cursor';brushCursor.hidden=true;brushCursor.setAttribute('aria-hidden','true');cursorLayer.append(brushCursor);
-// A ring the size of the brush follows the pointer. Dragging the Size or
+const sprigCursor=createSprigCursor(brushCursor);
+// A ring the size of the brush follows the pointer, or the outline of a sprig when the brush stamps sprigs. Dragging the Size or
 // Opacity slider shows the same brush in the middle of the workspace.
 const roundBrush=()=>state.tool==='sj-brush'||BRUSHES.some(b=>b.id===state.tool);
 let customBrushes=loadCustomBrushes();
@@ -103,6 +105,8 @@ function renderBrushCursor(){
   const show=roundBrush()&&inside&&diameter>=6&&drag?.kind!=='pan';
   brushCursor.hidden=!show;
   if(show)Object.assign(brushCursor.style,{left:`${hoverClient[0]-rect.left-diameter/2}px`,top:`${hoverClient[1]-rect.top-diameter/2}px`,width:`${diameter}px`,height:`${diameter}px`});
+  const brush=state.tool==='sj-brush'&&currentSjBrush();
+  if(show)sprigCursor.draw(brush&&stampsSprigs(brush)?brush:null,diameter);
 }
 let brushPreviewTimer;
 function showBrushPreview(){
@@ -325,7 +329,7 @@ overlay.addEventListener('contextmenu',e=>e.preventDefault());
 viewport.addEventListener('scroll',()=>{renderEraserCursor();renderBrushCursor();},{passive:true});
 new ResizeObserver(()=>{$('#brush-preview').hidden=true;renderEraserCursor();renderBrushCursor();}).observe(viewport);
 window.addEventListener('resize',renderEraserCursor);
-overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];renderEraserCursor();renderBrushCursor();updateCursor();});
+overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];if(activePointerId===null)sprigCursor.enter(...hoverClient);renderEraserCursor();renderBrushCursor();updateCursor();});
 overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor();renderBrushCursor();updateCursor();});
 // Chromium can paste the primary selection into a focused editor on middle
 // release even when pointerdown was canceled. Own that release through pan
@@ -381,7 +385,7 @@ overlay.addEventListener('pointerdown',beginPointer);
 selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
   if(activePointerId!==null&&e.pointerId!==activePointerId)return;
-  const p=point(e);hoverClient=[e.clientX,e.clientY];renderEraserCursor();renderBrushCursor();$('#coordinates').textContent=`${Math.round(p[0])}, ${Math.round(p[1])}px`;
+  const p=point(e);hoverClient=[e.clientX,e.clientY];sprigCursor.follow(...hoverClient,state.size*state.zoom);renderEraserCursor();renderBrushCursor();$('#coordinates').textContent=`${Math.round(p[0])}, ${Math.round(p[1])}px`;
   if(drag?.kind==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.start[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.start[1]-e.clientY;return;}
   if(curve){curve.hover=p;changed();return;}
   if(!drag){updateCursor();return;}
