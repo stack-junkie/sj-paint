@@ -1,6 +1,6 @@
 {
   "name": "sj-paint",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "description": "Stack Junkie Paint: an independent Microsoft Paint-inspired editor for Windows and Linux.",
@@ -15,7 +15,8 @@
     "test:verification": "node --test scripts/recovery.test.mjs scripts/preferences.test.mjs scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs scripts/sj-palette.test.mjs scripts/sj-color-effects.test.mjs scripts/sj-art-effects.test.mjs scripts/sj-spatial-effects.test.mjs",
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
     "test:linux": "node scripts/verify-linux.mjs",
-    "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs",
+    "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs electron/suggested-name.test.cjs",
+    "test:store": "node --test packaging/store/store.test.mjs",
     "test:display": "node --test electron/owned-query.test.cjs electron/display-metrics.test.cjs scripts/verify-default-dimensions.mjs",
     "test:paint-format": "node --test scripts/verify-paint-format.mjs",
     "test:tiff": "node --test scripts/verify-tiff.mjs",
@@ -110,6 +111,15 @@
     "tar": "8.1.8"
   },
   "overrides": {
-    "tar": "$tar"
+    "tar": "$tar",
+    "@electron/asar": "4.3.4",
+    "@electron/universal": {
+      "minimatch": "11.0.13"
+    },
+    "rimraf": "6.1.5",
+    "semver": "7.8.6",
+    "app-builder-lib": {
+      "minimatch": "11.0.13"
+    }
   }
 }

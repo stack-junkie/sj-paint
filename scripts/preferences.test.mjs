@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { currentDefaults, validateDefaults, applyDefaults, recentColors } from '../src/preferences.js';
+import { currentDefaults, validateDefaults, applyDefaults, recentColors, defaultsUpdate } from '../src/preferences.js';
 
 const state = {
   tool:'brush', brush:'brush', size:5, lastBrushSize:5, eraserSize:8, opacity:1, eraserOpacity:1,
@@ -40,4 +40,28 @@ test('recent colors are bounded and use case-insensitive exact RGB values', () =
   assert.deepEqual(recentColors(['#ff0088',null,42,'#fff','#FF0088','blue','#00FFFF']), ['#ff0088','#00ffff']);
   const values = Array.from({length:10},(_,i) => '#12345'+i);
   assert.deepEqual(recentColors(values), values.slice(0,8));
+});
+
+test('resetting drawing defaults removes the stored choice instead of freezing the built-in values', () => {
+  const stored = {...defaults, size:25};
+  assert.equal(defaultsUpdate(defaults, stored, defaults, true), 'remove');
+  assert.equal(defaultsUpdate({...defaults, size:12}, stored, defaults, true), 'write');
+  assert.equal(defaultsUpdate(defaults, defaults, defaults, false), 'keep');
+  assert.equal(defaultsUpdate({...defaults, size:12}, defaults, defaults, false), 'write');
+});
+
+test('recent lists keep the newest unique entries and read what older versions stored', async () => {
+  const { recentList, withRecent, loadRecent, saveRecent } = await import('../src/recent-list.js');
+  const options = { accept: v => typeof v === 'string' ? v : null, max: 3 };
+  assert.deepEqual(recentList(['a', 4, 'b', 'a', 'c', 'd'], options), ['a', 'b', 'c']);
+  assert.deepEqual(withRecent(['a', 'b', 'c'], 'c', options), ['c', 'a', 'b']);
+  assert.deepEqual(recentList('nope', options), []);
+  const storage = new Map();
+  const fake = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  assert.equal(saveRecent('k', ['a', 'b'], fake), true);
+  assert.equal(storage.get('k'), '["a","b"]');
+  assert.deepEqual(loadRecent('k', options, fake), ['a', 'b']);
+  storage.set('k', '{bad');
+  assert.deepEqual(loadRecent('k', options, fake), []);
+  assert.equal(saveRecent('k', [], { setItem() { throw new Error('full'); } }), false);
 });

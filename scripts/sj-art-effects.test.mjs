@@ -139,3 +139,18 @@ test('Scaled distances match equivalent integer settings and zero strength resto
     }
   }
 });
+
+test('Gray uses one set of weights across the filter groups', async () => {
+  const { luma } = await import('../src/luma.js');
+  const { EFFECTS } = await import('../src/sj-effects.js');
+  assert.equal(luma(255, 0, 0), .299 * 255);
+  assert.equal(luma(10, 10, 10), 10);
+  const pixel = [200, 40, 90, 255];
+  const gray = id => {
+    const effect = EFFECTS.find(e => e.id === id), data = new Uint8ClampedArray(pixel);
+    effect.apply({ data, width: 1, height: 1 }, Object.fromEntries(effect.params.map(p => [p.name, p.value])));
+    return data[0];
+  };
+  assert.equal(gray('black-white'), Math.round(luma(200, 40, 90)));
+  assert.equal(gray('threshold'), luma(200, 40, 90) >= 128 ? 255 : 0);
+});

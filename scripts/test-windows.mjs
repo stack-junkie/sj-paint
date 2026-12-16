@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { copyInstalledAi } from './installed-ai-profile.mjs';
 import { managedAiTestProfile, managedAiTestEnvironment, desktopVerificationArguments } from './managed-ai-test-profile.mjs';
 import { windowsGenerationCapacity, pendingCapacityStreams } from './windows-generation-capacity.mjs';
 import { tmpdir } from 'node:os';
@@ -40,7 +41,10 @@ if(workflow === '--workflow managed-generation') {
 }
 const root = fileURLToPath(new URL('../', import.meta.url));
 const managed = ['--workflow managed-ai', '--workflow managed-quit', '--workflow managed-generation'].includes(workflow) ? await managedAiTestProfile(root) : null;
-const environment = managed ? managedAiTestEnvironment(process.env) : process.env;
+// --workflow installed-ai runs the packaged app against a disposable copy of the AI runtime and
+// models installed through the app (SJ_PAINT_INSTALLED_PROFILE overrides the %APPDATA% location).
+const installed = workflow === '--workflow installed-ai' ? await copyInstalledAi() : null;
+const environment = managed || installed ? managedAiTestEnvironment(process.env) : process.env;
 // Refuse occupied ports so the harness never attaches to an unrelated session.
 for (const port of [9229, 9231]) {
   await new Promise((accept, reject) => {
@@ -49,7 +53,7 @@ for (const port of [9229, 9231]) {
     server.listen(port, '127.0.0.1', () => server.close(accept));
   });
 }
-const profile = managed?.profile ?? await mkdtemp(resolve(tmpdir(), 'sj-paint-test-'));
+const profile = managed?.profile ?? installed?.profile ?? await mkdtemp(resolve(tmpdir(), 'sj-paint-test-'));
 const executable = resolve(root, 'release/win-unpacked/Stack Junkie Paint.exe');
 // Hidden Windows compositors otherwise pace rAF at 1 Hz even with Electron's
 // backgroundThrottling disabled. This changes test pacing, not the raster backend.
@@ -149,5 +153,6 @@ try {
   await recordRegistryAfter();
   await writeFile(resolve(root, 'output/windows-launch.log'), log);
   await writeFile(resolve(root, 'output/windows-cleanup.json'), JSON.stringify({ pid: child.pid, profile, ...profileEvidence, cleanupEvents, ownedProcessExited: child.exitCode !== null || child.signalCode !== null, exitedBeforeHarnessCleanup }, null, 2));
-  if (!managed) await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (installed) await installed.remove();
+  else if (!managed) await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

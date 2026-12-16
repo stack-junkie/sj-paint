@@ -9,6 +9,7 @@ import { verifyViewStateDesktop } from './verify-view-state.mjs';
 import { verifyEraserDesktop } from './verify-eraser-desktop.mjs';
 import { verifyLocalAiDesktop } from './verify-local-ai-desktop.mjs';
 import { verifyManagedAiDesktop } from './verify-managed-ai-desktop.mjs';
+import { verifyObjectSelectionDesktop } from './verify-object-selection-desktop.mjs';
 import { verifyManagedGenerationDesktop } from './verify-managed-generation-desktop.mjs';
 import { verifyAiReleaseBoundaryDesktop } from './verify-ai-release-boundary-desktop.mjs';
 import { windowsGenerationCapacity, pendingCapacityStreams } from './windows-generation-capacity.mjs';
@@ -222,8 +223,8 @@ try {
   }, workerFile);
   check('packaged filter worker processes transferred RGBA pixels', filtered.join() === '245,235,225,255', filtered);
   await verifyAiReleaseBoundaryDesktop(page, check);
-  if (!['--workflow managed-ai','--workflow managed-generation'].includes(workflow) && process.env.SJ_PAINT_TEST_LOCAL_AI === '1') await verifyLocalAiDesktop(page, check);
-  else if (!['--workflow managed-ai','--workflow managed-generation'].includes(workflow)) {
+  if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow) && process.env.SJ_PAINT_TEST_LOCAL_AI === '1') await verifyLocalAiDesktop(page, check);
+  else if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow)) {
     const status = await page.evaluate(() => window.paintDesktop.localAiStatus());
     check('packaged local AI exposes an honest capability status', status?.ok && typeof status.value.configured === 'boolean' && status.value.active === null);
     check.skip('actual configured local AI inference', 'Set SJ_PAINT_TEST_LOCAL_AI=1 with an already acquired runtime/model to exercise actual inference.');
@@ -281,6 +282,14 @@ try {
     }
     check('managed generation has no renderer errors', errors.length === 0, errors);
     check('managed generation keeps every Windows window hidden', await main("process.mainModule.require('electron').BrowserWindow.getAllWindows().every(window => !window.isVisible())"));
+  } else if (workflow === '--workflow installed-ai') {
+    // Background removal, apply and Undo, then object selection, through the packaged app's own worker.
+    await verifyLocalAiDesktop(page, check, { backgroundModel: 'u2net' });
+    await verifyObjectSelectionDesktop(page, check);
+    const final = await page.evaluate(() => window.paintDesktop.localAiRelease().then(async released => ({ released, status: await window.paintDesktop.localAiStatus() })));
+    check('installed AI check releases every operation and worker', final.released.ok && final.status.ok && !final.status.value.active && !final.status.value.ownsProcess, final);
+    check('installed AI workflow has no renderer errors', errors.length === 0, errors);
+    check('installed AI workflow keeps the Windows window hidden', await main("process.mainModule.require('electron').BrowserWindow.getAllWindows().every(window => !window.isVisible())"));
   } else if (workflow === '--workflow files') {
     await verifyFileInformationDesktop(page, check, { main, waitForFile });
     await verifyPaintProjectDesktop(page, check, { main, waitForFile });

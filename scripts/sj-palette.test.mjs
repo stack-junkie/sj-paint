@@ -134,8 +134,8 @@ test('strips accumulate, transparency is skipped and exact colors stay distinct'
   }
 });
 test('library includes normalized searchable brushes and distinct options', () => {
-  assert.equal(SJ_BRUSHES.length, 154);
-  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, 154);
+  assert.equal(SJ_BRUSHES.length, 219);
+  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, 219);
   for (const b of SJ_BRUSHES) assert.deepEqual(normalizeBrush(b), b);
   for (const pairs of [BRUSH_TIPS, BRUSH_TEXTURES]) assert.equal(new Set(pairs.map(p => p[0])).size, pairs.length);
   assert.equal(searchBrushes(SJ_BRUSHES, 'garden fern')[0].tip, 'fern');
@@ -193,4 +193,17 @@ test('batch deletion targets checked addresses and keeps original markers aligne
   assert.deepEqual([...result[0].colors],[2,3]);
   assert.deepEqual(result[0].labels,['b','c']);
   assert.equal(rows[0].base,1);
+});
+
+test('A long damaged CSS file imports in linear time', async () => {
+  const started = performance.now();
+  await assert.rejects(read('a'.repeat(80000), 'css'), /no supported colors/);
+  assert.ok(performance.now() - started < 1000);
+  for (const open of ['/*', 'a:rgb(']) {
+    const begun = performance.now();
+    await assert.rejects(read(open.repeat(100000), 'css'), /no supported colors/);
+    assert.ok(performance.now() - begun < 1000, open);
+  }
+  const imported = await read('--accent-1: #ff0000;\n' + 'b-'.repeat(20000) + '\n.x { color-key: rgb(0, 128, 0) }', 'css');
+  assert.deepEqual(Array.from(imported.rows[0].colors, v => v >> 16 & 255), [255, 0]);
 });

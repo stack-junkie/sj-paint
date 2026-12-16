@@ -1,4 +1,8 @@
-// SJ brushes: the stamp engine, presets, picker menu, stabilizer and brush editor.
+// SJ brushes: the stamp engine, presets, textures, picker menu, stabilizer and brush editor.
+import { verifyBrushTextures } from './verify-brush-textures.mjs';
+import { verifyNaturalMedia } from './verify-natural-media.mjs';
+import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
+
 export async function verifySjBrushes(page, check) {
   const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes') }));
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -59,9 +63,9 @@ export async function verifySjBrushes(page, check) {
         symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
-    check('the SJ brush library has at least 154 brushes in twenty groups with unique ids and complete settings', unit.count >= 154 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    check('the SJ brush library has 219 brushes in 34 groups with unique ids and complete settings', unit.count === 219 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch,Thick paint,Oils,Acrylics,Gouache,Watercolor,Ink wash,Pastels,Sponges,Palette knives,Particles,Blenders,Warp,Photo,Sprigs' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
     const colorChecks = await page.evaluate(async () => {
-      const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js');
+      const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js'), { needsPaint } = await import('/src/natural-media.js');
       function swatch(brush, color, palette) {
         const canvas = document.createElement('canvas'); canvas.width=144; canvas.height=70;
         const c=canvas.getContext('2d');
@@ -70,7 +74,7 @@ export async function verifySjBrushes(page, check) {
         for(let x=20;x<125;x+=5)s.move(x,35);
         s.end();return canvas;
       }
-      const changed = SJ_BRUSHES.slice(94).filter(b=>b.effect!=='lift').every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
+      const changed = SJ_BRUSHES.slice(94).filter(b=>b.effect!=='lift' && !needsPaint(b)).every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
       const mask=selectionTip(swatch({tip:'star',spacing:150},'#ff0000'));
       const tinted=swatch(normalizeBrush({mask,spacing:65}),'#00ff00').getContext('2d').getImageData(0,0,144,70).data;
       const mixed=swatch({spacing:60},'#00ff00',[[0xff0000,0x0000ff]]).getContext('2d').getImageData(0,0,144,70).data;
@@ -86,7 +90,7 @@ export async function verifySjBrushes(page, check) {
     check('the Blur brush adds nothing to an empty layer and softens an edge into transparent pixels', k.blurNothing && k.spread > 0 && k.spread < 255 && k.faded < 255, k);
     check('the Smudge brush drags paint along the stroke', k.smudge[0] < 200 && k.smudge[1] === 255 && k.smudge[2] === 255, k);
     check('smudging within opaque paint keeps the entire stroke opaque', k.opaque);
-    check('brush search matches every word against name and group, and saved favorites load sanitized', k.search[0] === 'airbrush-fine' && k.search[1] === 4 && k.search[2] === unit.count && k.search[3] === 0 && k.favorites[0] === 'blur,stars' && k.favorites[1] === 0, k);
+    check('brush search matches every word against name and group, and saved favorites load sanitized', k.search[0] === 'airbrush-fine' && k.search[1] >= 4 && k.search[2] === unit.count && k.search[3] === 0 && k.favorites[0] === 'blur,stars' && k.favorites[1] === 0, k);
     check('brush settings are clamped, defaulted and unknown ones dropped', unit.clamped.tip === 'round' && unit.clamped.spacing === 300 && unit.clamped.flow === 1 && unit.clamped.hardness === 100 && !('extra' in unit.clamped) &&
       Object.keys(unit.clamped).length === unit.fields + 3, unit.clamped);
     check('a stroke paints the chosen color along its path, is repeatable with a seed and leaves the rest alone', unit.center.join() === '255,0,0,255' && unit.outside[3] === 0 && unit.repeat && unit.untouched === 0 &&
@@ -99,6 +103,9 @@ export async function verifySjBrushes(page, check) {
     check('symmetry paints exact mirrored copies, also for brushes with random scatter', unit.symmetry.modes.map(m => m.join(':')).join() === 'off:0,vertical:2,horizontal:2,both:4,radial-6:6,radial-8:8,kaleidoscope:8' &&
       unit.symmetry.leftRight <= 4 && unit.symmetry.notTopBottom > 40 && unit.symmetry.four <= 8 && unit.symmetry.rightSide, unit.symmetry);
     check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
+    await verifyBrushTextures(page, check);
+    await verifyNaturalMedia(page, check);
+    await verifyBrushSprigs(page, check);
 
     await page.evaluate(() => { localStorage.removeItem('sj-brushes'); const d = paintApp.doc; d.newDocument(200, 120); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; });
     await frame();
@@ -159,10 +166,15 @@ export async function verifySjBrushes(page, check) {
 
     await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
     const editor = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, name: document.querySelector('#dialog input[name="label"]').value, spacing: document.querySelector('#dialog input[name="spacing"]').value,
-      fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')) }));
+      fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')), taper: document.querySelector('#dialog [name="taper"]').closest('label').firstChild.textContent }));
     await page.locator('#dialog select[name="tip"]').selectOption('star'); await page.locator('#dialog input[data-for="spacing"]').fill('120'); await frame();
     const changed = await page.evaluate(() => document.querySelector('#brush-sample').toDataURL());
     check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === unit.fields && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
+    // Sprig brushes taper both ends and the others only the start, so the label names neither end.
+    check('the taper setting has a label that fits every brush', editor.taper === 'Taper', editor.taper);
+    const shown = async effect => { await page.locator('#dialog select[name="effect"]').selectOption(effect); return page.evaluate(() => [...document.querySelectorAll('#dialog .fx-controls > label')].filter(l => l.getClientRects().length).map(l => l.querySelector('[name]').name)); };
+    const settings = { watercolor: await shown('watercolor'), warp: await shown('warp'), paint: await shown('paint') };
+    check('the brush editor shows only the settings that change the chosen effect', settings.watercolor.includes('bleed') && !settings.watercolor.includes('spacing') && settings.warp.includes('warp') && !settings.warp.includes('bleed') && settings.paint.includes('spacing') && !settings.paint.some(name => ['bleed', 'warp', 'bristles', 'tones', 'motion'].includes(name)), settings);
     await page.locator('#dialog select[name="secondTip"]').selectOption('diamond');
     await page.locator('#dialog input[name="label"]').fill('My stars'); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const saved = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, stored: JSON.parse(localStorage.getItem('sj-brushes')) }));

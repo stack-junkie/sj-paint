@@ -1,0 +1,53 @@
+name: Store packages
+
+# Builds the local Flatpak bundle and runs the store packaging tests. Ordinary
+# pull requests skip it. Nothing is published or signed.
+on:
+  pull_request:
+    paths:
+      - 'packaging/store/**'
+      - '.github/workflows/store-packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:store
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak ostree desktop-file-utils appstream
+          appstreamcli --version
+      - name: Install Flatpak runtimes
+        run: |
+          flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive flathub \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.electronjs.Electron2.BaseApp//25.08
+      - run: npm run package:linux
+      - name: Build and check the Flatpak bundle
+        run: node packaging/store/flatpak.mjs
+      - name: Checksum matches bundle
+        run: |
+          cd release/store
+          ls -l
+          sha256sum -c sj-paint-*-linux-x86_64.flatpak.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-bundle
+          path: |
+            release/store/sj-paint-*-linux-x86_64.flatpak
+            release/store/sj-paint-*-linux-x86_64.flatpak.sha256
+          if-no-files-found: error

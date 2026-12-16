@@ -59,6 +59,7 @@ jobs:
         run: python -m pip install Pillow==12.3.0 numpy==2.4.3 opencv-python-headless==4.13.0.92
       - run: npm run version:check
       - run: npm run test:files
+      - run: npm run test:store
       - run: npm run test:display
         env:
           SJ_PAINT_TEST_DISPLAY_METRICS: '1'

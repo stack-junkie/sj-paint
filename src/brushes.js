@@ -1,3 +1,5 @@
+import { clamp } from './math.js';
+
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
   { id: 'brush', label: 'Brush' },
@@ -12,8 +14,14 @@ export const BRUSHES = [
 ];
 
 const TAU = Math.PI * 2;
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
+
+/** The color, size, opacity and seed an SJ stroke starts from, with unusable values replaced. `opacity` includes the canvas alpha. */
+export function sjStrokeOptions(ctx, options) {
+  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
+  const size = Math.max(1, finite(options.size, 8)), opacity = clamp(finite(options.opacity, 1), 0, 1) * ctx.globalAlpha;
+  return { color, size, opacity, seed: options.seed ?? Math.floor(Math.random() * 4294967296) };
+}
 
 export function randomSource(seed) {
   let state = 2166136261;
@@ -49,6 +57,8 @@ function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
  * Paint a distance-sampled stroke. A separate paint layer applies the requested
  * opacity once, even where dabs overlap. Coordinates use the caller's current
  * canvas transform. The caller owns pointer capture and should call end().
+ * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels.
+ * With `batch`, move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
  */
 export function createStroke(ctx, tool, options = {}) {
   if (!BRUSHES.some((brush) => brush.id === tool)) {
@@ -202,6 +212,7 @@ export function createStroke(ctx, tool, options = {}) {
     } finally {
       ctx.restore();
     }
+    options.onPaint?.({ left, top, right: left + width, bottom: top + height });
   }
 
   function move(x, y, pressure = 0.5) {
@@ -211,7 +222,7 @@ export function createStroke(ctx, tool, options = {}) {
       initialize();
       dab(x, y, point.pressure, 0);
       previous = point;
-      composite();
+      if (!options.batch) composite();
       return;
     }
     const dx = x - previous.x;
@@ -228,7 +239,7 @@ export function createStroke(ctx, tool, options = {}) {
     }
     distanceToDab = consumed - distance;
     previous = point;
-    composite();
+    if (!options.batch) composite();
   }
 
   function end() {
@@ -236,8 +247,8 @@ export function createStroke(ctx, tool, options = {}) {
     ended = true;
     if (previous && lastDab && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > spacing * 0.25) {
       dab(previous.x, previous.y, previous.pressure, lastDab.angle);
-      composite();
     }
+    composite();
     // Release full-size backing stores as soon as the pointer is released.
     if (base) base.canvas.width = base.canvas.height = 0;
     if (paint) paint.canvas.width = paint.canvas.height = 0;
@@ -245,5 +256,5 @@ export function createStroke(ctx, tool, options = {}) {
     paint = undefined;
   }
 
-  return { move, end };
+  return { move, end, flush: composite };
 }

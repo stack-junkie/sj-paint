@@ -27,8 +27,9 @@ function colorBytes(ctx, color) {
  * The owned native horizontal and diagonal fixtures match a continuous square sweep
  * with binary pixel-center coverage. Fractional coordinates and odd-size snapping
  * use floor(pointer-size/2); those cases have not yet been observed in native Paint.
+ * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels.
  */
-export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff', opacity = 1 } = {}) {
+export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff', opacity = 1, onPaint } = {}) {
   if (!ctx || !ctx.canvas || typeof ctx.clearRect !== 'function') throw new TypeError('A 2D canvas context is required.');
   size = eraserSize(size);
   if (mode !== 'erase' && mode !== 'replace') throw new TypeError('Unknown eraser mode.');
@@ -114,7 +115,9 @@ export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#
     if (!footprint) return;
     const point = [footprint.x, footprint.y];
     if (previous && previous[0] === point[0] && previous[1] === point[1]) return;
-    paint(spans(previous ?? point, point));
+    const rows = spans(previous ?? point, point);
+    paint(rows);
+    if (rows.length) onPaint?.({ left: Math.min(...rows.map(row => row.left)), top: rows[0].y, right: Math.max(...rows.map(row => row.right)), bottom: rows.at(-1).y+1 });
     previous = point;
   }
   function end() { ended = true; previous = undefined; }

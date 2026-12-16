@@ -60,9 +60,8 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
     const drawing = safeName(name());
     writing = true;
     try {
-      const data = await doc.recoveryProject();
+      const project = await doc.recoveryText();
       if (request !== epoch) return;
-      const project = JSON.stringify(data);
       current = true;
       await enqueue(() => desktop.writeRecovery({ name: drawing, project }), false);
       if (request !== epoch) return;

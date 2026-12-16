@@ -54,6 +54,6 @@ export function desktopVerificationArguments(args) {
   if (['--workflow managed-ai', '--workflow managed-generation'].includes(workflow) && args.length === 4 && args[2] === '--photo-fixture' && isAbsolute(args[3])) {
     return { workflow, photoFixture: args[3] };
   }
-  if (args.length === 2 && ['--workflow hidden-capture', '--workflow quit-cancel', '--workflow managed-quit', '--workflow files'].includes(workflow)) return { workflow, photoFixture: null };
+  if (args.length === 2 && ['--workflow hidden-capture', '--workflow quit-cancel', '--workflow managed-quit', '--workflow installed-ai', '--workflow files'].includes(workflow)) return { workflow, photoFixture: null };
   throw new Error('Unknown desktop workflow. Managed AI and generation require --workflow <managed-ai|managed-generation> --photo-fixture <absolute existing photo path>.');
 }

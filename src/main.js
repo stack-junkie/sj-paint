@@ -17,6 +17,7 @@ import { drawShape } from './shapes.js';
 import { createCurve, paintCurve as paintCurveDraft } from './curve.js';
 import { createPendingShape, paintPendingShape, hitPendingShape, transformPendingShape } from './pending-shape.js';
 import { createStroke, BRUSHES } from './brushes.js';
+import { unionBox } from './math.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
 import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
 import { bindTextFrame } from './text-frame.js';
@@ -26,6 +27,7 @@ import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
 import { showEffect } from './effect-dialog.js';
+import { loadRecent, withRecent, saveRecent } from './recent-list.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
@@ -34,7 +36,8 @@ import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
-import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { settingApplies } from './natural-media.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
@@ -124,10 +127,19 @@ function applyTheme(){document.documentElement.dataset.theme=state.theme==='syst
 systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){console.error(e);toast(e.message||String(e));}};}
-function changed(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render();});}
+function report(error){console.error(error);toast(error.message||String(error));}
+function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
+// A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
+let stale=false,painted=null,strokeBox=null;
+function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
+  try{orCancel(()=>stroke?.flush?.());}catch(error){report(error);}finally{raf=0;}
+  if(stale)render();else if(painted){doc.renderTo(ctx,{region:painted});painted=null;}
+});}
+function changed(){stale=true;schedule();}
+function strokePainted(box){painted=unionBox(painted,box);strokeBox=unionBox(strokeBox,box);schedule();}
 doc.addEventListener('change',changed);doc.addEventListener('preview',changed);
 function render(){
+  stale=false;painted=null;
   $('.statusbar').hidden=!state.statusBar;
   if(canvas.width!==doc.width||canvas.height!==doc.height){canvas.width=overlay.width=doc.width;canvas.height=overlay.height=doc.height;}
   const hasDraft=shapePreview||pendingShape||curve||polygon.length||textEditor?.el.value.trim();
@@ -274,12 +286,12 @@ function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.mi
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
 function makeStroke(secondary,{steady=true}={}){
-  const context=doc.paintCanvas.getContext('2d');
-  if(state.tool==='eraser')return createEraserStroke(context,{size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
+  const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;strokeBox=null;
+  if(state.tool==='eraser')return createEraserStroke(context,{onPaint,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
   if(state.tool==='pixel-pen')return createPixelStroke(context,{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)):made;}
-  return createStroke(context,state.tool,{color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
+  return createStroke(context,state.tool,{onPaint,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
 const SNAP_HOLD_MS=550;let snapTimer=0;
@@ -288,16 +300,23 @@ function armSnap(){clearTimeout(snapTimer);if(snappable())snapTimer=setTimeout(s
 function snapStroke(){
   if(drag?.kind!=='stroke'||drag.snapped||!stroke||!snappable())return;
   const shape=recognizeShape(drag.points);if(!shape)return;
-  stroke.end();doc.cancel();doc.begin(label(state.tool),{paint:true});
-  const clean=makeStroke(drag.secondary,{steady:false});let time=0;
-  for(const [x,y] of shapePath(shape))clean.move(x,y,.5,time+=8);
-  clean.end();stroke={move(){},end(){}};drag.snapped=shape.type;changed();
+  orCancel(()=>{
+    stroke.end();doc.cancel();doc.begin(label(state.tool),{paint:true});
+    const clean=makeStroke(drag.secondary,{steady:false});let time=0;
+    for(const [x,y] of shapePath(shape))clean.move(x,y,.5,time+=8);
+    clean.end();stroke={move(){},end(){}};drag.snapped=shape.type;changed();
+  });
 }
+/** Run a step that paints. If it fails, the whole gesture is taken back, because a half painted edit could not be undone. */
+function orCancel(step){try{return step();}catch(error){cancelPointerInteraction();throw error;}}
 function cancelPointerInteraction() {
   if(drag?.kind==='pan'){drag=drag.suspendedDrag;releasePointer();changed();return true;}
   const pending=activePointerId!==null||drag||stroke||shapePreview||pendingShape||curve||polygon.length;
   if(!pending)return false;
-  stroke?.end();stroke=null;drag=null;shapePreview=null;pendingShape=null;curve=null;polygon=[];
+  clearTimeout(snapTimer);
+  // Ending frees the surfaces of the stroke. The edit is thrown away in any case, so a failure here is only logged.
+  try{stroke?.end();}catch(error){console.error(error);}
+  stroke=null;drag=null;shapePreview=null;pendingShape=null;curve=null;polygon=[];
   releasePointer();
   doc.cancel();
   changed();return true;
@@ -354,7 +373,7 @@ const beginPointer=safe(e=>{
   else{
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
-    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+    orCancel(()=>{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);});drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
   }
   changed();
 });
@@ -367,9 +386,10 @@ overlay.addEventListener('pointermove',safe(e=>{
   if(curve){curve.hover=p;changed();return;}
   if(!drag){updateCursor();return;}
   if(drag.kind==='stroke'){
-    const samples=e.getCoalescedEvents?.();for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}
+    const samples=e.getCoalescedEvents?.();orCancel(()=>{for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}});
     // Small jitter does not restart the hold, so a pen or an unsteady hand can still snap.
     if(Math.hypot(e.clientX-drag.anchor[0],e.clientY-drag.anchor[1])>4){drag.anchor=[e.clientX,e.clientY];armSnap();}
+    if(stroke.flush||strokeBox){schedule();return;}
   }
   else if(drag.kind==='pending-shape')updateHeldShape(p,e.shiftKey);
   else if(drag.kind==='selection-transform')doc.updateSelectionTransform(p);
@@ -397,7 +417,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit();}
+  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
@@ -427,9 +447,12 @@ function paintPolygon(c,preview=false){
 }
 function finishPending(){
   if(pendingShape||curve||polygon.length){drag=null;releasePointer();}
-  if(pendingShape){paintPendingShape(doc.activeLayer.canvas.getContext('2d'),pendingShape);pendingShape=null;doc.commit();}
-  if(curve){paintCurve(doc.activeLayer.canvas.getContext('2d'));curve=null;doc.commit();}
-  if(polygon.length){paintPolygon(doc.activeLayer.canvas.getContext('2d'));polygon=[];drag=null;doc.commit();}changed();
+  // An outline can be drawn with a brush, so finishing one can fail the way a stroke can.
+  orCancel(()=>{
+    if(pendingShape){paintPendingShape(doc.activeLayer.canvas.getContext('2d'),pendingShape);pendingShape=null;doc.commit();}
+    if(curve){paintCurve(doc.activeLayer.canvas.getContext('2d'));curve=null;doc.commit();}
+    if(polygon.length){paintPolygon(doc.activeLayer.canvas.getContext('2d'));polygon=[];drag=null;doc.commit();}
+  });changed();
 }
 function startText(p){
   doc.begin('Text',{paint:true});
@@ -767,7 +790,8 @@ async function resizeDialog(){
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
-const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
+const ui={doc,state,dialog,esc,toast};
+const sjPalette=setupPalette({ui,icon,render,safe});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
 $('#size').value=$('#size-number').value=state.size;
 $('#tolerance').value=state.tolerance;
@@ -831,7 +855,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
-  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,doc,{dialog,toast,esc})])),
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'pixel-scale':async()=>{
     commitText();finishPending();const target=doc.captureEditTarget();
@@ -866,7 +890,7 @@ const actions={
   'update-download':downloadUpdate,
   'update-dismiss':()=>{const version=$('#update-notice').dataset.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;},
   about:()=>dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>`,'Close',null,null),
-  settings:async()=>{const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
     if(recovery)$('#review-recovery').onclick=()=>{ $('#dialog-cancel').click(); void recoveryDialog(); };
     const savePreferences=preferences.configure($('#dialog form'));
     const now=$('#update-check-now');
@@ -886,7 +910,7 @@ const actions={
         $('#update-get').hidden=!found?.canDownload;
       });
     }
-    const v=await pending;if(v&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
+    const v=await pending;if(v&&!storeUpdates&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
     savePreferences(v);
     if(v&&recovery)recovery.setEnabled('recovery' in v);
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},
@@ -955,6 +979,7 @@ async function checkForUpdates({manual=false,startup=false}={}){
   let found;
   try{found=await window.paintDesktop.checkForUpdate();}catch{return null;}
   if(downloadingUpdate||!found||typeof found.version!=='string'||!/^\d+\.\d+\.\d+$/.test(found.version))return null;
+  if(found.storeManaged)return found;
   const notice=$('#update-notice');
   if(startup&&!updateCheckOn())return found;
   if(found.available&&(manual||localStorage.getItem('sj-update-dismissed')!==found.version)){
@@ -1033,8 +1058,9 @@ async function openBrushEditor(mask=null){
   const pending=dialog('Edit brush',`<p class="fx-target">${start.mask?'This brush uses the selection as its tip. ':''}Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
   const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
   const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),mask:start.mask,id:start.id,label:form.elements.label.value.trim()||start.label});
-  const draw=()=>{const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
-  if(start.mask){for(const key of ['tip','secondTip','sequence'])form.elements[key].closest('label').hidden=true;}
+  // A setting that changes nothing for the chosen effect, or for a brush made from a selection, stays out of the way.
+  const showSettings=()=>{for(const f of BRUSH_FIELDS)form.elements[f.name].closest('label').hidden=!settingApplies(f.name,form.elements.effect.value)||Boolean(start.mask)&&['tip','secondTip','sequence'].includes(f.name);};
+  const draw=()=>{showSettings();const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
   draw();
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
@@ -1078,11 +1104,11 @@ async function executeAction(name,event){
   return actions[name]?.(event);
 }
 // The brush library: every SJ brush by group, with search and favorites. Pixel pen is listed under Pixel because it paints pixels, but it stays its own tool.
-let recentBrushes=[];
-try{const recent=JSON.parse(localStorage.getItem('sj-recent-brushes'));if(Array.isArray(recent))recentBrushes=recent.filter(id=>typeof id==='string').slice(0,8);}catch{}
+const RECENT_BRUSHES={accept:id=>typeof id==='string'?id:null,max:8};
+let recentBrushes=loadRecent('sj-recent-brushes',RECENT_BRUSHES);
 function rememberBrush(id){
-  recentBrushes=[id,...recentBrushes.filter(old=>old!==id)].slice(0,8);
-  try{localStorage.setItem('sj-recent-brushes',JSON.stringify(recentBrushes));}catch{}
+  recentBrushes=withRecent(recentBrushes,id,RECENT_BRUSHES);
+  saveRecent('sj-recent-brushes',recentBrushes);
 }
 let brushFavorites=loadBrushFavorites(),brushFilter={text:'',group:'All'};
 function updateBrushLibrary(){
@@ -1120,7 +1146,7 @@ $('#menu').addEventListener('input',e=>{
 $('#menu').addEventListener('keydown',e=>{if(e.target.id==='brush-search'&&e.key==='Enter'){e.preventDefault();$('#brush-lib-list [data-command]')?.click();}});
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
-  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!['blur','smudge','lift','replace','darken'].includes(b.effect)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
+  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!changesPaint(b)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
   const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
   m.innerHTML=entries.map(item=>{
@@ -1145,7 +1171,8 @@ function showMenu(name,anchor){
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
   if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('.shape-style-preview')){
-    const style=preview.parentElement.dataset.command.split(':')[1],context=preview.getContext('2d'),color=getComputedStyle(m).color;
+    // Some brushes read the canvas back, which is what this context setting is for.
+    const style=preview.parentElement.dataset.command.split(':')[1],context=preview.getContext('2d',{willReadFrequently:true}),color=getComputedStyle(m).color;
     if(style.startsWith('sj-')){drawShape(context,'rectangle',14,8,66,32,{stroke:toHex(color),lineWidth:6,outline:style,outlineBrush:sjBrushes().find(b=>'sj-'+b.id===style),fillStyle:'none'});continue;}
     if(style==='none'){
       context.strokeStyle=color;context.lineWidth=1;context.setLineDash([3,3]);context.strokeRect(12.5,7.5,55,25);context.setLineDash([]);
@@ -1275,4 +1302,4 @@ if(recovery){
   if(recovery.enabled)void recoveryDialog(true);
   window.addEventListener('blur',()=>{void recovery.flush();});
 }
-if(updateCheckOn())void safe(()=>checkForUpdates({startup:true}))();
+if(updateCheckOn())void safe(async()=>{if(!await window.paintDesktop?.updateManagedByStore?.())await checkForUpdates({startup:true});})();

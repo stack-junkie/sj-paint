@@ -1,4 +1,4 @@
-import { accessSync, chmodSync, constants, copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArtifact, digest, icon, packagedApp, product, root, run, version } from './common.mjs';
@@ -86,7 +86,8 @@ async function makeFlatpak() {
     const build = join(work, 'build'), repo = join(work, 'repo'), files = join(build, 'files');
     run('flatpak', ['build-init', '--arch=x86_64', '--base=org.electronjs.Electron2.BaseApp',
       '--base-version=' + runtime, build, id, 'org.freedesktop.Sdk', 'org.freedesktop.Platform', runtime]);
-    accessSync(join(files, 'bin', 'zypak-wrapper'), constants.X_OK);
+    // The wrapper can be a link that only resolves inside the sandbox.
+    run('flatpak', ['build', build, 'sh', '-c', 'ls -l /app/bin && test -x /app/bin/zypak-wrapper']);
     const target = join(files, command);
     cpSync(directory, target, { recursive: true, verbatimSymlinks: true });
     for (const file of [executable, 'chrome_crashpad_handler', 'chrome-sandbox']) chmodSync(join(target, file), 0o755);
