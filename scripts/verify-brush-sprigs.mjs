@@ -158,7 +158,8 @@ export async function verifyBrushSprigs(page, check) {
       const host = document.querySelector('#brush-cursor'), canvas = host.querySelector('canvas'), edge = getComputedStyle(host), at = host.getBoundingClientRect(), over = document.querySelector('#overlay').getBoundingClientRect();
       const m = new DOMMatrix(getComputedStyle(canvas).transform), shown = !host.hidden && !canvas.hidden, c = canvas.getContext('2d'), d = shown ? c.getImageData(0, 0, canvas.width, canvas.height).data : [];
       let black = 0, white = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 60) { if (d[i] < 60) black++; else if (d[i] > 200) white++; }
-      return { ring: !host.hidden && edge.borderTopWidth === '1px' && edge.borderTopStyle === 'solid', shown, black, white, at: [at.left + at.width / 2 - over.left, at.top + at.height / 2 - over.top], angle: Math.atan2(m.b, m.a) * 180 / Math.PI, across: m.d,
+      const middle = m.transformPoint(new DOMPoint(canvas.width / 2, canvas.height / 2));
+      return { off: Math.hypot(middle.x, middle.y), ring: !host.hidden && edge.borderTopWidth === '1px' && edge.borderTopStyle === 'solid', shown, black, white, at: [at.left + at.width / 2 - over.left, at.top + at.height / 2 - over.top], angle: Math.atan2(m.b, m.a) * 180 / Math.PI, across: m.d,
         wide: canvas.width * Math.hypot(m.a, m.b), url: shown ? canvas.toDataURL() : '' };
     });
     const choose = async (id, size = 40, zoom = 1) => { await page.evaluate(([id, size, zoom]) => { Object.assign(paintApp.state, { sjBrush: id, size }); paintApp.setZoom(zoom); }, [id, size, zoom]); await frame(); };
@@ -166,7 +167,7 @@ export async function verifyBrushSprigs(page, check) {
     let to = await place();
     const outlines = {};
     for (const id of Object.values(SUBJECTS)) { await choose(id); await to(200, 150); await to(260, 150, 12); outlines[id] = await pointer(); }
-    check('every sprig brush shows its own outline at the pointer, in black with a white edge, and no ring', new Set(Object.values(outlines).map(o => o.url)).size === 18 && Object.values(outlines).every(o => o.shown && !o.ring && o.black > 60 && o.white > 20 && Math.hypot(o.at[0] - 260, o.at[1] - 150) < 1),
+    check('every sprig brush shows its own outline at the pointer, in black with a white edge, and no ring', new Set(Object.values(outlines).map(o => o.url)).size === 18 && Object.values(outlines).every(o => o.shown && !o.ring && o.black > 60 && o.white > 20 && o.off < 1 && Math.hypot(o.at[0] - 260, o.at[1] - 150) < 1),
       Object.fromEntries(Object.entries(outlines).map(([id, { url, ...o }]) => [id, o])));
     await choose('ink-pen'); await to(250, 150); const ring = await pointer();
     check('a brush without sprigs keeps the ring', ring.ring && !ring.shown, ring);

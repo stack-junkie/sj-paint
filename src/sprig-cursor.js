@@ -8,7 +8,7 @@ const MAX_RADIUS = 720;
 export function createSprigCursor(host) {
   const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
   canvas.hidden = true; host.append(canvas);
-  let tail, heading = 0, back = false, drawn, outline;
+  let tail, heading = 0, back = false, drawn;
   return {
     /** Start from a point without a direction of its own. The last heading stays. */
     enter(x, y) { tail = [x, y]; },
@@ -29,13 +29,14 @@ export function createSprigCursor(host) {
       // Twice the screen resolution keeps a thin line even at any angle.
       const radius = (width * brush.tipSize) / 200, pixels = Math.min(radius * (devicePixelRatio || 1) * 2, MAX_RADIUS), key = [brush.tip, brush.secondTip, brush.aspect, pixels, radius].join();
       if (key !== drawn) {
-        drawn = key; outline = sprigOutline(brush, pixels, Math.max(1, pixels / radius));
+        drawn = key; const outline = sprigOutline(brush, pixels, Math.max(1, pixels / radius));
         // Setting the size clears the canvas.
-        canvas.width = outline.canvas.width; canvas.height = outline.canvas.height;
-        context.drawImage(outline.canvas, 0, 0);
+        canvas.width = outline.width; canvas.height = outline.height;
+        context.drawImage(outline, 0, 0);
       }
       const at = sprigHeading(brush, heading, back), scale = radius / pixels; back = at.back;
-      canvas.style.transform = `translate(${at.offX * radius}px,${at.offY * radius}px) rotate(${at.rotation}rad) scale(${at.flipX * scale},${at.flipY * scale}) translate(${outline.left}px,${outline.top}px)`;
+      // The pointer is in the middle of the outline, so the outline covers the young end of the stroke.
+      canvas.style.transform = `rotate(${at.rotation}rad) scale(${at.flipX * scale},${at.flipY * scale}) translate(${-canvas.width / 2}px,${-canvas.height / 2}px)`;
     },
   };
 }

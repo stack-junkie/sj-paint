@@ -920,7 +920,7 @@ function pose({ spec, heading, rotation, follow, side, toss, radius, lean = 0 })
 
 /** The sprig tip a brush shows at the pointer. */
 const pointerTip = ({ tip, secondTip }) => isSprig(tip) ? tip : secondTip;
-/** The contour of one full sprig, black with a faint white edge. `line` is its width. The stroke starts at -left, -top on the canvas. */
+/** The contour of one full sprig, black with a faint white edge. `line` is its width. */
 export function sprigOutline(brush, radius, line) {
   const tip = pointerTip(brush), { draw, view = 0 } = SPRIGS[tip], [left, top, right, bottom] = extent(tip, view), squash = brush.aspect / 100, pad = Math.ceil(line * 2) + 1;
   const size = { width: Math.ceil((right - left) * radius) + pad * 2, height: Math.ceil((bottom - top) * radius * squash) + pad * 2 };
@@ -940,11 +940,11 @@ export function sprigOutline(brush, radius, line) {
   }
   contour.context.globalCompositeOperation = 'destination-out'; contour.context.drawImage(solid.canvas, 0, 0);
   outline.context.imageSmoothingQuality = 'high'; outline.context.drawImage(contour.canvas, 0, 0, size.width, size.height);
-  return { canvas: outline.canvas, left: left * radius - pad, top: top * radius * squash - pad };
+  return outline.canvas;
 }
 /**
- * How that contour lies when the pointer moves toward `heading`, the same way the stroke would place the sprig. Offsets
- * are in tip radii. `back` says it is mirrored. Passing it on keeps a nearly vertical path from flipping it to and fro.
+ * How that contour is turned when the pointer moves toward `heading`, the same way the stroke would turn the sprig.
+ * `back` says it is mirrored. Passing it on keeps a nearly vertical path from flipping it to and fro.
  */
 export function sprigHeading(brush, heading, back) {
   return pose({ spec: SPRIGS[pointerTip(brush)], heading, rotation: (brush.angle * Math.PI) / 180, follow: brush.turn === 'follow', side: -1, toss: 0, radius: 1, lean: back ? 0.2 : -0.2 });
