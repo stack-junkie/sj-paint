@@ -139,7 +139,8 @@ const TEXTURES = {
   // The bumps of drawing and watercolor paper: chalk catches on them and pigment settles between them.
   tooth: () => {
     const field = noise([[2.9, 2.9], [5.8, 5.8], [1.6, 1.6]], 111);
-    return ({ u, v, share, removed }, count) => { const level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .62; removed[i] = smooth(edge + .11, edge - .11, level[i]); } };
+    let level;
+    return ({ u, v, share, removed, again }, count) => { if (!again) level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .62; removed[i] = smooth(edge + .11, edge - .11, level[i]); } };
   },
   // Threads that pass over and under each other, uneven like hand woven cloth.
   weave: () => {
@@ -378,13 +379,15 @@ export function createRemovalMap({ width, height }, kind, { copies, toTexture, f
 
 /**
  * A texture that lies still on the picture, for brushes that work out their own pixels. The result reads a row of at most
- * 1024 pixels from (x, y): it takes the texture strength of each from `share` and writes how much paint goes to `gone`.
+ * 1024 pixels from (x, y): it takes the texture strength of each from `strength` and writes how much paint goes to `gone`.
+ * `again` says that the last row is wanted at another strength, which saves working out its noise twice.
  */
 export function paperReader(kind, scale, angle) {
   const texture = textureFor(kind, scale), turn = angle * PI / 180, across = cos(turn) / scale, down = sin(turn) / scale, { u, v, share, removed } = batch;
-  return (x, y, count, strength, gone) => {
+  return (x, y, count, strength, gone, again = false) => {
+    batch.again = again;
     for (let i = 0; i < count; i++) { const px = x + i + .5, py = y + .5; u[i] = px * across + py * down; v[i] = py * across - px * down; share[i] = strength[i]; }
-    texture(batch, count);
+    texture(batch, count); batch.again = false;
     for (let i = 0; i < count; i++) gone[i] = removed[i];
   };
 }

@@ -72,7 +72,7 @@ export function mediaBrushes(preset) {
   particles('particle-silk', 'Silk current', { motion: 'flow', trails: 55, trail: 80, force: 50, tipSize: 3, scatter: 60, flow: 30, shades: 60 });
   particles('particle-plume', 'Curling plume', { motion: 'flow', trails: 36, trail: 55, force: 85, tipSize: 8, scatter: 30, flow: 22, shades: 50, sizeVary: 60 });
   particles('particle-fountain', 'Falling sparks', { motion: 'fall', trails: 26, trail: 60, force: 60, tipSize: 4, scatter: 40, flow: 85, shades: 70, sizeVary: 60 });
-  particles('particle-drips', 'Running drips', { motion: 'fall', trails: 9, trail: 70, force: 12, tipSize: 14, scatter: 90, flow: 70, shades: 30, sizeVary: 70 });
+  particles('particle-drips', 'Running drips', { motion: 'drip', trails: 3, trail: 55, force: 12, tipSize: 60, flow: 100, shades: 40, sizeVary: 55 });
   particles('particle-spring', 'Spring ribbons', { motion: 'spring', trails: 26, trail: 70, force: 25, tipSize: 3, scatter: 70, flow: 60, shades: 60 });
   particles('particle-orbit', 'Loose coils', { motion: 'spring', trails: 5, trail: 80, force: 60, tipSize: 5, scatter: 80, flow: 75, shades: 70, sizeVary: 40 });
 

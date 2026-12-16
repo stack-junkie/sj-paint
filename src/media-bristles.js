@@ -41,18 +41,21 @@ export function createBristles({ brush, size, opacity, ink, random }) {
       for (let i = 0; i < 3; i++) under[i] = (d[n + i] + s[at * 4 + i] * rest) / alpha;
     }
     function stampTile(tile, left, top, right, bottom) {
-      const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, inverse = 1 / (sSoft * sSoft), ridge = 1 / (sRise * sRise);
-      for (let y = top; y < bottom; y++) for (let x = left, at = (y * TILE + left) * FIELDS; x < right; x++, at += FIELDS) {
-        const dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy, body = 1 - d2 * inverse;
-        if (body <= 0) continue;
-        const a = sa * (body > .5 ? 1 : body * 2), keep = 1 - a;
-        data[at] = data[at] * keep + sr * a; data[at + 1] = data[at + 1] * keep + sg * a; data[at + 2] = data[at + 2] * keep + sb * a; data[at + 3] = data[at + 3] * keep + a;
-        data[at + 5] = data[at + 5] * keep + so * a;
-        if (sh) { const bulge = 1 - d2 * ridge; if (bulge > 0) data[at + 4] += sh * bulge * bulge; }
+      const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, reach = sSoft * sSoft, inverse = 2 / reach, ridge = 1 / (sRise * sRise), full = sa, red = sr, green = sg, blue = sb, open = so, height = sh;
+      for (let y = top; y < bottom; y++) {
+        const dy = y - cy, dy2 = dy * dy, half2 = reach - dy2;
+        if (half2 <= 0) continue;
+        const half = sqrt(half2), from = max(left, ceil(cx - half)), to = min(right, floor(cx + half) + 1);
+        for (let x = from, at = (y * TILE + from) * FIELDS; x < to; x++, at += FIELDS) {
+          const dx = x - cx, d2 = dx * dx + dy2, body = 2 - d2 * inverse, a = body > 1 ? full : full * body, keep = 1 - a;
+          data[at] = data[at] * keep + red * a; data[at + 1] = data[at + 1] * keep + green * a; data[at + 2] = data[at + 2] * keep + blue * a; data[at + 3] = data[at + 3] * keep + a;
+          data[at + 5] = data[at + 5] * keep + open * a;
+          if (height) { const bulge = 1 - d2 * ridge; if (bulge > 0) data[at + 4] += height * bulge * bulge; }
+        }
       }
     }
     function draw(fromX, fromY, toX, toY, radius, alpha, height) {
-      const length = hypot(toX - fromX, toY - fromY), gap = max(.75, radius * .42), steps = max(1, ceil(length / gap)), spread = length / steps || gap;
+      const length = hypot(toX - fromX, toY - fromY), gap = max(1.1, radius * .42), steps = max(1, ceil(length / gap)), spread = length / steps || gap;
       // Dabs overlap, so each lays just the share that adds up to `alpha` along the line.
       sRise = max(1, radius * .95); sSoft = radius + .5; sa = 1 - (1 - min(.995, alpha)) ** min(1, spread / (radius * 1.4)); sh = height * min(1, spread / radius * .75);
       for (let i = 1; i <= steps; i++) {

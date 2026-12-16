@@ -47,6 +47,15 @@ export function createMediaSurface(ctx, fields) {
     }
     return out;
   }
+  /** Copy every field of an area into `out`, row by row, like gather(). */
+  function copy(left, top, across, down, out) {
+    for (let y = 0, at = 0; y < down; y++) for (let x = 0; x < across;) {
+      const px = left + x, py = top + y, tile = tileOf(px, py), run = px < 0 || px >= width ? 1 : min(across - x, TILE - (px & 127), width - px), length = run * fields;
+      for (let i = 0, from = placeIn(px, py) * fields; i < length; i++) out[at++] = tile.data[from++];
+      x += run;
+    }
+    return out;
+  }
   /** Put changed areas on the picture. `shade(tile, left, top, right, bottom, bytes, surface)` overwrites the pixels the stroke changes. */
   function flush(shade, report) {
     if (!changed.length) return;
@@ -67,7 +76,7 @@ export function createMediaSurface(ctx, fields) {
     } finally { ctx.restore(); changed.length = 0; }
   }
   function release() { if (scratch) scratch.canvas.width = scratch.canvas.height = 0; scratch = image = undefined; tiles.length = changed.length = 0; }
-  const surface = { width, height, each, touch, tileOf, placeIn, gather, flush, release };
+  const surface = { width, height, each, touch, tileOf, placeIn, gather, copy, flush, release };
   return surface;
 }
 
