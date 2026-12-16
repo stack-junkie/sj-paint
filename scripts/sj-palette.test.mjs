@@ -195,10 +195,15 @@ test('batch deletion targets checked addresses and keeps original markers aligne
   assert.equal(rows[0].base,1);
 });
 
-test('A long CSS file with no declarations imports in linear time', async () => {
+test('A long damaged CSS file imports in linear time', async () => {
   const started = performance.now();
   await assert.rejects(read('a'.repeat(80000), 'css'), /no supported colors/);
   assert.ok(performance.now() - started < 1000);
+  for (const open of ['/*', 'a:rgb(']) {
+    const begun = performance.now();
+    await assert.rejects(read(open.repeat(100000), 'css'), /no supported colors/);
+    assert.ok(performance.now() - begun < 1000, open);
+  }
   const imported = await read('--accent-1: #ff0000;\n' + 'b-'.repeat(20000) + '\n.x { color-key: rgb(0, 128, 0) }', 'css');
   assert.deepEqual(Array.from(imported.rows[0].colors, v => v >> 16 & 255), [255, 0]);
 });
