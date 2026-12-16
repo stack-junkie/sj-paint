@@ -1,0 +1,145 @@
+// Natural media: brushes that simulate paint, water, particles, warping and light instead of stamping a tip.
+import { randomSource } from './brushes.js';
+import { createMediaSurface } from './media-surface.js';
+import { createBristles } from './media-bristles.js';
+import { createWatercolor } from './media-watercolor.js';
+import { createParticles } from './media-particles.js';
+import { createWarp } from './media-warp.js';
+import { createTone } from './media-tone.js';
+
+const { abs, atan2, cos, exp, hypot, max, min, sign, sin, sqrt, PI } = Math;
+const clamp = (value, low, high) => min(high, max(low, value));
+
+/** Every natural media effect: what makes it, and which brush settings change it. */
+const MEDIA = {
+  thick: { label: 'Thick paint', create: createBristles, settings: ['relief', 'bristles', 'load', 'pickup', 'shades', 'aspect', 'angle', 'turn'], ink: true, textured: true },
+  bristles: { label: 'Real bristles', create: createBristles, settings: ['bristles', 'load', 'pickup', 'shades', 'aspect', 'angle', 'turn'], ink: true, textured: true },
+  watercolor: { label: 'Watercolor', create: createWatercolor, settings: ['pooling', 'bleed'], ink: true, textured: true },
+  particles: { label: 'Particles', create: createParticles, settings: ['motion', 'trails', 'trail', 'force', 'shades', 'scatter', 'sizeVary'], ink: true },
+  warp: { label: 'Warp', create: createWarp, settings: ['warp', 'hardness'] },
+  dodge: { label: 'Dodge (lighten)', create: createTone, settings: ['tones', 'hardness'], textured: true },
+  burn: { label: 'Burn (darken)', create: createTone, settings: ['tones', 'hardness'], textured: true },
+};
+export const MEDIA_EFFECTS = Object.entries(MEDIA).map(([id, { label }]) => [id, label]);
+export const MEDIA_FIELDS = [
+  { name: 'relief', label: 'Paint thickness', min: 0, max: 100, value: 60, unit: '%' },
+  { name: 'bristles', label: 'Bristles', min: 3, max: 160, value: 60 },
+  { name: 'load', label: 'Paint load', min: 0, max: 100, value: 70, unit: '%' },
+  { name: 'pickup', label: 'Color pickup', min: 0, max: 100, value: 30, unit: '%' },
+  { name: 'shades', label: 'Shade variation', min: 0, max: 100, value: 30, unit: '%' },
+  { name: 'pooling', label: 'Edge pooling', min: 0, max: 100, value: 60, unit: '%' },
+  { name: 'bleed', label: 'Bleed', min: 0, max: 100, value: 20, unit: '%' },
+  { name: 'motion', label: 'Particle movement', options: [['flow', 'Flowing'], ['fall', 'Falling'], ['spring', 'Springing']], value: 'flow' },
+  { name: 'trails', label: 'Trails', min: 1, max: 100, value: 30 },
+  { name: 'trail', label: 'Trail length', min: 5, max: 100, value: 50, unit: '%' },
+  { name: 'force', label: 'Movement strength', min: 0, max: 100, value: 50, unit: '%' },
+  { name: 'warp', label: 'Warp', options: [['push', 'Push'], ['pinch', 'Pinch'], ['bulge', 'Bulge'], ['twirl', 'Twirl right'], ['untwirl', 'Twirl left']], value: 'push' },
+  { name: 'tones', label: 'Tones', options: [['all', 'All'], ['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']], value: 'all' },
+];
+const MEDIA_ONLY = new Set(MEDIA_FIELDS.map(field => field.name));
+const SHARED = ['effect', 'tipSize', 'flow', 'pressure', 'speed', 'taper'], INK = ['hueVary', 'rainbow'], TEXTURE = ['grain', 'texture', 'textureScale', 'textureAngle'];
+/** Whether a brush setting changes anything for an effect. */
+export function settingApplies(name, effect) {
+  const medium = MEDIA[effect];
+  return medium ? SHARED.includes(name) || medium.settings.includes(name) || Boolean(medium.ink) && INK.includes(name) || Boolean(medium.textured) && TEXTURE.includes(name) : !MEDIA_ONLY.has(name);
+}
+export const isMedia = effect => Object.hasOwn(MEDIA, effect);
+/** Whether a brush only changes paint that is already there. */
+export const needsPaint = brush => isMedia(brush.effect) && (!MEDIA[brush.effect].ink || 'load' in brush && brush.load === 0 && MEDIA[brush.effect].settings.includes('load'));
+
+const toRgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255);
+/** Turn the hue of a color. `vivid` also gives black, white and gray a hue. */
+function turnHue([r, g, b], degrees, vivid) {
+  const high = max(r, g, b), low = min(r, g, b), d = high - low;
+  let light = (high + low) / 2, saturation = d ? d / (1 - abs(2 * light - 1)) : 0;
+  const hue = !d ? 0 : high === r ? (g - b) / d : high === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  if (vivid) { saturation = max(saturation, .9); light = clamp(light, .4, .62); }
+  const reach = saturation * min(light, 1 - light), channel = n => { const k = (((n + hue * 2 + degrees / 30) % 12) + 12) % 12; return light - reach * max(-1, min(k - 3, 9 - k, 1)); };
+  return [channel(0), channel(8), channel(4)];
+}
+/** Paint colors as [r, g, b] from 0 to 1. `variation` runs from -1 to 1 and `travel` is in brush widths. */
+function createInk(color, brush, sample) {
+  const base = toRgb(color), vivid = brush.rainbow > 0 || brush.hueVary >= 90, tinted = vivid || brush.hueVary > 0;
+  const ink = (variation, travel, random) => sample ? toRgb(sample(random)) : tinted ? turnHue(base, variation * brush.hueVary + brush.rainbow * travel * 3.6, vivid) : base;
+  ink.changes = Boolean(sample) || brush.rainbow > 0;
+  return ink;
+}
+
+/**
+ * Paint a natural media stroke. Same contract as createSjStroke. A medium gets steps at fixed distances along the stroke,
+ * so the number of pointer events changes nothing. It is { fields, spacing, directed, begin, shade }:
+ * `begin(surface, place)` starts one mirrored copy and returns { step, lift }, where `place` is the matrix from stroke to
+ * picture pixels; `shade` works out the look of changed pixels from the surface. All of a copy's chance comes from the
+ * seed, so copies match. lift() must leave nothing moving, because the edit is closed right after it.
+ */
+export function createMediaStroke(ctx, brush, options = {}, sample = null) {
+  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
+  const size = max(1, Number.isFinite(options.size) ? options.size : 8), opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
+  const seed = options.seed ?? Math.floor(Math.random() * 4294967296), transform = ctx.getTransform();
+  const copies = (options.mirrors?.length ? options.mirrors : [null]).map(mirror => {
+    const { a, b, c, d, e, f } = mirror ? transform.multiply(mirror) : transform, area = a * d - b * c;
+    return { a, b, c, d, e, f, grow: sqrt(abs(area)) || 1, flip: sign(area) || 1 };
+  });
+  const medium = MEDIA[brush.effect].create({ brush, size, opacity, seed, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
+  const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
+  let surface, painters, previous, heading, waiting = [], last, ended = false, travel = 0, untilStep = 0, pace = 0;
+
+  function follow(direction, moved) {
+    let turn = atan2(sin(direction - heading), cos(direction - heading));
+    // A brush that goes back the way it came does not spin around.
+    if (abs(turn) > PI / 2) turn -= sign(turn) * PI;
+    heading += turn * (1 - exp(-moved / (size * .2)));
+  }
+  function place(step) {
+    const moved = last ? hypot(step.x - last.x, step.y - last.y) : 0;
+    if (moved) follow(step.direction, moved);
+    const scale = max(.08, (1 - brush.pressure / 100 + brush.pressure / 50 * step.pressure) * (brush.taper ? clamp(step.travel / (brush.taper * size), .15, 1) : 1) * (1 - brush.speed / 100 * .8 * clamp(step.pace / 2, 0, 1)));
+    last = { ...step, moved, scale, heading };
+    for (const painter of painters) painter.step(last);
+  }
+  function settle(direction) { heading = direction; const held = waiting; waiting = null; held.forEach(place); }
+  function add(x, y, pressure, direction, moved, rate) {
+    pace += (rate - pace) * (1 - exp(-moved / (size * .5)));
+    const step = { x, y, pressure, direction, travel, pace };
+    if (!waiting) { place(step); return; }
+    waiting.push(step);
+    const [first] = waiting;
+    if (!medium.directed || hypot(x - first.x, y - first.y) >= reach) settle(hypot(x - first.x, y - first.y) ? atan2(y - first.y, x - first.x) : 0);
+  }
+  const flush = () => surface?.flush(medium.shade, options.onPaint);
+
+  function move(x, y, pressure = .5, time) {
+    if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
+    const point = { x, y, pressure: clamp(Number.isFinite(pressure) ? pressure : .5, 0, 1), time };
+    if (!previous) {
+      surface = createMediaSurface(ctx, medium.fields); painters = copies.map(copy => medium.begin(surface, copy));
+      add(x, y, point.pressure, 0, 0, 0); untilStep = spacing;
+    } else {
+      const dx = x - previous.x, dy = y - previous.y, distance = hypot(dx, dy);
+      if (distance < .0001) return;
+      const rate = Number.isFinite(time) && Number.isFinite(previous.time) && time > previous.time ? distance / (time - previous.time) : pace, start = travel;
+      let consumed = untilStep;
+      for (; consumed <= distance; consumed += spacing) {
+        const part = consumed / distance;
+        travel = start + consumed;
+        add(previous.x + dx * part, previous.y + dy * part, previous.pressure + (point.pressure - previous.pressure) * part, atan2(dy, dx), spacing, rate);
+      }
+      travel = start + distance; untilStep = consumed - distance;
+    }
+    previous = point;
+    if (!options.batch) flush();
+  }
+  function end() {
+    if (ended) return;
+    ended = true;
+    if (!surface) return;
+    if (waiting) {
+      // A brush that only touches the picture still leaves a short mark.
+      const [first] = waiting; waiting = [{ ...first, x: first.x - size * .08 }]; settle(0); place({ ...first, x: first.x + size * .08 }); previous = { ...previous, x: last.x, y: last.y };
+    }
+    if (hypot(previous.x - last.x, previous.y - last.y) > .25) place({ ...last, x: previous.x, y: previous.y, pressure: previous.pressure, direction: atan2(previous.y - last.y, previous.x - last.x), travel });
+    for (const painter of painters) painter.lift?.(last);
+    flush(); surface.release(); surface = painters = undefined;
+  }
+  return { move, end, flush };
+}
