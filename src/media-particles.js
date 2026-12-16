@@ -1,14 +1,9 @@
 // Particles: points that leave the brush and draw as they travel. They move only while the brush does, and land in lift().
 import { TILE, writePixel } from './media-surface.js';
+import { valueNoise } from './value-noise.js';
 
-const { ceil, cos, exp, floor, hypot, imul, max, min, round, sin, sqrt, PI } = Math;
+const { ceil, cos, exp, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
 const R = 0, A = 3, FIELDS = 4;
-const hash = (x, y, seed) => { let h = imul(x, 374761393) ^ imul(y, 668265263) ^ imul(seed, 1442695041); h = imul(h ^ (h >>> 15), -2048144777); h = imul(h ^ (h >>> 13), -1028477379); return ((h ^ (h >>> 16)) >>> 1) / 2147483648; };
-function drift(x, y, seed) {
-  const cx = floor(x), cy = floor(y); let tx = x - cx, ty = y - cy; tx *= tx * (3 - 2 * tx); ty *= ty * (3 - 2 * ty);
-  const a = hash(cx, cy, seed), b = hash(cx + 1, cy, seed), c = hash(cx, cy + 1, seed), d = hash(cx + 1, cy + 1, seed), top = a + (b - a) * tx;
-  return top + (c + (d - c) * tx - top) * ty;
-}
 
 export function createParticles({ brush, size, opacity, ink, random }) {
   const spacing = max(1, size * .03), motion = brush.motion, force = brush.force / 100, life = round(10 + brush.trail * .9), flow = brush.flow / 100;
@@ -54,7 +49,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       under = true;
       for (let i = 1; i <= steps; i++) {
         const s = p.gone + (next - p.gone) * i / steps, neck = max(0, 1 - s / (p.r * 7)), near = max(0, 1 - (p.far - s) / (p.r * 4.2)), swell = near * near * (3 - 2 * near);
-        const x = p.x + (drift(s / (size * .45), p.seed * 99, field) - p.start) * p.sway, dark = 1 - shades * .35 * swell;
+        const x = p.x + (valueNoise(s / (size * .45), p.seed * 99, field) - p.start) * p.sway, dark = 1 - shades * .35 * swell;
         blot(x, p.y + s, p.r * (.62 + .9 * neck * neck + swell), dark < 1 ? p.color.map(v => v * dark) : p.color);
       }
       p.gone = next; under = false;
@@ -81,11 +76,11 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       for (const p of alive) {
         if (motion === 'flow') {
           // A slow field of directions, so neighbors travel together and curl apart.
-          const bend = drift(p.x / (size * 1.3), p.y / (size * 1.3), field) * 2 + drift(p.x / (size * .6), p.y / (size * .6), field + 1) * .6 - 1.3;
+          const bend = valueNoise(p.x / (size * 1.3), p.y / (size * 1.3), field) * 2 + valueNoise(p.x / (size * .6), p.y / (size * .6), field + 1) * .6 - 1.3;
           const turn = p.course + bend * PI * (.4 + force * 1.6), pull = .03 + force * .06, speed = size * (.018 + force * .022) * (.6 + p.seed * .8);
           p.vx += (cos(turn + p.lean) * speed - p.vx) * pull; p.vy += (sin(turn + p.lean) * speed - p.vy) * pull;
         } else if (motion === 'fall') {
-          p.vy += size * (.0004 + .0022 * force); p.vx *= .985; p.vx += size * .0011 * (drift(p.y / (size * .5), p.seed * 99, field) - .5);
+          p.vy += size * (.0004 + .0022 * force); p.vx *= .985; p.vx += size * .0011 * (valueNoise(p.y / (size * .5), p.seed * 99, field) - .5);
         } else {
           // Each hangs from its own point, which circles the brush, so the trails wind around each other.
           const c = cos(p.age * p.spin), s = sin(p.age * p.spin);
@@ -109,7 +104,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       for (; due >= 1; due -= .5 + chance()) {
         const seed = chance(), r = max(min(.6, band), size * .055 * (1 - brush.sizeVary / 100 * chance() * .8)), across = (chance() * 2 - 1) * .6, low = band * sqrt(1 - across * across);
         // Most drops stop early and a few run far. A heavy drop runs faster.
-        alive.push({ x: x + across * band, y: y + low - r * 1.2, r, far: r * 3 + size * brush.trail / 100 * (.25 + 3 * chance() ** 2.2), gone: 0, pace: size * .03 * (.5 + r / (size * .055)), seed, start: drift(0, seed * 99, field), sway: size * force * .35, color: wet });
+        alive.push({ x: x + across * band, y: y + low - r * 1.2, r, far: r * 3 + size * brush.trail / 100 * (.25 + 3 * chance() ** 2.2), gone: 0, pace: size * .03 * (.5 + r / (size * .055)), seed, start: valueNoise(0, seed * 99, field), sway: size * force * .35, color: wet });
       }
       for (let i = alive.length - 1; i >= 0; i--) { run(alive[i]); if (alive[i].gone >= alive[i].far) { alive[i] = alive.at(-1); alive.pop(); } }
     }

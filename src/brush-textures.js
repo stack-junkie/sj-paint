@@ -1,7 +1,8 @@
 // Brush textures. A texture is a field over unbounded coordinates in pixels, so it never repeats as a tile does.
 import { makeSurface } from './brushes.js';
+import { hash, lattice } from './value-noise.js';
 
-const { abs, ceil, cos, exp, floor, hypot, imul, max, min, sin, sqrt, PI } = Math;
+const { abs, ceil, cos, exp, floor, hypot, max, min, sin, sqrt, PI } = Math;
 const clamp = (value, low, high) => min(high, max(low, value));
 const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
 /** 1 above zero and 0 below, without a branch the processor would have to guess at for every pixel. */
@@ -16,13 +17,6 @@ const cell = (value, n) => mod(value, n) - n / 2;
  */
 const BATCH = 1024;
 const batch = { u: new Float64Array(BATCH), v: new Float64Array(BATCH), share: new Float64Array(BATCH), removed: new Float64Array(BATCH) };
-
-/** The same number from 0 to 1 for the same whole x, y and seed, everywhere. */
-function hash(x, y, seed) {
-  let h = imul(x, 374761393) ^ imul(y, 668265263) ^ imul(seed, 1442695041);
-  h = imul(h ^ (h >>> 15), -2048144777); h = imul(h ^ (h >>> 13), -1028477379);
-  return ((h ^ (h >>> 16)) >>> 1) / 2147483648;
-}
 
 /**
  * Smooth noise from 0 to 1 at every (u, v) of a batch. Each octave is a [width, height] cell in pixels and counts half as
@@ -40,9 +34,7 @@ export function noise(octaves, seed, turn = .7) {
       for (let i = 0; i < count; i++) {
         const fx = u[i] * xu + v[i] * xv, fy = u[i] * yu + v[i] * yv, x = floor(fx), y = floor(fy);
         if (x !== column || y !== row) { column = x; row = y; a = hash(x, y, seed); b = hash(x + 1, y, seed); c = hash(x, y + 1, seed); d = hash(x + 1, y + 1, seed); }
-        let tx = fx - x, ty = fy - y; tx *= tx * (3 - 2 * tx); ty *= ty * (3 - 2 * ty);
-        const top = a + (b - a) * tx;
-        out[i] += (top + (c + (d - c) * tx - top) * ty) * weight;
+        out[i] += lattice(a, b, c, d, fx - x, fy - y) * weight;
       }
     }
     return out;
