@@ -768,7 +768,8 @@ async function resizeDialog(){
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
-const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
+const ui={doc,state,dialog,esc,toast};
+const sjPalette=setupPalette({ui,icon,render,safe});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
 $('#size').value=$('#size-number').value=state.size;
 $('#tolerance').value=state.tolerance;
@@ -832,7 +833,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
-  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,doc,{dialog,toast,esc})])),
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'pixel-scale':async()=>{
     commitText();finishPending();const target=doc.captureEditTarget();

@@ -21,7 +21,7 @@ function scaledMask(mask, w, h, pw, ph) {
   return small;
 }
 
-export async function showEffect(fx, doc, { dialog, toast, esc }) {
+export async function showEffect(fx, { doc, dialog, toast, esc }) {
   if (!doc.layerShown(doc.activeLayer)) return toast('Show the active layer and its group before applying a filter.');
   if (doc.maskEditing) return toast('Finish editing the layer mask before applying a filter.');
   const target = doc.captureEditTarget();

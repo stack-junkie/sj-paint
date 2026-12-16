@@ -1,8 +1,8 @@
 import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
-import { histogram } from './palette-extract.js';
-import { reviewSwatches } from './swatch-review.js';
+import { pictureColors } from './palette-picture.js';
+import { brushColorMode } from './palette-brush-mode.js';
 import {
   hex,
   parseList,
@@ -27,7 +27,7 @@ const number = (key, label, value, max = 128) =>
   '<label>' + label + '<input type="number" name="' + key + '" min="0" max="' + max + '" value="' + value + '" required></label>';
 const errorText = e => e?.message || 'Could not save this palette.';
 
-export function setupPalette({ doc, state, dialog, esc, toast, icon, render, safe }) {
+export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, render, safe }) {
   const panel = document.createElement('aside');
   panel.id = 'sj-palette';
   panel.hidden = true;
@@ -64,19 +64,11 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     </div>
     <div id="pal-error" role="status"></div>`;
   const layout = panelLayout(panel, state);
-  function brushModeChanged() {
-    const pick = document.querySelector('#sj-brush-pick');
-    if (!pick) return;
-    const title = mode.value === 'paint' ? 'Choose an SJ brush' : 'Brush colors: ' + mode.selectedOptions[0].text;
-    pick.title = title;
-    pick.classList.toggle('uses-palette', mode.value !== 'paint');
-  }
   const find = q => panel.querySelector(q),
     cmd = id => find('[data-pal="' + id + '"]');
   const list = find('#pal-names'),
-    grid = find('#pal-grid'),
-    mode = find('#pal-mode');
-  mode.onchange = brushModeChanged;
+    grid = find('#pal-grid');
+  const brush = brushColorMode(find('#pal-mode'));
   const search = find('#pal-search'),
     bases = find('#pal-bases'),
     picked = new Set();
@@ -88,7 +80,6 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     start = 0,
     undo,
     selecting = false,
-    brushSelection,
     busy = false,
     failed;
   const ready = paletteStore()
@@ -117,8 +108,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     bases.checked = false;
     picked.clear();
     selecting = false;
-    brushSelection = null;
-    mode.value = 'paint';
+    brush.reset();
     selection = current.rows.length ? [0, Math.max(0, current.rows[0].base)] : null;
     if (focus && current.rows.length) {
       const i = Math.min(focus[0], current.rows.length - 1),
@@ -162,12 +152,7 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     cmd('remove-many').textContent = n ? 'Delete ' + n : 'Delete';
     cmd('remove-many').disabled = !n;
     cmd('shades').disabled = multi ? !n : !shown;
-    mode.options[1].disabled = !(row?.base >= 0 || row?.keepRow);
-    mode.options[2].disabled = !hasColors;
-    mode.options[3].hidden = mode.options[3].disabled = !brushSelection;
-    mode.options[3].textContent = brushSelection ? 'Selected colors (' + brushSelection.length + ')' : 'Selected colors';
-    if (mode.selectedOptions[0]?.disabled) mode.value = 'paint';
-    brushModeChanged();
+    brush.sync(row, hasColors);
     for (const b of grid.querySelectorAll('[data-pos]')) {
       const checked = multi && picked.has(b.dataset.pos);
       const chosen = !multi && selection?.join() === b.dataset.pos;
@@ -553,103 +538,8 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
   }
   async function picture() {
     await ready;
-    const body =
-      (doc.selection
-        ? '<label>Source<select name="source"><option>Picture</option><option>Selection</option></select></label>'
-        : '') +
-      '<div class="pal-line"><label>Colors<select name="kind"><option value="main">Representative colors</option><option value="exact">Exact colors</option><option value="all">All exact colors</option><option value="swatches">Detect swatches</option></select></label>' +
-      '<label>Up to<input name="count" type="number" list="pal-counts" min="1" max="16777216" required value="16"></label></div>' +
-      '<datalist id="pal-counts">' +
-      [8, 16, 32, 64, 128, 256].map(option).join('') +
-      '</datalist>';
-    let canvas, source;
-    await offer('Palette from picture', body, 'Save colors', state.name.replace(/\.\w+$/, ''), (f, display, fail, out) => {
-      const all = f.kind.value === 'all',
-        exact = f.kind.value !== 'main';
-      const detect = f.kind.value === 'swatches';
-      f.count.disabled = f.count.parentElement.hidden = all || detect;
-      out.replaceChildren();
-      if (!f.count.disabled && !f.count.validity.valid) throw Error('Enter a whole number from 1 to 16777216.');
-      const count = all ? 16777216 : Number(f.count.value);
-      if (!canvas || source !== f.source?.value) {
-        source = f.source?.value;
-        canvas = source === 'Selection' ? doc.selectionCanvas() : doc.composite();
-      }
-      if (detect) return reviewSwatches(canvas, out, display, fail);
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      out.textContent = 'Collecting colors…';
-      let worker,
-        y = 0,
-        fallbackTimer,
-        cancelled = false;
-      function strip() {
-        const h = Math.min(canvas.height - y, Math.max(1, Math.floor(1048576 / canvas.width)));
-        const pixels = context.getImageData(0, y, canvas.width, h).data;
-        y += h;
-        return pixels;
-      }
-      function finish(colors) {
-        worker?.terminate();
-        if (!colors.length) return fail(Error('There are no visible colors.'));
-        display([{ base: -1, name: '', colors }]);
-      }
-      // Local file origins may refuse module workers. Yield between strips there too.
-      function fallback() {
-        worker?.terminate();
-        if (cancelled) return;
-        y = 0;
-        let bins;
-        function next() {
-          if (cancelled) return;
-          try {
-            bins ??= histogram(exact);
-            if (y === canvas.height) return finish(bins.result(count));
-            bins.add(strip());
-            fallbackTimer = setTimeout(next, 0);
-          } catch (error) {
-            fail(error);
-          }
-        }
-        next();
-      }
-      const stop = e => {
-        worker?.terminate();
-        fail(e);
-      };
-      const timer = setTimeout(() => {
-        try {
-          worker = new Worker(new URL('./palette-worker.js', import.meta.url), { type: 'module' });
-          worker.onerror = e => {
-            e.preventDefault();
-            fallback();
-          };
-          worker.onmessage = ({ data }) => {
-            try {
-              if (data.error) return stop(Error(data.error));
-              if (cancelled) return;
-              if (data.colors) return finish(data.colors);
-              if (y >= canvas.height) {
-                worker.postMessage({ count });
-                return;
-              }
-              const pixels = strip();
-              worker.postMessage({ pixels }, [pixels.buffer]);
-            } catch (e) {
-              stop(e);
-            }
-          };
-          worker.postMessage({ start: true, exact });
-        } catch {
-          fallback();
-        }
-      }, 120);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-        clearTimeout(fallbackTimer);
-        worker?.terminate();
-      };
-    });
+    const { body, build } = pictureColors(doc);
+    await offer('Palette from picture', body, 'Save colors', state.name.replace(/\.\w+$/, ''), build);
   }
   async function manage(id) {
     if (id === 'delete') {
@@ -743,14 +633,13 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     },
     use: () => {
       if (!picked.size) return;
-      brushSelection = Uint32Array.from(picked, pos => {
+      const colors = Uint32Array.from(picked, pos => {
         const [i, j] = pos.split(',').map(Number);
         return current.rows[i].colors[j];
       });
-      mode.options[3].disabled = false;
-      mode.value = 'picked';
+      brush.use(colors);
       stopSelecting();
-      toast('Brush uses ' + brushSelection.length + ' selected colors. Change this in ••• under Brush colors.');
+      toast('Brush uses ' + colors.length + ' selected colors. Change this in ••• under Brush colors.');
     },
     next: () => {
       start += pageSize;
@@ -882,19 +771,13 @@ export function setupPalette({ doc, state, dialog, esc, toast, icon, render, saf
     }
     e.stopPropagation();
   };
-  function brushColors() {
-    if (mode.value === 'family' && selection) return [current.rows[selection[0]].colors];
-    if (mode.value === 'all') return current.rows.map(r => r.colors);
-    if (mode.value === 'picked' && brushSelection) return [brushSelection];
-    return null;
-  }
   return {
     toggle: async () => {
       await ready;
       show(panel.hidden);
     },
     picture,
-    brushColors,
+    brushColors: () => brush.colors(current.rows, selection),
     panelsChanged: layout.visibility,
     resetPanels: layout.reset,
   };
