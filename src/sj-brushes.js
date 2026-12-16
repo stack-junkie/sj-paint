@@ -51,6 +51,9 @@ export const BRUSH_FIELDS = [
   ...MEDIA_FIELDS,
 ];
 
+/** Whether a brush only changes paint that is already there, so it shows nothing on an empty layer. */
+export const changesPaint = brush => ['blur','smudge','lift','replace','darken'].includes(brush.effect) || needsPaint(brush);
+
 /** Fill in missing settings and clamp the rest. Unknown settings are dropped. */
 export function normalizeBrush(brush = {}) {
   const out = { id: String(brush.id ?? 'custom'), label: String(brush.label ?? 'Custom brush').slice(0, 40), group: String(brush.group ?? 'Custom') };
@@ -634,8 +637,8 @@ export function stabilized(stroke, radius) {
 /** Draw a sample stroke across a canvas, for menus and the brush editor. */
 export function drawBrushSample(context, brush, { color = '#000000', size = 10 } = {}) {
   const { width, height } = context.canvas;
-  // Blur and smudge need paint to work on, so their sample runs across bars.
-  if (needsPaint(brush) || ['blur','smudge','lift','replace','darken'].includes(brush.effect)) { context.save(); context.fillStyle = ['dodge','burn'].includes(brush.effect)?{shadows:'#484848',highlights:'#dddddd'}[brush.tones]||'#888888':['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
+  // A brush that needs paint to work on gets bars to run across.
+  if (changesPaint(brush)) { context.save(); context.fillStyle = ['dodge','burn'].includes(brush.effect)?{shadows:'#484848',highlights:'#dddddd'}[brush.tones]||'#888888':['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
   const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
   for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();
