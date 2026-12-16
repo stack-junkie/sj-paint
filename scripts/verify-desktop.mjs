@@ -182,6 +182,28 @@ try {
   await page.waitForSelector('#overlay');
   check('packaged desktop renderer loaded', await page.title() === 'Untitled - Stack Junkie Paint', await page.title());
   check('isolated preload bridge', await page.evaluate(() => !!window.paintDesktop && typeof require === 'undefined' && typeof process === 'undefined'));
+  // Test the installed worker from the packaged renderer with its normal file origin and CSP.
+  const workerFile = await main(`(() => {
+    const electron = process.mainModule.require('electron');
+    const fs = process.mainModule.require('node:fs'), path = process.mainModule.require('node:path');
+    return fs.readdirSync(path.join(electron.app.getAppPath(), 'dist', 'assets')).find(file => /^effect-worker-.*[.]js$/.test(file));
+  })()`);
+  check('packaged filter worker is present', Boolean(workerFile));
+  const filtered = await page.evaluate(async file => {
+    const worker = new Worker(new URL('./assets/' + file, location.href), { type: 'module' });
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Filter worker timed out')), 10000);
+        worker.onerror = e => reject(new Error(e.message || 'Failed to load the filter worker'));
+        worker.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve([...data.image.data.slice(0,4)]);
+        const source = new ImageData(512,512);
+        source.data.set([10,20,30,255]);
+        worker.postMessage({id:'invert',source,settings:{values:{channel:'rgb',amount:100},mix:100}}, [source.data.buffer]);
+      });
+    } finally { clearTimeout(timer); worker.terminate(); }
+  }, workerFile);
+  check('packaged filter worker processes transferred RGBA pixels', filtered.join() === '245,235,225,255', filtered);
   await verifyAiReleaseBoundaryDesktop(page, check);
   if (!['--workflow managed-ai','--workflow managed-generation'].includes(workflow) && process.env.SJ_PAINT_TEST_LOCAL_AI === '1') await verifyLocalAiDesktop(page, check);
   else if (!['--workflow managed-ai','--workflow managed-generation'].includes(workflow)) {

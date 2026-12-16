@@ -42,6 +42,8 @@ npm run build
 
 `npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
 
+Run `npm run test:filters` to check SJ tool search, previews, worker cancellation and all full-size effects against a 1152 × 648 test pattern. It compares the pixels after Undo with the saved image.
+
 Other suites: `npm run test:formats`, `npm run test:local-ai`, `npm run test:display`, `npm run test:verification`. CI also packages the app on Windows and Linux and runs the packaged checks; see `.github/workflows/ci.yml`.
 
 Say which checks you ran in the pull request. Do not report a check you did not run.

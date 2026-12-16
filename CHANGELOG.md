@@ -2,6 +2,13 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.18.0] - Unreleased
+
+- Added 58 adjustments and filters for tone, color, blur, retouching, transforms, distortion, art and texture. All 77 effects have individual icons and can be pinned to either shortcut bar.
+- Search SJ Paint tools and Customize shortcuts by task or name and narrow the list by group. The eight default shortcuts stay the same.
+- Sample a color or place a distortion center in the preview. Inspect fine detail at actual pixel size, reset the controls or reuse the last settings for a filter.
+- Apply a filter to a layer copy and hide the original in one undo step. Large filters run in the background and can be canceled. Filters respect selection boundaries and alpha lock.
+
 ## [0.17.1] - Unreleased
 
 - New layered drawings default to .sjpaint. Exporting a flattened image or a Paint file without SJ layer settings keeps unsaved work open. Both warnings offer Save .sjpaint.

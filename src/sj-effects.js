@@ -344,4 +344,18 @@ const ADJUSTMENTS = [
     apply(image, { colors, dither }) { mapToPalette(image, buildPalette(image, colors), dither); } },
 ];
 
-export const EFFECTS = [...ADJUSTMENTS.map(effect => ({ ...effect, group: 'Adjust' })), ...FILTERS.map(effect => ({ ...effect, group: 'Filter' }))];
+import { COLOR_EFFECTS } from './sj-color-effects.js';
+import { ART_EFFECTS } from './sj-art-effects.js';
+import { SPATIAL_EFFECTS } from './sj-spatial-effects.js';
+
+const groups = {
+  Tone: ['brightness', 'threshold'], Color: ['hue', 'temperature', 'black-white', 'sepia', 'posterize', 'reduce-colors'],
+  Blur: ['blur', 'motion-blur'], Retouch: ['sharpen'], 'Layer style': ['outline', 'shadow', 'vignette'],
+  Transform: [], Distort: [], Artistic: ['pixelate', 'emboss', 'edges', 'coloring-book'], Texture: ['noise']
+};
+const originals = [...ADJUSTMENTS, ...FILTERS].map(effect => ({
+  ...effect, group: Object.keys(groups).find(group => groups[group].includes(effect.id))
+}));
+const effects = [...originals, ...COLOR_EFFECTS, ...ART_EFFECTS, ...SPATIAL_EFFECTS];
+export const EFFECTS = Object.keys(groups).flatMap(group => effects.filter(effect => effect.group === group));
+if (effects.length !== EFFECTS.length) throw new Error('Unrecognized SJ effect group.');

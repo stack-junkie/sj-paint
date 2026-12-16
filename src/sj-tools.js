@@ -9,17 +9,17 @@ export const SJ_TOOLS = [
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
   { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
-  { id: 'sj-palette', label: 'SJ Palette', group: 'Colors', icon: 'swatches', action: 'sj-palette' },
-  { id: 'palette-from-picture', label: 'Palette from picture', group: 'Colors', icon: 'picture-colors', action: 'palette-from-picture' },
+  { id: 'sj-palette', label: 'SJ Palette', group: 'Palettes', icon: 'swatches', action: 'sj-palette' },
+  { id: 'palette-from-picture', label: 'Palette from picture', group: 'Palettes', icon: 'picture-colors', action: 'palette-from-picture' },
   { id: 'pixel-pen', label: 'Pixel pen', group: 'Pixel art', icon: 'pixel-pen', tool: 'pixel-pen' },
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
-  ...EFFECTS.map(effect => ({ id: effect.id, label: effect.label, group: effect.group, icon: effect.icon, action: `fx-${effect.id}` })),
   { id: 'ai-upscale', label: 'AI upscale', group: 'AI', icon: 'ai-upscale', action: 'ai-upscale' },
   { id: 'crunch-recorder', label: 'Crunch recorder', group: 'Audio', icon: 'crunch', action: 'crunch-recorder' },
   { id: 'history', label: 'History', group: 'Edit', icon: 'history', action: 'history' },
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
   { id: 'export-ico', label: 'Export icon (ICO)', group: 'Export', icon: 'export-ico', action: 'export-ico' },
   { id: 'export-psd', label: 'Export Photoshop file (PSD)', group: 'Export', icon: 'export-psd', action: 'export-psd' },
+  ...EFFECTS.map(({ id, label, group, icon, description }) => ({ id, label, group, icon, description, action: `fx-${id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';
 // Layouts saved before version 2 had every tool on the bar. Those bars are replaced with the short default.

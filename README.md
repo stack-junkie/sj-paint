@@ -111,7 +111,7 @@ These follow Microsoft Paint on Windows 11.
 
 ### SJ Paint tools
 
-These are things Microsoft Paint does not have. In the app they carry an SJ mark. The **SJ Paint tools** menu in the menu bar lists all of them. The SJ bar holds shortcuts to the ones you use most. **Customize the SJ bar** chooses the shortcuts, puts the bar under the ribbon or on the left edge, and sets its icon size.
+These are things Microsoft Paint does not have. In the app they carry an SJ mark. Open **SJ Paint tools** to search by name or task. Choose a group to narrow the list. Press Enter to open the highlighted result or Escape to return to the drawing. The SJ bar holds shortcuts to the ones you use most. Choose **Customize shortcuts** to pin tools to the SJ bar or the quick bar beside Save. You can also move the SJ bar to the left edge and change the icon size.
 
 **Drawing**
 
@@ -154,10 +154,22 @@ Drag the title bar of Layers, History or either SJ Palette view. A highlight sho
 
 **Adjustments and filters**
 
-- 19 adjustments and filters, each with a before and after preview: brightness and contrast, hue and saturation, temperature and tint, black and white, sepia, threshold, posterize, reduce colors, blur, motion blur, sharpen, add noise, pixelate, emboss, find edges, coloring book, outline, drop shadow and vignette.
-- They change the selection if there is one, otherwise the active layer.
+The SJ menu has 77 adjustments and filters. They work on the selection when one is active. Otherwise they work on the active layer.
 
-![The Hue and saturation dialog with before and after previews](docs/adjustment.png)
+| To do this | Choose a group | Try |
+| --- | --- | --- |
+| Recover shadow detail or correct a color cast | Tone, Color | Levels, Curves, Shadows and highlights, Color balance |
+| Recolor artwork or remove a background color | Color | Gradient map, Replace color, Color to alpha |
+| Soften the background or clean up a scan | Blur, Retouch | Iris blur, Tilt shift, Dust and scratches, Denoise |
+| Add a border or cast a shadow | Layer style | Outline, Drop shadow, Vignette |
+| Change the geometry | Transform, Distort | Perspective, Offset, Twirl, Kaleidoscope |
+| Make a print or drawing effect | Artistic, Texture | Halftone, Pencil sketch, Film grain, Canvas weave |
+
+Click **Before** to sample a color in Replace color or Color to alpha, or to position a distortion with a center control. For fine detail on large images, filters such as Blur and Pixelate offer **Actual pixels**.
+
+![Gradient map preview on Night Toil](docs/adjustment.png)
+
+**Apply to a copy and hide the original** keeps the original layer in the Layers panel. Undo restores its visibility and removes the copy in one step. You can cancel while a large filter runs. **Use last settings** recalls the last values you applied with that filter during this session.
 
 **Pixel art**
 
