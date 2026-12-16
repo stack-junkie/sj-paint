@@ -1,6 +1,7 @@
 // SJ Paint artistic, texture and retouch filters. Leave the original alpha intact.
+import { slider } from './effect-params.js';
+import { luma } from './luma.js';
 const unit = x => Math.min(1, Math.max(0, x));
-const luma = (r, g, b) => (54 * r + 183 * g + 19 * b) / 256;
 const tone = (d, i) => luma(d[i], d[i + 1], d[i + 2]);
 const pixels = (size, scale) => Math.max(1, Math.round(size * scale));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -332,7 +333,6 @@ function scanlines(image, { spacing, amount }, scale = 1) {
   });
 }
 
-const slider = (name, label, min, max, value, unit = '') => ({ name, label, min, max, value, unit });
 const radius = (max, value) => slider('radius', 'Radius', 1, max, value, 'px');
 const amount = (value, max = 100) => slider('amount', 'Strength', 0, max, value, '%');
 const size = (min, max, value) => slider('size', 'Size', min, max, value, 'px');

@@ -1,7 +1,6 @@
 // These point adjustments use straight RGBA. Only Color to alpha changes coverage.
-const slider = (name, label, min, max, value) => ({ name, label, min, max, value });
-const color = (name, label, value) => ({ name, label, type: 'color', value });
-const choice = (name, label, options) => ({ name, label, options, value: options[0][0] });
+import { slider, color, choice } from './effect-params.js';
+import { luma } from './luma.js';
 const amount = (value = 100) => slider('amount', 'Strength (%)', 0, 100, value);
 const balance = (name, label) => slider(name, label, -100, 100, 0);
 const rgb = [['red', 'Red'], ['green', 'Green'], ['blue', 'Blue']];
@@ -11,7 +10,6 @@ const swatch = hex => [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2
 const mix = (a, b, t) => a + (b - a) * t;
 const unit = t => Math.max(0, Math.min(1, t));
 const byte = t => Math.round(Math.max(0, Math.min(255, t)));
-const luma = (r, g, b) => .299 * r + .587 * g + .114 * b;
 const table = fn => Uint8ClampedArray.from({ length: 256 }, (_, n) => byte(fn(n)));
 
 function pixels({ data }, edit) {
