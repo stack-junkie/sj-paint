@@ -12,10 +12,14 @@ function drift(x, y, seed) {
 
 export function createParticles({ brush, size, opacity, ink, random }) {
   const spacing = max(1, size * .03), motion = brush.motion, force = brush.force / 100, life = round(10 + brush.trail * .9), flow = brush.flow / 100;
+  // Steps are at least a pixel long, so a tiny brush would let far more trails go than fit on it. It lets fewer go, each stronger.
+  const wide = max(size, 20), strong = motion === 'spring' ? flow : 1 - (1 - flow) ** sqrt(wide / size);
   const width = max(.35, size * brush.tipSize / 400), spread = size * brush.scatter / 200, field = floor(random('field')() * 1e6), shades = brush.shades / 100;
 
   function begin(surface, place) {
     const chance = random('particles'), alive = [];
+    // Thick lines cost the most to draw. Many of them at once only cover each other, so fewer are let go.
+    const most = max(4, ceil((motion === 'spring' ? 600 : 1000) / (width * place.grow)));
     let due = 0, sx, sy, sr, sa, color, box, under = false;
     function dot(tile, left, top, right, bottom) {
       const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, edge = sr + .5;
@@ -89,7 +93,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
         }
         p.bx = p.ax; p.by = p.ay; p.ax = p.x; p.ay = p.y; p.x += p.vx; p.y += p.vy; p.age++;
         const part = p.age / p.life, fade = motion === 'spring' ? min(1, p.age / 6) * p.fade : min(1, p.age / 4) * (1 - part) ** .7;
-        if (p.age > 1) trace(p, p.width * (motion === 'spring' ? .5 + .5 * p.fade : 1 - .65 * part), flow * fade);
+        if (p.age > 1) trace(p, p.width * (motion === 'spring' ? .5 + .5 * p.fade : 1 - .65 * part), strong * fade);
       }
       if (motion !== 'spring') for (let i = alive.length - 1; i >= 0; i--) if (alive[i].age >= alive[i].life) { alive[i] = alive.at(-1); alive.pop(); }
     }
@@ -101,9 +105,9 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       const mix = 1 - exp(-moved / (size * .4)); if (wet !== aim) wet = wet.map((v, i) => v + (aim[i] - v) * mix);
       const band = size * brush.tipSize / 200 * scale;
       blot(x, y, band, wet);
-      due += moved ? brush.trails * moved / size * (.5 + pressure) : .75;
+      due += moved ? brush.trails * moved / wide * (.5 + pressure) : .75;
       for (; due >= 1; due -= .5 + chance()) {
-        const seed = chance(), r = max(.6, size * .055 * (1 - brush.sizeVary / 100 * chance() * .8)), across = (chance() * 2 - 1) * .6, low = band * sqrt(1 - across * across);
+        const seed = chance(), r = max(min(.6, band), size * .055 * (1 - brush.sizeVary / 100 * chance() * .8)), across = (chance() * 2 - 1) * .6, low = band * sqrt(1 - across * across);
         // Most drops stop early and a few run far. A heavy drop runs faster.
         alive.push({ x: x + across * band, y: y + low - r * 1.2, r, far: r * 3 + size * brush.trail / 100 * (.25 + 3 * chance() ** 2.2), gone: 0, pace: size * .03 * (.5 + r / (size * .055)), seed, start: drift(0, seed * 99, field), sway: size * force * .35, color: wet });
       }
@@ -115,15 +119,16 @@ export function createParticles({ brush, size, opacity, ink, random }) {
         if (motion === 'drip') { drip(at); return; }
         const { x, y, direction, moved, travel, pressure, scale } = at;
         if (motion === 'spring') {
-          if (!alive.length) for (let i = 0; i < brush.trails; i++) {
+          if (!alive.length) for (let i = 0; i < min(brush.trails, most); i++) {
             const [ox, oy] = inDisc(), away = size * (.1 + .4 * chance()), turn = chance() * PI * 2;
             release(x + cos(turn) * away, y + sin(turn) * away, 0, 0, 0, { ox, oy, pull: (.006 + .06 * force) * (.35 + 1.3 * chance()), drag: .84 + .14 * brush.trail / 100 * (.75 + .25 * chance()), spin: (chance() < .5 ? -1 : 1) * (.05 + .13 * chance()), fade: 1 });
           }
           if (ink.changes && brush.rainbow) for (const p of alive) p.color = ink(p.seed * 2 - 1, travel / size, chance);
         } else {
           // `trails` is how many leave over one brush width. A single touch lets a small burst go.
-          due += moved ? brush.trails * moved / size * (.4 + 1.2 * pressure) : max(1, brush.trails * .25);
+          due += moved ? brush.trails * moved / wide * (.4 + 1.2 * pressure) : max(1, brush.trails * .25);
           for (; due >= 1; due--) {
+            if (alive.length >= most) continue;
             const [ox, oy] = inDisc(), turn = direction + (chance() - .5) * PI * (motion === 'fall' ? 2 : .7), push = size * (motion === 'fall' ? .018 * chance() : .012 + .02 * chance());
             release(x + ox * scale, y + oy * scale, cos(turn) * push, sin(turn) * push - (motion === 'fall' ? size * .008 * chance() : 0), travel, { course: direction, lean: (chance() - .5) * .4 });
           }
