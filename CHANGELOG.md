@@ -9,6 +9,8 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Added 47 natural media brushes: thick paint, oils, acrylics, gouache, watercolor, ink wash, pastels, sponges, palette knives, particles, blenders, warp, dodge and burn. The brush editor shows only the settings that apply to the chosen effect.
 - Added 18 sprig brushes that grow ivy, blossom, coral, chain and more along the stroke, tinted from the primary color.
 - Pine needles, Ink drag and Pottery border moved to the Foliage, Print and Trim groups.
+- A brush stroke that fails is taken back whole, so it can no longer leave paint that Undo cannot remove.
+- The brush setting Tapered start is now called Taper.
 - Importing a damaged CSS palette no longer freezes the app. Exported files no longer repeat their extension.
 - Art filters use the same brightness formula as the other filters.
 - Resetting the drawing defaults clears the saved choice, so later changes to the built-in defaults apply.
