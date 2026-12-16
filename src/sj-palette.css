@@ -1,0 +1,416 @@
+#sj-palette {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 10px;
+}
+#sj-palette .panel-title {
+  margin: 0;
+}
+.pal-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  min-width: 0;
+  flex: none;
+}
+#sj-palette button[data-pal],
+.pal-line :is(select, input),
+.pal-dialog textarea {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input);
+  color: var(--text);
+}
+#sj-palette button[data-pal]:hover:not(:disabled) {
+  background: var(--hover);
+}
+.pal-line :is(select, input) {
+  padding: 4px;
+  min-height: 28px;
+  min-width: 0;
+}
+#sj-palette .pal-line > :is(input, select, button) {
+  flex: 1;
+  min-width: 0;
+}
+#sj-palette [data-pal='more'] {
+  max-width: 34px;
+}
+#sj-palette input[type='checkbox'] {
+  min-height: auto;
+  vertical-align: middle;
+}
+#pal-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+#pal-grid {
+  --swatch: 26px;
+  overflow: auto;
+  flex: 1;
+  min-height: 70px;
+  padding: 4px;
+  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--swatch));
+  grid-auto-rows: var(--swatch);
+  align-content: start;
+  gap: 5px;
+}
+#pal-grid:has(.pal-empty) {
+  display: block;
+  color: var(--muted);
+}
+#pal-grid strong {
+  display: none;
+}
+#pal-grid :is(.pal-loose, .pal-row) {
+  display: contents;
+}
+#pal-grid .pal-loose.pal-keep-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fill, var(--swatch));
+  gap: inherit;
+  margin: 0;
+}
+#pal-grid:has(.pal-keep-row) {
+  grid-auto-rows: min-content;
+}
+#pal-grid button {
+  height: var(--swatch);
+  min-height: 0;
+  border-radius: 3px;
+  font-size: 0;
+}
+#pal-grid button.picked::after {
+  font-size: 12px;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+#pal-more > .pal-line {
+  grid-column: 1/-1;
+}
+#pal-sources {
+  display: grid;
+  gap: 2px;
+  flex: none;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+#sj-palette #pal-sources button {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  padding: 6px 8px;
+}
+#sj-palette #pal-sources button:hover {
+  background: var(--hover);
+}
+#sj-palette #pal-toolbar [data-pal='sources'],
+#sj-palette #pal-toolbar [data-pal='undo'],
+#sj-palette #pal-selection button {
+  flex: none;
+  padding: 4px 8px;
+}
+#pal-count {
+  margin-left: auto;
+  color: var(--muted);
+}
+#pal-chip {
+  width: 17px;
+  height: 17px;
+  border-radius: 3px;
+  border: 1px solid #8888;
+  flex: none;
+}
+#pal-footer {
+  position: sticky;
+  bottom: -10px;
+  background: var(--panel);
+  z-index: 2;
+  flex: none;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+#sj-palette #pal-actions button {
+  padding: 5px 3px;
+}
+#sj-palette #pal-actions [data-pal='edit'] {
+  background: transparent;
+  border-color: transparent;
+  justify-content: flex-start;
+}
+#sj-palette #pal-actions [data-pal='edit']:hover {
+  background: var(--hover);
+}
+#sj-palette #pal-actions [data-pal='edit'] svg {
+  color: var(--muted);
+}
+#sj-palette #pal-actions [data-pal='shades'] {
+  white-space: nowrap;
+}
+#sj-palette #pal-footer [data-pal='done'] {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 6px;
+  font-weight: 500;
+}
+#sj-palette.pal-selecting #pal-actions {
+  flex-wrap: wrap;
+}
+#sj-palette.pal-selecting #pal-actions button {
+  flex: 1 1 auto;
+}
+#sj-palette #pal-filters {
+  flex-wrap: wrap;
+}
+#sj-palette #pal-filters input[type='search'] {
+  min-width: 90px;
+}
+.pal-dialog strong {
+  display: block;
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+.pal-row,
+.pal-loose {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.pal-row {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(26px, 1fr);
+}
+.pal-loose {
+  grid-template-columns: repeat(auto-fill, minmax(26px, 1fr));
+}
+.pal-row > *,
+.pal-loose > * {
+  position: relative;
+  min-width: 0;
+  min-height: 29px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid #8887;
+  display: grid;
+  place-items: center;
+  color: white;
+  text-shadow: 0 0 3px black;
+}
+.pal-row > * {
+  height: 38px;
+}
+#pal-grid button:is(:hover, .chosen) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#pal-grid button.picked::after {
+  content: '✓';
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--accent);
+  color: var(--bg);
+  text-shadow: none;
+}
+#pal-value {
+  font:
+    13px Consolas,
+    monospace;
+}
+#pal-error:empty {
+  display: none;
+}
+#pal-error {
+  overflow-wrap: anywhere;
+}
+#dialog:has(.pal-dialog) {
+  width: 560px;
+}
+#dialog:has(.pal-dialog) form {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+#dialog:has(.pal-dialog) .dialog-content {
+  overflow: auto;
+  min-height: 0;
+}
+.pal-dialog textarea {
+  width: 100%;
+  padding: 7px;
+  resize: vertical;
+  font:
+    14px Consolas,
+    monospace;
+}
+.pal-dialog .pal-line {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.pal-dialog .pal-line label {
+  flex: 1;
+  min-width: 110px;
+}
+.pal-dialog .pal-line input,
+.pal-dialog .pal-line select {
+  width: 100%;
+}
+#pal-preview {
+  overflow: auto;
+  max-height: 42vh;
+}
+#pal-preview:has(.pal-map) {
+  max-height: none;
+}
+.pal-dialog .pal-review {
+  align-items: center;
+  margin: 10px 0 6px;
+}
+.pal-dialog .pal-review :is(strong, label, input) {
+  margin: 0;
+  flex: none;
+  min-width: 0;
+  width: auto;
+}
+.pal-dialog .pal-review input {
+  min-height: 0;
+}
+.pal-map {
+  position: relative;
+  max-width: 100%;
+  margin: auto;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.pal-map canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#dialog .pal-map .pal-match {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 1px solid var(--accent);
+  box-shadow: inset 0 0 0 1px #0009, 0 0 0 1px #0008;
+  border-radius: 2px;
+  color: white;
+  text-shadow: 0 0 3px black;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  cursor: pointer;
+}
+#dialog .pal-map .pal-match[aria-pressed='false'] {
+  border: 1px dashed #aaa;
+  background: #7777;
+  box-shadow: none;
+  color: transparent;
+  text-shadow: none;
+}
+#dialog .pal-map .pal-match:is(:hover, :focus-visible, .pal-point) {
+  box-shadow: inset 0 0 0 2px white, 0 0 0 1px black;
+}
+.pal-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+@media (max-width: 540px) {
+  #sj-palette .pal-line {
+    flex-wrap: wrap;
+  }
+}
+
+#sj-brush-pick.uses-palette::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: conic-gradient(#df5070, #efc459, #69ba9e, #597ada, #df5070);
+}
+
+/* Done keeps the working swatches and moves the builder controls out of the way. */
+#sj-palette .panel-title {
+  gap: 5px;
+  flex: none;
+}
+#sj-palette .panel-title strong {
+  margin-right: auto;
+}
+#sj-palette button[data-pal='done']:enabled {
+  background: var(--accent);
+  color: var(--bg);
+  padding: 4px 14px;
+}
+#sj-palette:not([data-side]) :is(#pal-position, [data-pal='builder']) {
+  display: none;
+}
+#sj-palette:not([data-side]) [draggable='true'] {
+  cursor: grab;
+}
+#sj-palette #pal-grid .pal-target {
+  outline: 3px dashed var(--accent);
+  outline-offset: 1px;
+}
+#sj-palette[data-side] {
+  width: 222px;
+  flex: none;
+  padding: 6px;
+  gap: 4px;
+}
+#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources) {
+  display: none;
+}
+#sj-palette[data-side] #pal-footer {
+  bottom: -6px;
+  padding: 3px 0 0;
+  border: none;
+}
+#sj-palette[data-side] #pal-actions [data-pal='edit'] svg {
+  display: none;
+}
+#sj-palette[data-side] #pal-actions [data-pal='edit'] {
+  flex: 0 1 auto;
+}
+#sj-palette[data-side] #pal-actions [data-pal='shades'] {
+  flex: 1 0 auto;
+}
+#sj-palette[data-side] #pal-position {
+  flex: 0 0 70px;
+}
+#sj-palette[data-side] #pal-grid {
+  --swatch: 22px;
+  min-height: 36px;
+  gap: 4px;
+}
+#sj-palette[data-side] #pal-pages button {
+  padding-inline: 2px;
+}
+#sj-palette:is([data-side='top'], [data-side='bottom']) {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
+  min-height: 0;
+}
+#sj-palette:is([data-side='top'], [data-side='bottom']) #pal-grid {
+  grid-column: 2;
+  grid-row: 1/5;
+}

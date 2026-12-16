@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
   },
   openImage: (request) => ipcRenderer.invoke('paint:open-image', request),
   saveImage: (request) => ipcRenderer.invoke('paint:save-image', request),
+  exportPalette: (request) => ipcRenderer.invoke('paint:export-palette', request),
   exportSvg: (request) => ipcRenderer.invoke('paint:export-svg', request),
   exportFile: (request) => ipcRenderer.invoke('paint:export-file', request),
   openProject: () => ipcRenderer.invoke('paint:open-project'),
@@ -42,6 +43,13 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('paint:close-requested', listener);
   },
   checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
-  openUpdatePage: () => ipcRenderer.invoke('paint:open-update-page'),
+  downloadUpdate: () => ipcRenderer.invoke('paint:download-update'),
+  cancelUpdate: () => ipcRenderer.invoke('paint:cancel-update'),
+  onUpdateProgress: callback => {
+    if (typeof callback !== 'function') throw new TypeError('A progress callback is required.');
+    const listener = (_event, percent) => callback(percent);
+    ipcRenderer.on('paint:update-progress', listener);
+    return () => ipcRenderer.removeListener('paint:update-progress', listener);
+  },
   finishClose: (request) => ipcRenderer.invoke('paint:finish-close', request),
 }));

@@ -4,7 +4,9 @@ Stack Junkie Paint (SJ Paint) is an independent drawing editor modeled on Micros
 
 The editing and rendering code is independently written and the icons are newly drawn. Microsoft executables, icon assets and model weights are not included.
 
-The SJ application icon is newly generated artwork based on the owner's Paint visual reference, with an enlarged SJ mark inspired by the charcoal-and-blue [Stack Junkie wordmark](https://www.stack-junkie.com/). Its lettering is illustrative, not an embedded font. The master PNG is in `assets/sj-paint-master.png`; `scripts/build-app-icons.ps1` creates the Windows ICO and Linux PNG/embedded-image SVG variants.
+SJ tool badges use the [Stack Junkie website logo](https://www.stack-junkie.com/icon-512.png), bundled as `assets/stack-junkie.png`.
+
+The SJ Paint application icon is generated artwork with an enlarged SJ mark inspired by the [Stack Junkie wordmark](https://www.stack-junkie.com/). The master PNG is in `assets/sj-paint-master.png`. Run `scripts/build-app-icons.ps1` to create the Windows ICO and Linux PNG and SVG variants.
 
 [REA](https://github.com/morluto/rea) was used for static inspection of the reference application's executable resources. That inspection helped establish resource inventory; it does not establish behavioral equivalence.
 

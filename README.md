@@ -8,7 +8,7 @@ Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. Th
 
 ## Install
 
-Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. There is no automatic update; install a newer release over the old one.
+Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. See **File > About SJ Paint** for your version. For updates, open **Settings > Check now** and select **Download**. Choose the installer or portable archive. SJ Paint checks the file size and SHA-256, then shows the package in Downloads. Save your work and close SJ Paint before installing or extracting it.
 
 Releases can be behind `main`. To get everything listed below, [run from source](#run-from-source).
 
@@ -109,7 +109,13 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- More than 90 SJ brushes in sketch, ink, paint, airbrush, cloud, texture, effect, pixel, stamp and blend groups, with search, favorites and a brush editor for your own brushes. A brush can paint through a texture: paper, canvas weave, cloudy, fibers, halftone dots, cracks or stone. Blur and Smudge brushes work on paint already on the layer.
+- 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or move the texture with the tip. Choose **SJ > Make brush from selection** to turn a selection into a recolorable stamp.
+- **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
+- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
+- Drag the title bar of Layers, History or either SJ Palette view. A highlighted area shows where it will dock. Hold Ctrl to float it or press Esc to cancel. Drag a divider to resize neighboring panels, or use the arrow keys on a focused divider. Resize floating panels from the lower right. The arrow beside Close switches between floating and the last dock. Use **SJ Paint tools > Reset viewports to default** to restore panel placement and sizes.
+- Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
+- In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
+- Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Stroke stabilizer and symmetry.
 - Gradients.
@@ -143,7 +149,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Pixel art**
 
 - Pixel pen with a pixel perfect option.
-- Pixel scale and palette from picture.
+- Pixel scale and Palette from picture. Collect up to a chosen number of representative or exact colors, or every visible RGB value, from the picture or selection. Preview before saving to SJ Palette.
 
 ![A small sprite drawn with the pixel pen](docs/pixel-art.png)
 
@@ -165,7 +171,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Platform**
 
 - Linux support.
-- Update notice: at startup the app asks GitHub whether a newer release exists and shows a notice with a Download button. It installs nothing. Settings turns the check off.
+- At startup, SJ Paint checks GitHub for a newer release. Choose **Download update** to get it, **Remind me later** to ask again next launch or **Skip this version** to wait for the next release. You can turn off startup checks in Settings and still check manually.
 
 ## License
 

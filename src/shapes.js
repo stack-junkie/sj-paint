@@ -242,7 +242,7 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
     for (const points of path.subpaths) {
       if (points.length < 2) continue;
       // A closed outline has no start, so the tapered start of pen brushes is left out.
-      const stroke_ = createSjStroke(ctx, { ...brushOutline, taper: 0 }, { color: stroke, size: Math.max(1, lineWidth), opacity: 1, seed });
+      const stroke_ = createSjStroke(ctx, { ...brushOutline, taper: 0 }, { palette: options.brushPalette, secondaryColor: fill, color: stroke, size: Math.max(1, lineWidth), opacity: 1, seed });
       for (const [x, y] of points) stroke_.move(x, y, .5);
       stroke_.end();
     }

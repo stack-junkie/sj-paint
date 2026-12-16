@@ -1,4 +1,4 @@
-import { PAINT_LIMITS, assertDocumentBudget } from './engine.js';
+import { PAINT_LIMITS } from './engine.js';
 
 // The gesture owns only a candidate rectangle. Pixels and history change once,
 // on pointer release or keyboard confirmation; every preview shares this owner.
@@ -36,7 +36,7 @@ export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare
     g.dx = g.edge.includes('w') ? left : width - g.width;
     g.dy = g.edge.includes('n') ? top : height - g.height;
     g.error = null;
-    try { assertDocumentBudget(width, height, doc.layers.length); } catch (error) { g.error = error; }
+    try { doc.assertCanvasSize(width, height); } catch (error) { g.error = error; }
     Object.assign(preview.style, { left: `${left * g.zoom}px`, top: `${top * g.zoom}px`, width: `${width * g.zoom}px`, height: `${height * g.zoom}px` });
     preview.classList.toggle('invalid', Boolean(g.error));
     preview.hidden = false;
@@ -116,4 +116,73 @@ export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare
   doc.addEventListener('change', cancel);
   window.addEventListener('blur', cancel);
   return { cancel, get candidate() { return gesture?.candidate ?? null; } };
+}
+
+// Both fields share a draft. Leaving the status bar discards it so a stray
+// click cannot crop a drawing while the second dimension is still being typed.
+export function bindDimensions({ doc, element, applyIcon, canStart, prepare, focusCanvas, reportError }) {
+  const field = axis =>
+    `<button type="button" title="Edit canvas ${axis}" aria-label="Edit canvas ${axis}"></button>` +
+    `<input hidden type="text" inputmode="numeric" autocomplete="off" aria-label="Canvas ${axis} in pixels"
+      title="Enter to resize from the top left. Esc to cancel.">`;
+  element.innerHTML = field('width') + ' × ' + field('height') + 'px' +
+    `<button hidden type="button" title="Apply canvas size" aria-label="Apply canvas size">${applyIcon}</button>`;
+  const [width, height, apply] = element.querySelectorAll('button');
+  const inputs = [...element.querySelectorAll('input')];
+  function edit(active) {
+    width.hidden = height.hidden = active;
+    apply.hidden = !active;
+    for (const input of inputs) input.hidden = !active;
+  }
+  function start(index) {
+    if (!canStart()) return;
+    inputs[0].value = doc.width;
+    inputs[1].value = doc.height;
+    edit(true);
+    inputs[index].focus();
+  }
+  function finish() {
+    edit(false);
+    focusCanvas();
+  }
+  function commit() {
+    if (apply.hidden || !canStart()) return;
+    const invalid = inputs.find(input => !/^\d+$/.test(input.value.trim()) || Number(input.value) < 1);
+    if (invalid) {
+      reportError(new Error('Enter a whole number of pixels greater than zero.'));
+      invalid.focus();
+      invalid.select();
+      return;
+    }
+    const [w, h] = inputs.map(input => Number(input.value));
+    try {
+      doc.assertCanvasSize(w, h);
+      if (w !== doc.width || h !== doc.height) {
+        prepare();
+        doc.resizeCanvas(w, h);
+      }
+      finish();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+  width.onclick = () => start(0);
+  height.onclick = () => start(1);
+  apply.onclick = commit;
+  for (const input of inputs) input.onfocus = () => input.select();
+  element.addEventListener('keydown', e => {
+    if (e.isComposing || apply.hidden || !['Enter', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') finish();
+    else commit();
+  });
+  const cancel = () => { if (!apply.hidden) edit(false); };
+  element.addEventListener('focusout', e => { if (!element.contains(e.relatedTarget)) cancel(); });
+  doc.addEventListener('change', cancel);
+  window.addEventListener('blur', cancel);
+  return size => {
+    if (width.textContent !== String(size.width)) width.textContent = size.width;
+    if (height.textContent !== String(size.height)) height.textContent = size.height;
+  };
 }

@@ -67,6 +67,41 @@ export async function verifyInteractions(page, check, { capturePreview = false }
   const baseline = { width: 200, height: 140 };
   await waitDimensions(baseline);
 
+  if (await page.locator('#dimensions').isVisible()) {
+    const fields = page.locator('#dimensions input');
+    const width = fields.first(), height = fields.last();
+    await page.getByRole('button', { name: 'Edit canvas width', exact: true }).click();
+    await width.fill('275');
+    await width.press('Tab');
+    check('Tab moves to canvas height without resizing', await height.evaluate(el => el === document.activeElement) &&
+      same(await dimensions(), baseline));
+    await height.fill('93');
+    await height.press('Enter');
+    await waitDimensions({ width: 275, height: 93 });
+    await history('undo', baseline);
+    check('Both status-bar dimensions undo together', same(await dimensions(), baseline));
+    await page.getByRole('button', { name: 'Edit canvas height', exact: true }).click();
+    await height.fill('125');
+    await page.getByRole('button', { name: 'Apply canvas size', exact: true }).click();
+    await waitDimensions({ width: 200, height: 125 });
+    await history('undo', baseline);
+    check('The checkmark applies only the changed dimension', same(await dimensions(), baseline));
+    await page.getByRole('button', { name: 'Edit canvas width', exact: true }).click();
+    for (const value of ['0', '2.5', '999999']) {
+      await width.fill(value);
+      await width.press('Enter');
+      check('Reject invalid canvas width ' + value, await width.isVisible() && same(await dimensions(), baseline));
+    }
+    await width.fill('20');
+    await width.press('Escape');
+    check('Escape cancels a typed crop and preserves redo', !await width.isVisible() &&
+      same(await dimensions(), baseline) && await page.locator('[data-action="redo"]').isEnabled());
+    await page.getByRole('button', { name: 'Edit canvas height', exact: true }).click();
+    await height.fill('10');
+    await page.locator('#zoom-input').focus();
+    check('Leaving a typed size cancels both fields', !await height.isVisible() && same(await dimensions(), baseline));
+  }
+
   for (const zoom of [0.5, 1, 2]) {
     await zoomTo(zoom);
     const grown = { width: 240, height: 165 };

@@ -41,12 +41,192 @@ export async function verifySjPixel(page, check) {
 
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(20, 10); d.begin('colors'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 20, 10); c.fillStyle = '#0000ff'; c.fillRect(10, 0, 10, 10); d.commit(); });
     await page.locator('#sj-bar [data-action="palette-from-picture"]').click(); await frame();
-    const palette = await page.evaluate(() => ({ saved: JSON.parse(localStorage.getItem('paint-colors')), slots: [...document.querySelectorAll('.custom-palette [data-color]')].map(button => button.dataset.color) }));
-    check('Palette from picture puts the picture\'s colors in the custom colors', palette.saved.length === 2 && palette.saved.includes('#ff0000') && palette.saved.includes('#0000ff') && palette.slots.length === 2, palette);
+    await page.locator('#pal-preview .pal-loose span').first().waitFor();
+    await page.locator('#dialog button[type="submit"]').click();
+    await page.locator('#sj-palette [data-color]').first().waitFor();
+    const palette = await page.evaluate(() => ({ saved: localStorage.getItem('paint-colors'), slots: [...document.querySelectorAll('#sj-palette [data-color]')].map(button => button.dataset.color) }));
+    check('Palette from picture saves the two colors in SJ Palette and preserves ribbon colors', palette.saved === initial.colors && palette.slots.length === 2 && palette.slots.includes('#ff0000') && palette.slots.includes('#0000ff'), palette);
+    await page.locator('#sj-palette [data-color="#ff0000"]').click();
+    await page.locator('#sj-palette [data-color="#0000ff"]').click({button:'right'});
+    check('SJ swatches choose the primary and secondary colors', await page.evaluate(() => paintApp.state.primary === '#ff0000' && paintApp.state.secondary === '#0000ff'));
+    await page.locator('[data-pal="more"]').click();
+    await page.locator('[data-pal="remove"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 1);
+    await page.locator('[data-pal="undo"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 2);
+    check('The builder has a labeled finish action and keeps advanced options tucked away', await page.locator('[data-pal="done"]').textContent() === 'Finish palette' && !await page.locator('#pal-mode').isVisible());
+    await page.locator('[data-pal="done"]').click(); await frame();
+    const compact = await page.evaluate(() => {
+      const panel = document.querySelector('#sj-palette');
+      return panel.dataset.side === 'float' && panel.offsetWidth < 260 && !panel.querySelector('[data-pal="add"]').offsetWidth;
+    });
+    await page.locator('#sj-palette [data-color="#0000ff"]').click();
+    await page.locator('#sj-palette [data-color="#ff0000"]').click({button:'right'});
+    check('Undo restores deleted colors and compact swatches set both colors', compact &&
+      await page.evaluate(() => paintApp.state.primary === '#0000ff' && paintApp.state.secondary === '#ff0000'));
+    await page.locator('[data-pal="shades"]').click();
+    const shadeCount = parseInt(await page.locator('#pal-preview p').textContent(), 10);
+    await page.getByRole('button', { name: 'Add to palette', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length > 2);
+    const shades = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('#pal-grid [data-pos]')];
+      return { size: new Set(cells.map(b => b.dataset.color)).size, count: cells.length,
+        shapes: new Set(cells.map(b => b.offsetWidth + 'x' + b.offsetHeight)).size,
+        compact: document.querySelector('#sj-palette').dataset.side === 'float' };
+    });
+    check('Make shades in the compact palette saves equally sized swatches and retains the source once', shades.compact && shades.shapes === 1 && shades.count === shades.size && shades.count === shadeCount + 2, shades);
+    await page.locator('[data-pal="builder"]').click();
+    await page.locator('[data-pal="undo"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pal-grid [data-pos]').length === 2);
+    await page.locator('[data-pal="done"]').click();
+    for (const side of ['left','right','top','bottom']) {
+      await page.locator('#pal-position').selectOption(side); await frame();
+      if (side === 'left') await checkPaletteDrag(page, check);
+      const docked = await page.evaluate(side => {
+        const panel = document.querySelector('#sj-palette'), area = document.querySelector('#viewport');
+        const bounds = panel.getBoundingClientRect(), canvas = area.getBoundingClientRect();
+        return panel.dataset.side === side && panel.querySelector('[data-color]').offsetHeight > 0 &&
+          (side === 'left' ? bounds.right <= canvas.left : side === 'right' ? bounds.left >= canvas.right :
+            side === 'top' ? bounds.bottom <= canvas.top : bounds.top >= canvas.bottom);
+      }, side);
+      check('Compact SJ Palette docks at the ' + side + ' without covering the viewport', docked);
+    }
+    await page.locator('[data-pal="builder"]').click(); await frame();
+    check('Edit returns to the palette builder', await page.locator('[data-pal="sources"]').isVisible());
+    await page.locator('[data-pal="sources"]').click();
+    check('Add colors groups manual entry, file import and picture extraction', await page.locator('#pal-sources button:visible').count() === 3);
+    await page.locator('[data-pal="sources"]').click();
+    const layers = page.locator('.layers-group [data-action="layers"]');
+    const opened = !await page.locator('#layers-panel').isVisible();
+    if (opened) await layers.click();
+    await frame();
+    const split = page.locator('[data-dock="right"] .pane-split:not(.pane-depth)').first();
+    const originalHeight = (await page.locator('#layers-panel').boundingBox()).height;
+    await split.press('ArrowDown'); await frame();
+    check('The divider resizes Layers and the palette together', (await page.locator('#layers-panel').boundingBox()).height > originalHeight);
+    await page.locator('#layers-panel .pane-toggle').click(); await frame();
+    const floating = await page.locator('#layers-panel.floating-pane').count();
+    await page.locator('#layers-panel .pane-toggle').click(); await frame();
+    check('Layers floats and returns to the last dock', floating === 1 && await page.locator('[data-dock="right"] #layers-panel').isVisible());
+    await page.locator('#sj-palette .pane-toggle').click();
+    await page.locator('[data-menu="sj"]').click();
+    await page.locator('[data-command="reset-viewports"]').click(); await frame();
+    check('Reset restores the builder and leaves its colors intact', await page.locator('[data-dock="right"] #pal-grid [data-pos]').count() === 2);
+    await page.evaluate(() => {
+      const d = paintApp.doc;
+      d.newDocument(480, 230);
+      d.begin('Swatch sheet');
+      const c = d.activeLayer.canvas.getContext('2d');
+      c.fillStyle = '#202027';
+      c.fillRect(0, 0, 480, 230);
+      c.fillStyle = '#eeeeee';
+      c.font = 'bold 17px sans-serif';
+      c.fillText('Ocean', 20, 28);
+      c.fillText('Rose', 20, 135);
+      ['#13253a', '#244368', '#4177a2', '#639dc4', '#a1d0e8'].forEach((v,i) => {
+        c.fillStyle = v;
+        c.fillRect(20 + 90*i, 40, 80, 60);
+      });
+      ['#481029', '#862346', '#b63b61', '#dd6d88', '#ffb6be'].forEach((v,i) => {
+        c.fillStyle = v;
+        c.beginPath();
+        c.arc(60 + 90*i, 182, 31, 0, 2*Math.PI);
+        c.fill();
+      });
+      d.commit();
+    });
+    await page.locator('#sj-bar [data-action="palette-from-picture"]').click();
+    await page.locator('#dialog select[name=kind]').selectOption('swatches');
+    const matches = page.locator('.pal-match');
+    await matches.first().waitFor();
+    check('Swatch review shows rectangles and circles, hiding the count limit', await matches.count() === 10 &&
+      !await page.locator('#dialog input[name=count]').isVisible());
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+    for (const value of ['light','dark']) {
+      await page.evaluate(value => document.documentElement.dataset.theme = value, value);
+      await page.locator('#dialog').screenshot({ path: 'output/swatch-review-' + value + '.png' });
+    }
+    await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    await matches.first().click();
+    await page.locator('.pal-review input').uncheck();
+    check('Exclusion survives switching to a flat palette', await page.locator('.pal-review strong').textContent() === '9 colors');
+    await page.locator('.pal-review input').check();
+    await page.locator('.pal-map canvas').click({position:{x:8,y:8}});
+    check('Clicking the image samples a missed color', await page.locator('.pal-point').getAttribute('title') === '#202027');
+    await page.locator('.pal-point').click();
+    await matches.first().click();
+    await page.locator('#dialog button[type="submit"]').click();
+    const groups = page.locator('#pal-grid .pal-keep-row');
+    await groups.first().waitFor();
+    const rows = await groups.evaluateAll(els => els.map(el => [...el.children].map(b => b.dataset.color)));
+    check('Restored swatches save in separate reading-order rows', rows.length === 2 && rows[0].length === 5 &&
+      rows[0][0] === '#13253a' && rows[1][4] === '#ffb6be', rows);
+    await page.evaluate(() => paintApp.doc.selectRect(0, 0, 480, 110));
+    await page.locator('#sj-bar [data-action="palette-from-picture"]').click();
+    await page.locator('#dialog select[name=kind]').selectOption('swatches');
+    await page.locator('#dialog select[name=source]').selectOption('Selection');
+    await page.waitForFunction(() => document.querySelector('.pal-map canvas')?.height === 110);
+    check('Detection uses only the selected part of the picture', await matches.count() === 5);
+    await page.locator('#dialog select[name=kind]').selectOption('exact');
+    await page.locator('#pal-preview .pal-loose span').first().waitFor();
+    check('Returning to exact colors restores the limit and clears the map',
+      await page.locator('#dialog input[name=count]').isEnabled() && await matches.count() === 0);
+    await page.locator('#dialog-cancel').click();
+    await page.evaluate(() => paintApp.doc.deselect());
+    if (opened) await layers.click();
+    await page.locator('[data-pal="close"]').click();
   } finally {
     await page.evaluate(async saved => { if (saved.colors === null) localStorage.removeItem('paint-colors'); else localStorage.setItem('paint-colors', saved.colors);
       await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();
   }
+}
+
+async function checkPaletteDrag(page, check) {
+  await page.evaluate(() => {
+    paintApp.doc.newDocument(320, 160);
+    paintApp.setZoom(1);
+    paintApp.state.size = 30;
+  });
+  await page.locator('#sj-bar [data-tool="sj-brush"]').click();
+  await page.locator('#sj-brush-pick').click();
+  await page.locator('#menu [data-command="sjbrush:mark-water"]').click();
+  const grid = await page.locator('#pal-grid').boundingBox();
+  const canvas = await page.locator('#overlay').boundingBox();
+  // A selection from the palette footer across the canvas used to start a
+  // native text drag on the next left stroke, cancelling the paint gesture.
+  await page.mouse.move(grid.x + 15, grid.y + grid.height - 12);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width + 14, canvas.y + 90, { steps: 8 });
+  await page.mouse.up();
+  const covered = await page.evaluate(() => getSelection().containsNode(document.querySelector('#overlay'), true));
+  const before = await page.evaluate(() => paintApp.doc._undo.length);
+  for (const [button, y] of [['left', 40], ['right', 120]]) {
+    await page.mouse.move(canvas.x + 40, canvas.y + y);
+    await page.mouse.down({ button });
+    await page.mouse.move(canvas.x + 260, canvas.y + y, { steps: 8 });
+    await page.mouse.up({ button });
+  }
+  const after = await page.evaluate(() => {
+    const doc = paintApp.doc, c = doc.activeLayer.canvas.getContext('2d');
+    return { undo: doc._undo.length, painted: [0, 80].map(y => c.getImageData(0, y, 320, 80).data.some((v, i) => i % 4 === 3 && v)) };
+  });
+  check('Left and right brushes both paint after dragging across a docked palette',
+    !covered && after.undo === before + 2 && after.painted.every(Boolean), { covered, before, after });
+  const drops = await page.evaluate(() => {
+    const view = document.querySelector('#viewport');
+    const hover = transfer => {
+      view.dispatchEvent(new DragEvent('dragover', { dataTransfer: transfer, cancelable: true }));
+      return view.classList.contains('drop-target');
+    };
+    const transfer = new DataTransfer();
+    transfer.setData('text/plain', 'Palette label');
+    const text = hover(transfer);
+    transfer.items.add(new File([''], 'drawing.png'));
+    const file = hover(transfer);
+    view.dispatchEvent(new DragEvent('dragleave'));
+    return { text, file, cleared: !view.classList.contains('drop-target') };
+  });
+  check('Only dragged files highlight the canvas for dropping', !drops.text && drops.file && drops.cleared, drops);
 }

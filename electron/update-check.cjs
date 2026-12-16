@@ -1,5 +1,5 @@
 'use strict';
-// Looks for a newer published release. It only reads the release list and never downloads or installs anything.
+const { releasePackages } = require('./update-download.cjs');
 
 const RELEASES_API = 'https://api.github.com/repos/stack-junkie/sj-paint/releases/latest';
 const RELEASE_PAGE = /^https:\/\/github\.com\/stack-junkie\/sj-paint\/releases\/tag\/v\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -17,12 +17,8 @@ function isNewer(candidate, current) {
   return false;
 }
 
-/**
- * `check()` resolves to { current, available, version } and remembers the release page of a newer version.
- * `page()` returns that page, so the renderer never supplies a URL to open.
- */
 function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
-  let page = null, pending = null;
+  let packages = [], pending = null;
   async function read() {
     const response = await fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`The release list answered ${response.status}.`);
@@ -32,12 +28,12 @@ function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
     if (!version || release.draft || release.prerelease || typeof release.html_url !== 'string' || !RELEASE_PAGE.test(release.html_url) ||
         !release.html_url.endsWith(`/v${version.join('.')}`)) throw new Error('The release list answer was not understood.');
     const available = isNewer(release.tag_name, currentVersion);
-    page = available ? release.html_url : null;
-    return { current: currentVersion, available, version: version.join('.') };
+    packages = available ? releasePackages(release, version.join('.')) : [];
+    return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0 };
   }
   return {
     check() { return pending ??= read().finally(() => { pending = null; }); },
-    page: () => page,
+    packages: () => packages,
   };
 }
 
