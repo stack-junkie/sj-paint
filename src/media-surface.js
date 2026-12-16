@@ -3,6 +3,8 @@ import { makeSurface } from './brushes.js';
 
 const { ceil, floor, max, min } = Math;
 export const TILE = 128;
+/** Shift and mask that turn a pixel position into its tile and its place in the tile. */
+export const TILE_SHIFT = Math.log2(TILE), TILE_MASK = TILE - 1;
 
 /**
  * A stroke only works out the tiles it reaches, so its cost follows the painted area and not the size of the picture.
@@ -18,14 +20,14 @@ export function createMediaSurface(ctx, fields) {
     return tiles[index] ??= { x: column * TILE, y: row * TILE, source: ctx.getImageData(column * TILE, row * TILE, TILE, TILE).data, data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
   }
   /** The tile of a pixel and the pixel's place in it. Pixels outside the picture count as the nearest one inside. */
-  const tileOf = (x, y) => tileAt((x < 0 ? 0 : x >= width ? width - 1 : x) >> 7, (y < 0 ? 0 : y >= height ? height - 1 : y) >> 7);
-  const placeIn = (x, y) => ((y < 0 ? 0 : y >= height ? height - 1 : y) & 127) << 7 | (x < 0 ? 0 : x >= width ? width - 1 : x) & 127;
+  const tileOf = (x, y) => tileAt((x < 0 ? 0 : x >= width ? width - 1 : x) >> TILE_SHIFT, (y < 0 ? 0 : y >= height ? height - 1 : y) >> TILE_SHIFT);
+  const placeIn = (x, y) => ((y < 0 ? 0 : y >= height ? height - 1 : y) & TILE_MASK) << TILE_SHIFT | (x < 0 ? 0 : x >= width ? width - 1 : x) & TILE_MASK;
 
   /** Call `visit(tile, left, top, right, bottom)` for the part of an area in each tile, in pixels of that tile. */
   function each(left, top, right, bottom, visit) {
     left = max(0, floor(left)); top = max(0, floor(top)); right = min(width, ceil(right)); bottom = min(height, ceil(bottom));
     if (left >= right || top >= bottom) return;
-    for (let row = top >> 7; row <= bottom - 1 >> 7; row++) for (let column = left >> 7; column <= right - 1 >> 7; column++) {
+    for (let row = top >> TILE_SHIFT; row <= bottom - 1 >> TILE_SHIFT; row++) for (let column = left >> TILE_SHIFT; column <= right - 1 >> TILE_SHIFT; column++) {
       const tile = tileAt(column, row);
       visit(tile, max(0, left - tile.x), max(0, top - tile.y), min(TILE, right - tile.x), min(TILE, bottom - tile.y));
     }
@@ -41,7 +43,7 @@ export function createMediaSurface(ctx, fields) {
   /** Copy one field of an area into `out`, row by row. Outside the picture the nearest pixel counts. */
   function gather(field, left, top, across, down, out) {
     for (let y = 0, at = 0; y < down; y++) for (let x = 0; x < across;) {
-      const px = left + x, py = top + y, tile = tileOf(px, py), start = placeIn(px, py), run = px < 0 || px >= width ? 1 : min(across - x, TILE - (px & 127), width - px);
+      const px = left + x, py = top + y, tile = tileOf(px, py), start = placeIn(px, py), run = px < 0 || px >= width ? 1 : min(across - x, TILE - (px & TILE_MASK), width - px);
       for (let i = 0, from = start * fields + field; i < run; i++, from += fields) out[at++] = tile.data[from];
       x += run;
     }
@@ -50,7 +52,7 @@ export function createMediaSurface(ctx, fields) {
   /** Copy every field of an area into `out`, row by row, like gather(). */
   function copy(left, top, across, down, out) {
     for (let y = 0, at = 0; y < down; y++) for (let x = 0; x < across;) {
-      const px = left + x, py = top + y, tile = tileOf(px, py), run = px < 0 || px >= width ? 1 : min(across - x, TILE - (px & 127), width - px), length = run * fields;
+      const px = left + x, py = top + y, tile = tileOf(px, py), run = px < 0 || px >= width ? 1 : min(across - x, TILE - (px & TILE_MASK), width - px), length = run * fields;
       for (let i = 0, from = placeIn(px, py) * fields; i < length; i++) out[at++] = tile.data[from++];
       x += run;
     }

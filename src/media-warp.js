@@ -1,5 +1,5 @@
 // Warp: the brush moves the place each pixel of the picture is read from, so a long stroke still reads the picture once.
-import { TILE, writePixel } from './media-surface.js';
+import { TILE, TILE_MASK, TILE_SHIFT, writePixel } from './media-surface.js';
 
 const { abs, ceil, floor, max, min, sqrt } = Math;
 // Per pixel: how far away in the picture its paint comes from, across and down.
@@ -49,15 +49,15 @@ export function createWarp({ brush, size, opacity }) {
   const mixed = new Float64Array(4), tiles = new Array(4), places = new Int32Array(4);
   let column = -1, row = -1, near, nearWords;
   /** The tile that holds the last point read is nearly always the one for the next. */
-  function enter(surface, x, y) { const tile = surface.tileOf(x, y); column = x >> 7; row = y >> 7; near = tile.source; nearWords = tile.words ??= new Uint32Array(near.buffer); }
+  function enter(surface, x, y) { const tile = surface.tileOf(x, y); column = x >> TILE_SHIFT; row = y >> TILE_SHIFT; near = tile.source; nearWords = tile.words ??= new Uint32Array(near.buffer); }
   function add(source, at, alpha) { alpha *= source[at + 3] / 65025; mixed[0] += source[at] * alpha; mixed[1] += source[at + 1] * alpha; mixed[2] += source[at + 2] * alpha; mixed[3] += alpha * 255; }
   /** Add the picture at a point between pixels, premultiplied so see-through paint brings no color along. */
   function read(surface, x, y, weight) {
     x = min(surface.width - 1, max(0, x)); y = min(surface.height - 1, max(0, y));
     const ix = x | 0, iy = y | 0, tx = x - ix, ty = y - iy;
-    if (ix >> 7 !== column || iy >> 7 !== row) enter(surface, ix, iy);
-    if ((ix & 127) < 127 && (iy & 127) < 127) {
-      const nw = (iy & 127) << 7 | ix & 127, ne = nw + 1, sw = nw + TILE, se = sw + 1, word = nearWords[nw];
+    if (ix >> TILE_SHIFT !== column || iy >> TILE_SHIFT !== row) enter(surface, ix, iy);
+    if ((ix & TILE_MASK) < TILE_MASK && (iy & TILE_MASK) < TILE_MASK) {
+      const nw = (iy & TILE_MASK) << TILE_SHIFT | ix & TILE_MASK, ne = nw + 1, sw = nw + TILE, se = sw + 1, word = nearWords[nw];
       if (word === nearWords[ne] && word === nearWords[sw] && word === nearWords[se]) { add(near, nw * 4, weight); return; }
       const low = (1 - ty) * weight, high = ty * weight;
       if (word >>> 24 === 255 && nearWords[ne] >>> 24 === 255 && nearWords[sw] >>> 24 === 255 && nearWords[se] >>> 24 === 255) {
@@ -93,9 +93,9 @@ export function createWarp({ brush, size, opacity }) {
       } else {
         // Flat color, which is most of a drawing, needs no mixing.
         const ix = fromX | 0, iy = fromY | 0;
-        if (ix > 0 && iy > 0 && ix < width && iy < height && (ix & 127) < 127 && (iy & 127) < 127) {
-          if (ix >> 7 !== column || iy >> 7 !== row) enter(surface, ix, iy);
-          const nw = (iy & 127) << 7 | ix & 127, word = nearWords[nw];
+        if (ix > 0 && iy > 0 && ix < width && iy < height && (ix & TILE_MASK) < TILE_MASK && (iy & TILE_MASK) < TILE_MASK) {
+          if (ix >> TILE_SHIFT !== column || iy >> TILE_SHIFT !== row) enter(surface, ix, iy);
+          const nw = (iy & TILE_MASK) << TILE_SHIFT | ix & TILE_MASK, word = nearWords[nw];
           if (word === nearWords[nw + 1] && word === nearWords[nw + TILE] && word === nearWords[nw + TILE + 1]) { words[at] = word; continue; }
         }
         mixed[0] = mixed[1] = mixed[2] = mixed[3] = 0; read(surface, fromX, fromY, 1);
