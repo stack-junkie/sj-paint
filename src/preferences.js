@@ -41,6 +41,12 @@ export function validateDefaults(saved, original, tools, brushes) {
   return next;
 }
 
+/** What saving the form does to the stored drawing defaults. A reset leaves nothing stored so later built-in changes still reach this user. */
+export function defaultsUpdate(valid, saved, original, reset) {
+  if (reset && JSON.stringify(valid) === JSON.stringify(original)) return 'remove';
+  return JSON.stringify(valid) === JSON.stringify(saved) ? 'keep' : 'write';
+}
+
 export function applyDefaults(state, values, brushes) {
   Object.assign(state, values, {
     brush: brushes.some(b => b.id === values.tool) ? values.tool : state.brush,
@@ -159,8 +165,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
     }
     const saved = normalize(read(DEFAULTS));
     fill(saved);
-    form.querySelector('#defaults-use').onclick = () => fill(normalize(currentDefaults(state)));
-    form.querySelector('#defaults-reset').onclick = () => fill(original);
+    let reset = false;
+    form.querySelector('#defaults-use').onclick = () => { reset = false; fill(normalize(currentDefaults(state))); };
+    form.querySelector('#defaults-reset').onclick = () => { reset = true; fill(original); };
     const clear = form.querySelector('#recent-clear'), remember = form.elements.namedItem('remember-colors');
     const enabled = entries !== false;
     let clearOnSave = false;
@@ -184,7 +191,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
       }
       try {
         const valid = normalize(next);
-        if (JSON.stringify(valid) !== JSON.stringify(saved)) localStorage.setItem(DEFAULTS, JSON.stringify(valid));
+        const update = defaultsUpdate(valid, saved, original, reset);
+        if (update === 'remove') localStorage.removeItem(DEFAULTS);
+        else if (update === 'write') localStorage.setItem(DEFAULTS, JSON.stringify(valid));
         const keep = 'remember-colors' in values;
         if (clearOnSave || enabled !== keep) {
           const colors = keep ? [] : false;

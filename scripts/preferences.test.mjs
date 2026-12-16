@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { currentDefaults, validateDefaults, applyDefaults, recentColors } from '../src/preferences.js';
+import { currentDefaults, validateDefaults, applyDefaults, recentColors, defaultsUpdate } from '../src/preferences.js';
 
 const state = {
   tool:'brush', brush:'brush', size:5, lastBrushSize:5, eraserSize:8, opacity:1, eraserOpacity:1,
@@ -40,4 +40,12 @@ test('recent colors are bounded and use case-insensitive exact RGB values', () =
   assert.deepEqual(recentColors(['#ff0088',null,42,'#fff','#FF0088','blue','#00FFFF']), ['#ff0088','#00ffff']);
   const values = Array.from({length:10},(_,i) => '#12345'+i);
   assert.deepEqual(recentColors(values), values.slice(0,8));
+});
+
+test('resetting drawing defaults removes the stored choice instead of freezing the built-in values', () => {
+  const stored = {...defaults, size:25};
+  assert.equal(defaultsUpdate(defaults, stored, defaults, true), 'remove');
+  assert.equal(defaultsUpdate({...defaults, size:12}, stored, defaults, true), 'write');
+  assert.equal(defaultsUpdate(defaults, defaults, defaults, false), 'keep');
+  assert.equal(defaultsUpdate({...defaults, size:12}, defaults, defaults, false), 'write');
 });
