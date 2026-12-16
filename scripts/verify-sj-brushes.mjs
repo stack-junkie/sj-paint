@@ -166,10 +166,12 @@ export async function verifySjBrushes(page, check) {
 
     await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
     const editor = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, name: document.querySelector('#dialog input[name="label"]').value, spacing: document.querySelector('#dialog input[name="spacing"]').value,
-      fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')) }));
+      fields: document.querySelectorAll('#dialog .fx-controls > label').length, sample: document.querySelector('#brush-sample').toDataURL(), remove: Boolean(document.querySelector('#dialog-alternate')), taper: document.querySelector('#dialog [name="taper"]').closest('label').firstChild.textContent }));
     await page.locator('#dialog select[name="tip"]').selectOption('star'); await page.locator('#dialog input[data-for="spacing"]').fill('120'); await frame();
     const changed = await page.evaluate(() => document.querySelector('#brush-sample').toDataURL());
     check('the brush editor opens on the current brush with every setting and redraws its sample', editor.title === 'Edit brush' && editor.name === 'Fineliner copy' && editor.spacing === '4' && editor.fields === unit.fields && !editor.remove && changed !== editor.sample, { ...editor, sample: undefined });
+    // Sprig brushes taper both ends and the others only the start, so the label names neither end.
+    check('the taper setting has a label that fits every brush', editor.taper === 'Taper', editor.taper);
     const shown = async effect => { await page.locator('#dialog select[name="effect"]').selectOption(effect); return page.evaluate(() => [...document.querySelectorAll('#dialog .fx-controls > label')].filter(l => l.getClientRects().length).map(l => l.querySelector('[name]').name)); };
     const settings = { watercolor: await shown('watercolor'), warp: await shown('warp'), paint: await shown('paint') };
     check('the brush editor shows only the settings that change the chosen effect', settings.watercolor.includes('bleed') && !settings.watercolor.includes('spacing') && settings.warp.includes('warp') && !settings.warp.includes('bleed') && settings.paint.includes('spacing') && !settings.paint.some(name => ['bleed', 'warp', 'bristles', 'tones', 'motion'].includes(name)), settings);

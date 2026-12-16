@@ -41,7 +41,7 @@ export const BRUSH_FIELDS = [
   { name: 'rainbow', label: 'Rainbow', min: 0, max: 100, value: 0 },
   { name: 'pressure', label: 'Pen pressure', min: 0, max: 100, value: 50, unit: '%' },
   { name: 'speed', label: 'Thin when fast', min: 0, max: 100, value: 0, unit: '%' },
-  { name: 'taper', label: 'Tapered start', min: 0, max: 20, value: 0 },
+  { name: 'taper', label: 'Taper', min: 0, max: 20, value: 0 },
   { name: 'grain', label: 'Texture strength', min: 0, max: 90, value: 0, unit: '%' },
   { name: 'texture', label: 'Texture', options: BRUSH_TEXTURES, value: 'dots' },
   { name: 'textureScale', label: 'Texture scale', min: 10, max: 800, value: 100, unit: '%' },

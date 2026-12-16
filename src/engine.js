@@ -486,7 +486,8 @@ export class PaintDocument extends EventTarget {
    * writes to a canvas itself may write only to the active layer's pixels or mask. Document methods may change anything.
    */
   begin(label = 'Edit', { paint = false } = {}) {
-    if (this._transaction) return;
+    // Whoever joins an open edit cannot know what it has painted so far.
+    if (this._transaction) { this._transaction.joined = true; return; }
     assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     this._transaction = { label, before: this._snapshot({ shared: Boolean(paint) }), paint: Boolean(paint) };
     this._editEpoch++;
@@ -507,17 +508,18 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * `painted` is a { left, top, right, bottom } box around everything a stroke wrote to `paintCanvas` since a paint edit
-   * began. Comparing only that box makes the end of a stroke fast. Leave it out when the writes are not all known.
+   * began. Comparing only that box makes the end of a stroke fast. Leave it out when the writes are not all known. An edit
+   * that `begin` was called on again compares everything, because the box may belong to the later call alone.
    */
   commit({ painted = null } = {}) {
     if (!this._transaction) return;
-    const { before } = this._transaction;
+    const { before, joined } = this._transaction;
     try {
       assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     } catch (error) { this.cancel(); throw error; }
     const differing = surfaceDiffs();
     // Once the snapshot is detached something other than the stroke may have changed the layer, so compare all of it.
-    if (painted && before.shared) {
+    if (painted && before.shared && !joined) {
       const held = before.layers.find(layer => layer.id === before.activeLayerId), live = this.activeLayer;
       for (const key of ['canvas', 'mask']) if (held[key]) {
         differing(held[key], live[key], live[key] === this.paintCanvas ? this._pixelRect(painted) : { x: 0, y: 0, width: 0, height: 0 });
@@ -1593,8 +1595,8 @@ export class PaintDocument extends EventTarget {
   serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }
 
   /**
-   * The text of a project file. Captures all surfaces in one turn and builds the text in a worker, because `toBlob` falls
-   * back to the drawing thread while someone draws.
+   * The text of a project file. Captures all surfaces in one turn, so later edits stay out of it, and encodes them in a
+   * worker, so the drawing thread encodes nothing.
    */
   async recoveryText() {
     const captures = [];

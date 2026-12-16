@@ -171,6 +171,20 @@ export async function verifyPaintTransaction(page, check) {
     });
     check('a stroke that reports its box commits, undoes and redoes like one that does not', bounded.length === 0, bounded);
 
+    const joined = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), shot = d => JSON.stringify(d.serialize()), wrong = [];
+      const dot = (d, x) => { d.paintCanvas.getContext('2d').fillRect(x, 5, 10, 10); return { left: x, top: 5, right: x + 10, bottom: 15 }; };
+      for (const maskEditing of [false, true]) {
+        const d = new PaintDocument(80, 30); if (maskEditing) { d.addLayerMask(); d.maskEditing = true; }
+        const start = shot(d), steps = d._undo.length;
+        // The first stroke never ended, so the second one joins its edit and knows only its own box.
+        d.begin('First', { paint: true }); dot(d, 5); d.begin('Second', { paint: true }); d.commit({ painted: dot(d, 50) });
+        const done = shot(d), added = d._undo.length - steps; d.undo(); if (added !== 1 || shot(d) !== start) wrong.push(`undo, mask ${maskEditing}`); d.redo(); if (shot(d) !== done) wrong.push(`redo, mask ${maskEditing}`);
+      }
+      return wrong;
+    });
+    check('undo takes back everything in an edit that a second stroke joined', joined.length === 0, joined);
+
     const reports = await page.evaluate(async () => {
       const { createStroke, BRUSHES } = await import('/src/brushes.js'), { createEraserStroke } = await import('/src/eraser.js'), { createCanvas } = await import('/src/engine.js'), { createSjStroke, SJ_BRUSHES, symmetryMatrices } = await import('/src/sj-brushes.js');
       const wrong = [];
@@ -242,6 +256,78 @@ export async function verifyPaintTransaction(page, check) {
     const calls = await page.evaluate(() => window.__restoreRender());
     check('a held stroke redraws only what it changed', calls.slice(1, 6).join() === 'region,region,region,region,region' && calls.at(-1) === 'full', calls);
 
+    // A stroke that fails while it moves, when its dabs reach the picture or when it ends leaves the drawing as it was.
+    await page.evaluate(() => {
+      const d = paintApp.doc; d.newDocument(300, 200); d.begin('Ink'); const c = d.activeLayer.canvas.getContext('2d');
+      c.fillStyle = 'rgba(200,40,40,.6)'; c.fillRect(20, 20, 200, 120); c.fillStyle = '#2060c0'; c.fillRect(90, 60, 150, 90); d.commit(); d.addLayer('Upper'); d.selectLayer(d.layers[0].id); d.markSaved();
+      Object.assign(paintApp.state, { size: 14, opacity: 1, sjBrush: 'ink-pen', sjStabilizer: 0, sjSymmetry: 'off', sjSnap: true, primary: '#108040' });
+      const box = document.querySelector('#toast'); window.__toasts = []; window.__toastWatch = new MutationObserver(() => window.__toasts.push(box.textContent)); window.__toastWatch.observe(box, { childList: true });
+    });
+    const now = () => page.evaluate(() => {
+      const d = paintApp.doc, o = document.querySelector('#overlay');
+      return { pixels: d.layers.map(layer => [...layer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data].join()).join('|'), steps: d._undo.length, open: Boolean(d._transaction), dirty: d.dirty,
+        held: Array.from({ length: 16 }, (_, id) => id).some(id => o.hasPointerCapture(id)), idle: window.dispatchEvent(new Event('beforeunload', { cancelable: true })) };
+    });
+    const at = async (x, y, steps = 3) => { const b = await page.locator('#overlay').boundingBox(); await page.mouse.move(b.x + x, b.y + y, { steps }); };
+    const hold = async () => { await at(40, 40); await page.mouse.down(); await at(90, 70); await frame(); };
+    const another = async () => { await at(200, 120); await page.mouse.down(); await at(250, 160); await page.mouse.up(); await frame(); };
+    const settle = () => page.waitForTimeout(650); // Longer than the hold that snaps a stroke to a shape.
+    const faults = {
+      // The surface a brush collects its dabs on refuses to draw.
+      move: () => { const proto = OffscreenCanvasRenderingContext2D.prototype, names = ['fill', 'fillRect', 'drawImage'], kept = names.map(name => proto[name]); for (const name of names) proto[name] = () => { throw new Error('Injected failure'); }; window.__repair = () => names.forEach((name, i) => { proto[name] = kept[i]; }); },
+      // The layer refuses the finished dabs after the old picture has been put back.
+      flush: () => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'), draw = c.drawImage; let calls = 0; c.drawImage = function (...args) { if (++calls > 1) throw new Error('Injected failure'); return draw.apply(this, args); }; window.__repair = () => { delete c.drawImage; }; },
+    };
+    for (const tool of ['sj-brush', 'pencil', 'watercolor']) for (const stage of ['start', 'move', 'flush', 'end', 'snap']) {
+      await page.evaluate(tool => { paintApp.state.tool = tool; }, tool); await frame();
+      const before = await now(), arm = () => page.evaluate(faults[['flush', 'end'].includes(stage) ? 'flush' : 'move']); await page.evaluate(() => { window.__toasts.length = 0; });
+      if (stage === 'start') await arm(); await hold(); const painted = await now(); if (stage !== 'start') await arm();
+      if (stage === 'snap') await settle();
+      else if (stage === 'end') await page.evaluate(() => {
+        // Both events arrive before the next frame, so the last dabs are put down by the end of the stroke.
+        const o = document.querySelector('#overlay'), r = o.getBoundingClientRect(), pointerId = Array.from({ length: 16 }, (_, id) => id).find(id => o.hasPointerCapture(id));
+        for (const type of ['pointermove', 'pointerup']) o.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, pointerType: 'mouse', clientX: r.left + 130, clientY: r.top + 110 }));
+      });
+      else { await at(130, 110); await frame(); await at(150, 90); await frame(); }
+      const broken = await now(); await page.evaluate(() => window.__repair()); await settle(); await page.mouse.up(); await frame();
+      const after = await now(), toasts = await page.evaluate(() => [...window.__toasts]);
+      // The browser itself gives the pointer back once the real button is up, which the scripted end of a stroke leaves down.
+      const cleared = !broken.open && (stage === 'end' || !broken.held) && !after.held && broken.idle && broken.pixels === before.pixels && after.pixels === before.pixels && after.steps === before.steps;
+      await another(); const second = await now(); await page.keyboard.press('Control+z'); await frame(); const undone = await now();
+      check(`${tool}: a stroke that fails in ${stage} is taken back whole, reported once, and the next stroke undoes exactly`, (stage === 'start') === (painted.pixels === before.pixels) && cleared && toasts.join() === 'Injected failure' &&
+        second.steps === before.steps + 1 && second.pixels !== before.pixels && undone.pixels === before.pixels && undone.steps === before.steps,
+      { painted: painted.pixels !== before.pixels, broken: { ...broken, pixels: broken.pixels === before.pixels }, after: after.pixels === before.pixels, toasts, steps: [before.steps, after.steps, second.steps, undone.steps], undone: undone.pixels === before.pixels });
+    }
+
+    await page.evaluate(() => { Object.assign(paintApp.state, { tool: 'rectangle', outline: 'sj-ink-pen', fillStyle: 'none', size: 8 }); window.__toasts.length = 0; }); await frame();
+    const bare = await now(); await at(60, 40); await page.mouse.down(); await at(160, 120); await page.mouse.up(); await frame();
+    await page.evaluate(`(${faults.move})(); document.querySelector('[data-tool="pencil"]').click(); window.__repair()`); await frame();
+    const refused = await now(), told = await page.evaluate(() => [...window.__toasts]); await page.evaluate(() => { paintApp.state.tool = 'pencil'; }); await another(); const next = await now(); await page.keyboard.press('Control+z'); await frame();
+    check('a shape whose brush outline fails is taken back whole, reported once, and the next stroke undoes exactly', refused.pixels === bare.pixels && !refused.open && refused.steps === bare.steps && told.join() === 'Injected failure' && next.steps === bare.steps + 1 && (await now()).pixels === bare.pixels,
+      { same: refused.pixels === bare.pixels, open: refused.open, steps: [bare.steps, refused.steps, next.steps], told });
+
+    // What the user can do with the other hand while a stroke is held. Each takes the stroke back first.
+    const interruptions = {
+      Undo: () => page.keyboard.press('Control+z'), 'a tool shortcut': () => page.keyboard.press('e'), 'the Resize dialog': () => page.keyboard.press('Control+w'),
+      'another layer': () => page.evaluate(() => document.querySelector(`#layer-list [data-layer-select="${paintApp.doc.layers[1].id}"]`).click()),
+    };
+    for (const [name, act] of Object.entries(interruptions)) {
+      await page.evaluate(() => { paintApp.state.tool = 'sj-brush'; paintApp.state.size = 14; }); await frame();
+      const before = await now(); await hold(); await act(); await frame(); const during = await now();
+      if (await page.locator('#dialog[open]').count()) await page.keyboard.press('Escape');
+      await at(150, 100); await page.mouse.up(); await frame();
+      await page.evaluate(() => { const { doc, state } = paintApp; doc.selectLayer(doc.layers[0].id); state.tool = 'sj-brush'; state.size = 14; }); await frame(); const after = await now();
+      await another(); const second = await now(); await page.keyboard.press('Control+z'); await frame(); const undone = await now();
+      check(`${name} while a stroke is held takes the stroke back and leaves nothing behind`, !during.open && !during.held && during.pixels === before.pixels && after.pixels === before.pixels && after.steps === before.steps && second.steps === before.steps + 1 && undone.pixels === before.pixels,
+        { open: during.open, held: during.held, during: during.pixels === before.pixels, after: after.pixels === before.pixels, steps: [before.steps, after.steps, second.steps], undone: undone.pixels === before.pixels });
+    }
+    for (const [name, change] of Object.entries({ 'canvas size': () => paintApp.doc.resizeCanvas(360, 170, { offsetX: 12 }), scale: () => paintApp.doc.resize(150, 100, { scale: true }), 'active layer': () => paintApp.doc.selectLayer(paintApp.doc.layers[1].id) })) {
+      const before = await now(); await hold(); await page.evaluate(change); await frame(); await at(140, 60); await page.mouse.up(); await frame();
+      const after = await now(); await page.keyboard.press('Control+z'); await frame(); const undone = await now();
+      check(`a change of ${name} under a held stroke undoes with it in one exact step`, !after.open && after.steps === before.steps + 1 && undone.pixels === before.pixels && undone.steps === before.steps, { open: after.open, steps: [before.steps, after.steps, undone.steps], undone: undone.pixels === before.pixels });
+      await page.evaluate(() => paintApp.doc.selectLayer(paintApp.doc.layers[0].id)); await frame();
+    }
+
     const recovery = await page.evaluate(async () => {
       const d = paintApp.doc; d.newDocument(60, 40); d.addLayer(); d.begin('Ink'); const c = d.activeLayer.canvas.getContext('2d');
       for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(${i * 4},${255 - i * 4},90,${i / 60})`; c.fillRect(i, 0, 1, 40); } d.commit(); d.addLayerMask(); d.selectRect(5, 5, 20, 20);
@@ -255,6 +341,7 @@ export async function verifyPaintTransaction(page, check) {
     check('a recovery copy holds the drawing as it was when asked, encoded off the drawing thread', recovery.blocking === 0 && recovery.same && recovery.pixels, recovery);
   } finally {
     await page.mouse.up();
+    await page.evaluate(() => window.__toastWatch?.disconnect());
     await page.evaluate(async saved => { if (paintApp.state.layers !== saved.state.layers) paintApp.actions.layers(); await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, initial);
     await frame();
   }

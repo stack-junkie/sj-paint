@@ -28,6 +28,10 @@ _Avoid_: second ribbon, extras bar
 The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own brushes stay in the Brushes menu on the ribbon.
 _Avoid_: extra brushes, custom brush tool
 
+**Natural media brush**:
+One of the **SJ brushes** that works out how paint, water, bristles, particles or light behave along the stroke, such as oils, watercolor, pastels and warp. The other SJ brushes stamp a tip or a **Sprig**.
+_Avoid_: simulation brush, realistic brush
+
 **Sprig**:
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. The **SJ brushes** in the Sprigs group build a stroke out of them.
 _Avoid_: stamp, motif

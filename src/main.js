@@ -126,12 +126,13 @@ function applyTheme(){document.documentElement.dataset.theme=state.theme==='syst
 systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){console.error(e);toast(e.message||String(e));}};}
+function report(error){console.error(error);toast(error.message||String(error));}
+function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
 // A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
 let stale=false,painted=null,strokeBox=null;
 const union=(a,b)=>a?{left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)}:b;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
-  try{stroke?.flush?.();}finally{raf=0;}
+  try{orCancel(()=>stroke?.flush?.());}catch(error){report(error);}finally{raf=0;}
   if(stale)render();else if(painted){doc.renderTo(ctx,{region:painted});painted=null;}
 });}
 function changed(){stale=true;schedule();}
@@ -299,16 +300,23 @@ function armSnap(){clearTimeout(snapTimer);if(snappable())snapTimer=setTimeout(s
 function snapStroke(){
   if(drag?.kind!=='stroke'||drag.snapped||!stroke||!snappable())return;
   const shape=recognizeShape(drag.points);if(!shape)return;
-  stroke.end();doc.cancel();doc.begin(label(state.tool),{paint:true});
-  const clean=makeStroke(drag.secondary,{steady:false});let time=0;
-  for(const [x,y] of shapePath(shape))clean.move(x,y,.5,time+=8);
-  clean.end();stroke={move(){},end(){}};drag.snapped=shape.type;changed();
+  orCancel(()=>{
+    stroke.end();doc.cancel();doc.begin(label(state.tool),{paint:true});
+    const clean=makeStroke(drag.secondary,{steady:false});let time=0;
+    for(const [x,y] of shapePath(shape))clean.move(x,y,.5,time+=8);
+    clean.end();stroke={move(){},end(){}};drag.snapped=shape.type;changed();
+  });
 }
+/** Run a step that paints. If it fails, the whole gesture is taken back, because a half painted edit could not be undone. */
+function orCancel(step){try{return step();}catch(error){cancelPointerInteraction();throw error;}}
 function cancelPointerInteraction() {
   if(drag?.kind==='pan'){drag=drag.suspendedDrag;releasePointer();changed();return true;}
   const pending=activePointerId!==null||drag||stroke||shapePreview||pendingShape||curve||polygon.length;
   if(!pending)return false;
-  stroke?.end();stroke=null;drag=null;shapePreview=null;pendingShape=null;curve=null;polygon=[];
+  clearTimeout(snapTimer);
+  // Ending frees the surfaces of the stroke. The edit is thrown away in any case, so a failure here is only logged.
+  try{stroke?.end();}catch(error){console.error(error);}
+  stroke=null;drag=null;shapePreview=null;pendingShape=null;curve=null;polygon=[];
   releasePointer();
   doc.cancel();
   changed();return true;
@@ -365,7 +373,7 @@ const beginPointer=safe(e=>{
   else{
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
-    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+    orCancel(()=>{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);});drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
   }
   changed();
 });
@@ -378,7 +386,7 @@ overlay.addEventListener('pointermove',safe(e=>{
   if(curve){curve.hover=p;changed();return;}
   if(!drag){updateCursor();return;}
   if(drag.kind==='stroke'){
-    const samples=e.getCoalescedEvents?.();for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}
+    const samples=e.getCoalescedEvents?.();orCancel(()=>{for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}});
     // Small jitter does not restart the hold, so a pen or an unsteady hand can still snap.
     if(Math.hypot(e.clientX-drag.anchor[0],e.clientY-drag.anchor[1])>4){drag.anchor=[e.clientX,e.clientY];armSnap();}
     if(stroke.flush||strokeBox){schedule();return;}
@@ -409,7 +417,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});}
+  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
@@ -439,9 +447,12 @@ function paintPolygon(c,preview=false){
 }
 function finishPending(){
   if(pendingShape||curve||polygon.length){drag=null;releasePointer();}
-  if(pendingShape){paintPendingShape(doc.activeLayer.canvas.getContext('2d'),pendingShape);pendingShape=null;doc.commit();}
-  if(curve){paintCurve(doc.activeLayer.canvas.getContext('2d'));curve=null;doc.commit();}
-  if(polygon.length){paintPolygon(doc.activeLayer.canvas.getContext('2d'));polygon=[];drag=null;doc.commit();}changed();
+  // An outline can be drawn with a brush, so finishing one can fail the way a stroke can.
+  orCancel(()=>{
+    if(pendingShape){paintPendingShape(doc.activeLayer.canvas.getContext('2d'),pendingShape);pendingShape=null;doc.commit();}
+    if(curve){paintCurve(doc.activeLayer.canvas.getContext('2d'));curve=null;doc.commit();}
+    if(polygon.length){paintPolygon(doc.activeLayer.canvas.getContext('2d'));polygon=[];drag=null;doc.commit();}
+  });changed();
 }
 function startText(p){
   doc.begin('Text',{paint:true});
@@ -1160,7 +1171,7 @@ function showMenu(name,anchor){
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
   if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('.shape-style-preview')){
-    // Some brushes read the canvas back. One kept in memory does not wait for the graphics card.
+    // Some brushes read the canvas back, which is what this context setting is for.
     const style=preview.parentElement.dataset.command.split(':')[1],context=preview.getContext('2d',{willReadFrequently:true}),color=getComputedStyle(m).color;
     if(style.startsWith('sj-')){drawShape(context,'rectangle',14,8,66,32,{stroke:toHex(color),lineWidth:6,outline:style,outlineBrush:sjBrushes().find(b=>'sj-'+b.id===style),fillStyle:'none'});continue;}
     if(style==='none'){
