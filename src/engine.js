@@ -1595,8 +1595,8 @@ export class PaintDocument extends EventTarget {
   serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }
 
   /**
-   * The text of a project file. Captures all surfaces in one turn and builds the text in a worker, because `toBlob` falls
-   * back to the drawing thread while someone draws.
+   * The text of a project file. Captures all surfaces in one turn, so later edits stay out of it, and encodes them in a
+   * worker, so the drawing thread encodes nothing.
    */
   async recoveryText() {
     const captures = [];
