@@ -6,11 +6,11 @@ const { abs, ceil, floor, max, min, sqrt } = Math;
 const FIELDS = 2;
 
 export function createWarp({ brush, size, opacity }) {
-  const radius = max(1, size * brush.tipSize / 200), kind = brush.warp, spacing = max(1, radius * (kind === 'push' ? .2 : .15)), core = brush.hardness / 100 * .7, strength = brush.flow / 100 * opacity;
+  const radius = max(1, size * brush.tipSize / 200), kind = brush.warp, spacing = max(1, radius * .24), core = brush.hardness / 100 * .7, strength = brush.flow / 100 * opacity;
 
   function begin(surface, place) {
     let fromX, fromY, before = new Float32Array(0), side, left, top, cx, cy, r, moveX, moveY, power, pad;
-    const turn = (kind === 'untwirl' ? -1 : 1) * place.flip, push = kind === 'push', pull = kind === 'pinch' ? .22 : kind === 'bulge' ? -.22 : 0;
+    const turn = (kind === 'untwirl' ? -1 : 1) * place.flip, push = kind === 'push', pull = kind === 'pinch' ? .35 : kind === 'bulge' ? -.35 : 0;
     /** The moves so far, read between pixels of the copied area. */
     function bend(tile, x0, y0, x1, y1) {
       const data = tile.data, r2 = r * r, full = power, old = before, row = side * FIELDS, rim = core * r, reach = 1 / (r - rim), fromLeft = tile.x - left, fromTop = tile.y - top, midX = cx - tile.x - .5, midY = cy - tile.y - .5, byX = -moveX, byY = -moveY;
@@ -23,8 +23,8 @@ export function createWarp({ brush, size, opacity }) {
           let dx, dy;
           if (push) { dx = byX * fall; dy = byY * fall; }
           else if (pull) { const by = max(-.75, min(.75, fall * pull)); dx = px * by; dy = py * by; }
-          // Turns are under half a radian, where a few terms of the series for cosine and sine are exact enough.
-          else { const angle = -turn * fall * .28, a2 = angle * angle, c = a2 * (a2 / 24 - .5), s = angle * (1 + a2 * (a2 / 120 - 1 / 6)); dx = px * c - py * s; dy = px * s + py * c; }
+          // Turns are under one radian, where a few terms of the series for cosine and sine are exact enough.
+          else { const angle = -turn * fall * .45, a2 = angle * angle, c = a2 * (a2 / 24 - .5), s = angle * (1 + a2 * (a2 / 120 - 1 / 6)); dx = px * c - py * s; dy = px * s + py * c; }
           const gx = fromLeft + x + dx, gy = fromTop + y + dy, ix = gx | 0, iy = gy | 0, tx = gx - ix, ty = gy - iy, n = iy * row + ix * FIELDS, m = n + row;
           const ax = old[n] + (old[n + 2] - old[n]) * tx, bx = old[m] + (old[m + 2] - old[m]) * tx, ay = old[n + 1] + (old[n + 3] - old[n + 1]) * tx, by = old[m + 1] + (old[m + 3] - old[m + 1]) * tx;
           data[at] = dx + ax + (bx - ax) * ty; data[at + 1] = dy + ay + (by - ay) * ty;
@@ -37,7 +37,7 @@ export function createWarp({ brush, size, opacity }) {
         moveX = fromX === undefined ? 0 : cx - fromX; moveY = fromY === undefined ? 0 : cy - fromY; fromX = cx; fromY = cy;
         if (kind === 'push' && !moveX && !moveY) return;
         // A single touch of a brush that does not push works as if it moved a little.
-        power = strength * (kind === 'push' ? 1 : moved ? min(1, moved / spacing) * (.5 + pressure) : 2);
+        power = strength * (kind === 'push' ? 1 : moved ? min(1, moved / spacing) * (.5 + pressure) : 1.25);
         pad = ceil(max(abs(moveX), abs(moveY), r * .25)) + 2; left = floor(cx - r) - pad; top = floor(cy - r) - pad; side = ceil(cx + r) + pad - left;
         const tall = ceil(cy + r) + pad - top;
         if (before.length < side * tall * FIELDS) before = new Float32Array(side * tall * FIELDS);
