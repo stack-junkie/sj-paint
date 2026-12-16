@@ -62,7 +62,20 @@ export async function verifyBrushSprigs(page, check) {
 
     // Share of inked pixels that are mostly green.
     const green = options => { const c = surface(500, 160); draw(c, brush('sprig-ivy'), [50, 80], [450, 80], 40, options); const d = pixels(c); let hits = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { n++; if (d[i + 1] > d[i] + 12 && d[i + 1] > d[i + 2] + 12) hits++; } return hits / n; };
-    const palette = { plain: green({}), sampled: green({ palette: [[0xc03030, 0x3040c0]] }) };
+    // The palette choices, as the palette panel hands them to a brush. No color in them is green.
+    const { brushColorMode } = await import('/src/palette-brush-mode.js'), { loose } = await import('/src/palette.js'), { drawShape } = await import('/src/shapes.js');
+    const rows = [loose([0x001020, 0xc03030, 0x3040c0]), loose([0x00000a, 0xa02060])], select = document.createElement('select');
+    for (const value of ['paint', 'family', 'all', 'picked']) select.add(new Option(value, value));
+    const mode = brushColorMode(select), palette = { plain: green({}) }, outlines = {};
+    const outline = brushPalette => {
+      const c = surface(400, 300); drawShape(c, 'rectangle', 80, 70, 320, 230, { stroke: '#3a8a3a', fill: '#ffffff', lineWidth: 50, outline: 'sj-sprig-ivy', outlineBrush: brush('sprig-ivy'), brushPalette });
+      const d = pixels(c); let hits = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { n++; if (d[i + 1] > d[i] + 12 && d[i + 1] > d[i + 2] + 12) hits++; } return hits / n;
+    };
+    outlines.plain = outline(null);
+    for (const [name, choose, selection] of [['Shade family', () => { select.value = 'family'; }, [1]], ['Whole palette', () => { select.value = 'all'; }], ['Selected colors', () => mode.use(Uint32Array.of(0x001020, 0xc03030))]]) {
+      choose(); const colors = mode.colors(rows, selection);
+      for (const [into, paint] of [[palette, () => green({ palette: colors })], [outlines, () => outline(colors)]]) try { into[name] = paint(); } catch (error) { into[name] = error.message; }
+    }
 
     const faint = surface(500, 160); draw(faint, brush('sprig-ivy'), [50, 80], [450, 80], 40, { opacity: .5 });
     const strongest = pixels(faint).reduce((most, v, i) => i % 4 === 3 ? Math.max(most, v) : most, 0);
@@ -70,7 +83,7 @@ export async function verifyBrushSprigs(page, check) {
     const twinData = pixels(twin); let uneven = 0; for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) if (Math.abs(twinData[(y * 400 + x) * 4 + 3] - twinData[(y * 400 + 399 - x) * 4 + 3]) > 48) uneven++;
 
     const samples = sprigs.map(settings => { const c = surface(120, 40); drawBrushSample(c, settings, { color: '#202020', size: 12 }); return [c.canvas.toDataURL(), pixels(c).reduce((sum, v, i) => sum + (i % 4 === 3 && v > 60 ? 1 : 0), 0)]; });
-    return { ids: sprigs.map(b => b.id).sort(), variety, ends, lift, events, tapped, light, tones: tones.size, palette, strongest, uneven, samples: new Set(samples.map(([url]) => url)).size, faintest: Math.min(...samples.map(([, ink]) => ink)),
+    return { ids: sprigs.map(b => b.id).sort(), variety, ends, lift, events, tapped, light, tones: tones.size, palette, outlines, strongest, uneven, samples: new Set(samples.map(([url]) => url)).size, faintest: Math.min(...samples.map(([, ink]) => ink)),
       search: Object.entries(subjects).filter(([text, id]) => !searchBrushes(SJ_BRUSHES, text).some(b => b.id === id)), custom: searchBrushes([normalizeBrush({ id: 'custom-1', label: 'Mine', tip: 'sprig-butterflies' })], 'butterfly').length,
       older: SJ_BRUSHES.find(b => b.id === 'mark-ivy')?.label };
   }, SUBJECTS);
@@ -81,7 +94,9 @@ export async function verifyBrushSprigs(page, check) {
   check('a sprig stroke is the same however many pointer events report it', Object.values(result.events).every(v => v < .02), result.events);
   check('a tap stamps one whole sprig', result.tapped > 500, result.tapped);
   check('ivy mixes light and dark leaves, with the light ones mostly on the upper side', result.tones >= 6 && result.light.above > result.light.below + 20, { light: result.light, tones: result.tones });
-  check('a sampled palette replaces the leaf tones', result.palette.plain > .8 && result.palette.sampled < .05, result.palette);
+  const recolored = ({ plain, ...sampled }) => plain > .8 && Object.values(sampled).length === 3 && Object.values(sampled).every(share => share < .05);
+  check('every palette choice replaces the leaf tones', recolored(result.palette), result.palette);
+  check('an outline drawn with a sprig brush takes its leaf tones from the palette too', recolored(result.outlines), result.outlines);
   check('opacity applies once where sprigs overlap, and symmetry mirrors them', result.strongest > 120 && result.strongest <= 130 && result.uneven <= 40, { strongest: result.strongest, uneven: result.uneven });
   check('every sprig brush is found by its subject, also in a custom copy', result.search.length === 0 && result.custom === 1, result.search);
   check('every sprig brush has its own clear preview', result.samples === 18 && result.faintest > 150, { samples: result.samples, faintest: result.faintest });

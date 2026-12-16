@@ -893,7 +893,7 @@ const START = 0.26, PALE_STEPS = 4;
  * sprigs are settled into the paint layer and cost nothing more. `length` is the distance a sprig takes to grow, or 0.
  */
 export function createSprigs({ length, color, palette, scale: deviceScale }) {
-  const colors = palette?.flat().map(value => '#' + value.toString(16).padStart(6, '0')), look = { color, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
+  const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { color, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
   const trackInks = new Map();
   let growing = [], settled = [], recent = [], last, shown, count = 0, aimed = false, alone = false;
   /** The share of its full size a sprig has this far from an end of the stroke. */
