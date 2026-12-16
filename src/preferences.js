@@ -1,4 +1,5 @@
 // Drawing defaults are independent of the current document, saved palettes and bar layouts.
+import { recentList, withRecent, saveRecent } from './recent-list.js';
 const DEFAULTS = 'sj-drawing-defaults';
 const RECENT = 'sj-recent-colors';
 export const MAX_RECENT = 8;
@@ -8,15 +9,8 @@ const limits = {
   tolerance: [0, 100], sjStabilizer: [0, 20]
 };
 
-export function recentColors(values) {
-  if (!Array.isArray(values)) return [];
-  const result = new Set();
-  for (const value of values) {
-    if (color(value)) result.add(value.toLowerCase());
-    if (result.size === MAX_RECENT) break;
-  }
-  return [...result];
-}
+const RECENT_COLORS = { accept: value => color(value) ? value.toLowerCase() : null, max: MAX_RECENT };
+export const recentColors = values => recentList(values, RECENT_COLORS);
 
 export function currentDefaults(state) {
   return {
@@ -143,9 +137,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
     if (entries === false || !color(value) || entries[0] === value.toLowerCase()) return;
     const latest = read(RECENT);
     if (latest === false) return display(false);
-    const colors = recentColors([value, ...(Array.isArray(latest) ? latest : entries)]);
+    const colors = withRecent(Array.isArray(latest) ? latest : entries, value, RECENT_COLORS);
     display(colors);
-    try { localStorage.setItem(RECENT, JSON.stringify(colors)); } catch { /* Keep this session's swatches. */ }
+    saveRecent(RECENT, colors); // A refused write keeps this session's swatches.
   }
 
   function configure(form) {

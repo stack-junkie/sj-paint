@@ -26,6 +26,7 @@ import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
 import { showEffect } from './effect-dialog.js';
+import { loadRecent, withRecent, saveRecent } from './recent-list.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
@@ -1079,11 +1080,11 @@ async function executeAction(name,event){
   return actions[name]?.(event);
 }
 // The brush library: every SJ brush by group, with search and favorites. Pixel pen is listed under Pixel because it paints pixels, but it stays its own tool.
-let recentBrushes=[];
-try{const recent=JSON.parse(localStorage.getItem('sj-recent-brushes'));if(Array.isArray(recent))recentBrushes=recent.filter(id=>typeof id==='string').slice(0,8);}catch{}
+const RECENT_BRUSHES={accept:id=>typeof id==='string'?id:null,max:8};
+let recentBrushes=loadRecent('sj-recent-brushes',RECENT_BRUSHES);
 function rememberBrush(id){
-  recentBrushes=[id,...recentBrushes.filter(old=>old!==id)].slice(0,8);
-  try{localStorage.setItem('sj-recent-brushes',JSON.stringify(recentBrushes));}catch{}
+  recentBrushes=withRecent(recentBrushes,id,RECENT_BRUSHES);
+  saveRecent('sj-recent-brushes',recentBrushes);
 }
 let brushFavorites=loadBrushFavorites(),brushFilter={text:'',group:'All'};
 function updateBrushLibrary(){

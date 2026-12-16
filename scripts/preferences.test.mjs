@@ -49,3 +49,19 @@ test('resetting drawing defaults removes the stored choice instead of freezing t
   assert.equal(defaultsUpdate(defaults, defaults, defaults, false), 'keep');
   assert.equal(defaultsUpdate({...defaults, size:12}, defaults, defaults, false), 'write');
 });
+
+test('recent lists keep the newest unique entries and read what older versions stored', async () => {
+  const { recentList, withRecent, loadRecent, saveRecent } = await import('../src/recent-list.js');
+  const options = { accept: v => typeof v === 'string' ? v : null, max: 3 };
+  assert.deepEqual(recentList(['a', 4, 'b', 'a', 'c', 'd'], options), ['a', 'b', 'c']);
+  assert.deepEqual(withRecent(['a', 'b', 'c'], 'c', options), ['c', 'a', 'b']);
+  assert.deepEqual(recentList('nope', options), []);
+  const storage = new Map();
+  const fake = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  assert.equal(saveRecent('k', ['a', 'b'], fake), true);
+  assert.equal(storage.get('k'), '["a","b"]');
+  assert.deepEqual(loadRecent('k', options, fake), ['a', 'b']);
+  storage.set('k', '{bad');
+  assert.deepEqual(loadRecent('k', options, fake), []);
+  assert.equal(saveRecent('k', [], { setItem() { throw new Error('full'); } }), false);
+});
