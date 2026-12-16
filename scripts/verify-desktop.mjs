@@ -182,6 +182,23 @@ try {
   await page.waitForSelector('#overlay');
   check('packaged desktop renderer loaded', await page.title() === 'Untitled - Stack Junkie Paint', await page.title());
   check('isolated preload bridge', await page.evaluate(() => !!window.paintDesktop && typeof require === 'undefined' && typeof process === 'undefined'));
+  if (!workflow) {
+    // Use only the fresh harness profile's private recovery slot.
+    const recovery = await page.evaluate(async () => {
+      const bridge = window.paintDesktop;
+      const before = await bridge.listRecovery();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const project = JSON.stringify({format:'sj-paint',version:1,width:1,height:1,background:null,
+        activeLayerId:'ink',layers:[{id:'ink',name:'Ink',opacity:1,visible:true,png:canvas.toDataURL()}]});
+      const saved = await bridge.writeRecovery({name:'Recovery check',project});
+      try {
+        return { private: !(await bridge.listRecovery()).some(item => item.id === saved.id),
+          count: before.length, valid: typeof saved.id === 'string' && saved.name === 'Recovery check' };
+      } finally { await bridge.discardRecovery(); }
+    });
+    check('packaged recovery writes privately and retires its own slot', recovery.private && recovery.valid, recovery);
+  }
   // Test the installed worker from the packaged renderer with its normal file origin and CSP.
   const workerFile = await main(`(() => {
     const electron = process.mainModule.require('electron');

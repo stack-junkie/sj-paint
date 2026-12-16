@@ -1523,7 +1523,35 @@ export class PaintDocument extends EventTarget {
     }, { selection: Boolean(selected), paint: !selected });
   }
 
-  serialize() {
+  serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }
+
+  /** Capture all surfaces in one turn, leaving PNG compression off the drawing path. */
+  async recoveryProject() {
+    let bytes = 0;
+    const encodings = [];
+    const project = this._projectData(canvas => {
+      const index = encodings.length;
+      encodings.push(new Promise((resolve, reject) => {
+        canvas.toBlob(blob => {
+          if (!blob) return reject(new Error('Could not encode this layer.'));
+          bytes += 22 + Math.ceil(blob.size / 3) * 4;
+          if (bytes > PAINT_LIMITS.maxEncodedProjectBytes) return reject(new RangeError('Drawing exceeds the recovery size limit.'));
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        }, 'image/png');
+      }));
+      return index;
+    });
+    const images = await Promise.all(encodings);
+    for (const layer of project.layers) {
+      layer.png = images[layer.png];
+      if (layer.mask !== undefined) layer.mask = images[layer.mask];
+    }
+    return project;
+  }
+  _projectData(encode) {
     return { format: PROJECT.format, version: PROJECT.schemaVersion, width: this.width, height: this.height,
       background: this.background, resolution: this.resolution, activeLayerId: this.activeLayerId,
       ...(this.groups.length ? { groups: this.groups.map(group => ({ ...group })) } : {}),
@@ -1534,7 +1562,7 @@ export class PaintDocument extends EventTarget {
           paintSelection(context(canvas), this.selection);
         }
         return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, ...(layer.blend && layer.blend !== 'normal' ? { blend: layer.blend } : {}),
-          ...(layer.lockAlpha ? { lockAlpha: true } : {}), ...(layer.clip ? { clip: true } : {}), ...(layer.group ? { group: layer.group } : {}), ...(layer.mask ? { mask: layer.mask.toDataURL('image/png') } : {}), png: canvas.toDataURL('image/png') };
+          ...(layer.lockAlpha ? { lockAlpha: true } : {}), ...(layer.clip ? { clip: true } : {}), ...(layer.group ? { group: layer.group } : {}), ...(layer.mask ? { mask: encode(layer.mask) } : {}), png: encode(canvas) };
       }) };
   }
   _publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups = [] }) {

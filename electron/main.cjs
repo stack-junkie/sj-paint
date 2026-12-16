@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { createFileSaver } = require('./save-file.cjs');
+const { createRecoveryStore } = require('./recovery-store.cjs');
 const { FileTargets } = require('./file-targets.cjs');
 const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
@@ -19,6 +20,7 @@ const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
 const MAX_BYTES = 64 * 1024 * 1024;
+const recovery = createRecoveryStore(app.getPath('userData'), MAX_BYTES);
 const entry = path.resolve(__dirname, '../dist/index.html');
 const entryUrl = pathToFileURL(entry).href;
 const hidden = process.argv.includes('--hidden');
@@ -92,6 +94,15 @@ async function openedFile(filePath, owner) {
 }
 
 function registerHandlers() {
+  for (const operation of ['list', 'read', 'write', 'discard']) {
+    handle(`${operation}-recovery`, async request => {
+      try { return await recovery[operation](request); }
+      catch {
+        // Paths and parse errors can include private profile and drawing data.
+        throw new Error(operation === 'read' ? 'Could not read this recovery copy.' : 'Could not update recovery files.');
+      }
+    });
+  }
   handle('primary-display-metrics', request => {
     if (request !== undefined) throw new Error('Invalid display request.');
     return displayMetrics.load();
@@ -277,6 +288,9 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   const owner = mainWindow;
+  owner.webContents.on('did-navigate', () => {
+    if (owner === mainWindow) recovery.startSession();
+  });
   owner.webContents.on('render-process-gone', () => {
     if (owner !== mainWindow) return;
     void localAi.releaseOwned();

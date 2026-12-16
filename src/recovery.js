@@ -1,0 +1,132 @@
+import PROJECT from './project-format.json' with {type: 'json'};
+
+const preference = 'sj-recovery';
+const safeName = name => String(name).replace(/[\\/\u0000-\u001f\u007f]/g, '_').trim().slice(0, 250) || 'Untitled';
+
+// Only the current session's draft is replaced. Older drafts stay available until
+// explicitly deleted or a successful handoff to a new draft or saved document.
+export function startRecovery({ doc, desktop, storage, name, report, busy, clock = globalThis }) {
+  if (!desktop?.listRecovery) return null;
+  let enabled = storage.getItem(preference) !== 'off';
+  let timer, writing = false, written, current = false, adopted, failure;
+  let generation = doc.captureEditTarget().generation, epoch = 0;
+  let operations = Promise.resolve();
+  function warn(message) {
+    if (failure !== message) report(message);
+    failure = message;
+  }
+  function enqueue(operation, reportFailure = true) {
+    const result = operations.then(operation);
+    operations = result.catch(() => { if (reportFailure) warn('Could not update recovery files. Save your work as a project.'); });
+    return result;
+  }
+  function cancelTimer() {
+    clock.clearTimeout(timer);
+    timer = undefined;
+  }
+  function discardAdopted() {
+    const id = adopted;
+    adopted = undefined;
+    if (id) enqueue(() => desktop.discardRecovery(id));
+  }
+  function clear({ keepPrevious = false } = {}) {
+    epoch++;
+    cancelTimer();
+    written = undefined;
+    if (current) {
+      current = false;
+      enqueue(() => desktop.discardRecovery());
+    }
+    if (!keepPrevious) discardAdopted();
+    return operations;
+  }
+  function schedule(delay = 5000) {
+    if (!enabled || !doc.dirty || timer !== undefined || writing || doc.revision === written) return;
+    timer = clock.setTimeout(() => { timer = undefined; void flush(); }, delay);
+  }
+  function changed() {
+    const target = doc.captureEditTarget();
+    if (generation !== target.generation || !doc.dirty) {
+      generation = target.generation;
+      void clear();
+    }
+    schedule();
+  }
+  async function flush() {
+    cancelTimer();
+    if (!enabled || !doc.dirty || writing || doc.revision === written) return operations;
+    if (busy() || doc.captureEditTarget().transaction) { schedule(1000); return; }
+    const request = epoch, revision = doc.revision;
+    const drawing = safeName(name());
+    writing = true;
+    try {
+      const data = await doc.recoveryProject();
+      if (request !== epoch) return;
+      const project = JSON.stringify(data);
+      current = true;
+      await enqueue(() => desktop.writeRecovery({ name: drawing, project }), false);
+      if (request !== epoch) return;
+      written = revision;
+      failure = undefined;
+      discardAdopted();
+    } catch {
+      if (request === epoch) warn('Recovery copy unavailable. Save this drawing as a project.');
+    } finally {
+      writing = false;
+      schedule(request !== epoch ? 5000 : failure ? 60000 : 15000);
+    }
+  }
+  doc.addEventListener('change', changed);
+  schedule();
+  return {
+    get enabled() { return enabled; },
+    get warning() { return failure; },
+    setEnabled(on) {
+      if (enabled === on) return;
+      if (on) storage.removeItem(preference);
+      else storage.setItem(preference, 'off');
+      enabled = on;
+      if (on) schedule();
+      else void clear({ keepPrevious: true });
+    },
+    adopt(id) { adopted = id; schedule(0); },
+    clear, flush,
+    settled: () => operations,
+  };
+}
+
+export async function showRecovery({ desktop, recovery, doc, state, dialog, esc, report, ready, replace, startup = false }) {
+  const drafts = await desktop.listRecovery();
+  if (startup && (!drafts.length || !ready())) return;
+  while (drafts.length) {
+    const choices = drafts.map(({name, updatedAt}, index) =>
+      `<option value="${index}">${esc(name)} (${updatedAt ? esc(new Date(updatedAt).toLocaleString()) : 'unknown date'})</option>`).join('');
+    const choice = await dialog('Recover drawings',
+      `<p>Open a recovery copy as an unsaved project. The original file stays untouched.</p>
+      <label>Saved locally<select name="draft">${choices}</select></label>
+      <p class="hint">Choose Later to keep these copies in Settings.</p>`, 'Recover', 'Delete copy', 'Later');
+    if (!choice) return;
+    const index = Number(choice.draft);
+    const draft = drafts[index];
+    if (!draft) return;
+    if (choice.alternate) {
+      if (!await dialog('Delete recovery copy?', `<p>Delete the recovery copy of ${esc(draft.name)} from this device?</p>`, 'Delete')) continue;
+      await desktop.discardRecovery(draft.id);
+      drafts.splice(index, 1);
+      if (!drafts.length) return;
+      continue;
+    }
+    const data = await desktop.readRecovery(draft.id);
+    const project = JSON.parse(data.project);
+    await replace(async () => {
+      await doc.load(project);
+      state.name = safeName(data.name).replace(/ \(recovered\)$/i, '') + ' (recovered)';
+      state.project = true;
+      state.format = PROJECT.extension;
+      doc.dirty = true;
+      recovery.adopt(draft.id);
+    });
+    return;
+  }
+  report('There are no recovery copies on this device.');
+}

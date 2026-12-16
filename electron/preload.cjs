@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('paint:local-ai-progress', listener);
   },
   openImage: (request) => ipcRenderer.invoke('paint:open-image', request),
+  listRecovery: () => ipcRenderer.invoke('paint:list-recovery'),
+  readRecovery: id => ipcRenderer.invoke('paint:read-recovery', id),
+  writeRecovery: request => ipcRenderer.invoke('paint:write-recovery', request),
+  discardRecovery: id => ipcRenderer.invoke('paint:discard-recovery', id),
   saveImage: (request) => ipcRenderer.invoke('paint:save-image', request),
   exportPalette: (request) => ipcRenderer.invoke('paint:export-palette', request),
   exportSvg: (request) => ipcRenderer.invoke('paint:export-svg', request),

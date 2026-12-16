@@ -2,6 +2,12 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.19.0] - Unreleased
+
+- Added local drawing recovery on Windows and Linux. Restore an interrupted drawing as an unsaved layered project, keep a copy for later or delete a specific copy. Settings can turn off automatic recovery.
+- Settings now remembers a starting tool, brush, colors and drawing options. Save the current setup as defaults or reset to the original choices.
+- SJ Palette shows eight recent colors with options to clear or disable color history.
+
 ## [0.18.0] - Unreleased
 
 - Added 58 adjustments and filters for tone, color, blur, retouching, transforms, distortion, art and texture. All 77 effects have individual icons and can be pinned to either shortcut bar.
