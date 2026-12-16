@@ -106,7 +106,7 @@ function renderBrushCursor(){
   brushCursor.hidden=!show;
   if(show)Object.assign(brushCursor.style,{left:`${hoverClient[0]-rect.left-diameter/2}px`,top:`${hoverClient[1]-rect.top-diameter/2}px`,width:`${diameter}px`,height:`${diameter}px`});
   const brush=state.tool==='sj-brush'&&currentSjBrush();
-  if(show)sprigCursor.draw(brush&&stampsSprigs(brush)?brush:null,diameter);
+  if(show)sprigCursor.draw(brush&&stampsSprigs(brush,sjPalette.brushColors())?brush:null,diameter);
 }
 let brushPreviewTimer;
 function showBrushPreview(){

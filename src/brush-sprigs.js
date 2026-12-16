@@ -908,7 +908,7 @@ function sprite(kind, variant, radius, look) {
   return made;
 }
 
-/** How a sprig lies on the stroke. An upright one is mirrored where the stroke runs left, or has turned left by more than `lean`. */
+/** How a sprig lies on the stroke. An upright one is mirrored where the stroke runs left. `lean` is the cosine of the heading where that starts. */
 function pose({ spec, heading, rotation, follow, side, toss, radius, lean = 0 }) {
   const along = follow ? heading : 0, cos = Math.cos(along), sin = Math.sin(along), back = !!spec.upright && cos < lean, off = (spec.off ?? 0) * radius * side;
   const facing = (cos * LIGHT[1] - sin * LIGHT[0]) * side, share = spec.upright ? 0.5 : 0.5 + facing * 0.9 + Math.sign(facing) * 0.18;
@@ -926,9 +926,10 @@ export function sprigOutline(brush, radius, line) {
   const size = { width: Math.ceil((right - left) * radius) + pad * 2, height: Math.ceil((bottom - top) * radius * squash) + pad * 2 };
   // A small outline is made larger and then reduced, so the gaps between its leaves stay clear.
   const times = clamp(Math.ceil(120 / radius), 1, 8), large = { width: size.width * times, height: size.height * times }, width = line * times;
-  const art = makeSurface(large), solid = makeSurface(large), spread = makeSurface(large), contour = makeSurface(large), outline = makeSurface(size), random = randomSource(`${tip}:${view}`);
+  const art = makeSurface(large), solid = makeSurface(large), spread = makeSurface(large), contour = makeSurface(large), outline = makeSurface(size), key = `${tip}:${view}`, random = randomSource(key);
   art.context.translate((pad - left * radius) * times, (pad - top * radius * squash) * times); art.context.scale(radius * times, radius * times * squash);
-  draw(artist(art.context, inks('#808080', { lit: 0, hue: 0, random }), random, radius * times), view);
+  // Colors draw from their own source, as they do in a sprite, so the outline has the shape of the painted sprig.
+  draw(artist(art.context, inks('#808080', { lit: 0, hue: 0, random: randomSource(`${key}:0`) }), random, radius * times), view);
   // Soft edges inside the artwork would fill the contour with specks.
   for (let i = 0; i < 4; i++) solid.context.drawImage(art.canvas, 0, 0);
   for (const [by, color] of [[width * 2, 'rgb(255 255 255 / .75)'], [width, '#000']]) {

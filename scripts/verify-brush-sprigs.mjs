@@ -187,16 +187,18 @@ export async function verifyBrushSprigs(page, check) {
     await choose('sprig-ivy', 80, 1); const doubled = (await pointer()).wide;
     await choose('sprig-ivy', 40, 2); to = await place(); await to(120, 120); const zoomed = (await pointer()).wide;
     const module = await page.evaluate(async () => {
-      const { createSprigCursor } = await import('/src/sprig-cursor.js'), { SJ_BRUSHES, stampsSprigs } = await import('/src/sj-brushes.js'), ivy = SJ_BRUSHES.find(b => b.id === 'sprig-ivy');
+      const { createSprigCursor } = await import('/src/sprig-cursor.js'), { sprigOutline } = await import('/src/brush-sprigs.js'), { SJ_BRUSHES, stampsSprigs } = await import('/src/sj-brushes.js'), ivy = SJ_BRUSHES.find(b => b.id === 'sprig-ivy');
       const show = (brush, width) => { const host = document.createElement('div'), cursor = createSprigCursor(host); document.body.append(host); cursor.follow(0, 0, width); for (let y = 5; y <= 300; y += 5) cursor.follow(0, y, width); cursor.draw(brush, width); const canvas = host.firstChild, m = new DOMMatrix(getComputedStyle(canvas).transform); host.remove(); return { wide: canvas.width * Math.hypot(m.a, m.b), angle: Math.atan2(m.b, m.a) * 180 / Math.PI, pixels: canvas.width * canvas.height }; };
       return { half: show({ ...ivy, tipSize: 50 }, 80).wide, fixed: show({ ...ivy, turn: 'fixed', angle: 30 }, 40).angle, huge: show(ivy, 4000),
-        stamps: [ivy, { ...ivy, effect: 'blur' }, { ...ivy, effect: 'smudge' }, { ...ivy, mask: 'x' }, { ...ivy, tip: 'round', secondTip: 'sprig-fern' }, SJ_BRUSHES.find(b => b.id === 'ink-pen')].map(stampsSprigs) };
+        stamps: [ivy, { ...ivy, effect: 'blur' }, { ...ivy, effect: 'smudge' }, { ...ivy, mask: 'x' }, { ...ivy, tip: 'round', secondTip: 'sprig-fern' }, SJ_BRUSHES.find(b => b.id === 'ink-pen'), { ...ivy, effect: 'darken' }, { ...ivy, effect: 'static' }].map(brush => stampsSprigs(brush)), colored: stampsSprigs({ ...ivy, effect: 'static' }, [[0xff0000]]),
+        cut: SJ_BRUSHES.filter(b => b.group === 'Sprigs').filter(b => { const { width, height } = sprigOutline(b, 200, 2), d = sprigOutline(b, 200, 2).getContext('2d').getImageData(0, 0, width, height).data; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if ((!x || !y || x === width - 1 || y === height - 1) && d[(y * width + x) * 4 + 3] > 60) return true; return false; }).map(b => b.id) };
     });
     const ratio = v => v / small;
     check('the outline follows brush size, zoom and tip size', [doubled, zoomed].every(v => ratio(v) > 1.8 && ratio(v) < 2.1) && Math.abs(ratio(module.half) - 1) < .1, { small, doubled, zoomed, half: module.half });
     check('a brush that does not follow the stroke keeps its angle at the pointer', Math.abs(module.fixed - 30) < .5, module.fixed);
     check('a huge outline is enlarged instead of drawn at full size', module.huge.pixels < 4e6 && module.huge.wide > 3000, module.huge);
-    check('only brushes that stamp sprigs count as sprig brushes', module.stamps.join() === 'true,false,false,false,true,false', module.stamps);
+    check('only brushes that stamp sprigs count as sprig brushes', module.stamps.join() === 'true,false,false,false,true,false,false,false' && module.colored, { stamps: module.stamps, colored: module.colored });
+    check('no outline is cut off at its edge', module.cut.length === 0, module.cut);
   } finally {
     await page.evaluate(async saved => { await paintApp.doc.load(saved.project); Object.assign(paintApp.state, saved.state); paintApp.setZoom(saved.state.zoom); }, saved);
     await frame();

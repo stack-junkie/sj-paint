@@ -12,7 +12,7 @@ export function createSprigCursor(host) {
   return {
     /** Start from a point without a direction of its own. The last heading stays. */
     enter(x, y) { tail = [x, y]; },
-    /** Turn toward the movement. Distance counts and time does not, so a resting hand turns nothing and a turn takes about one brush width. */
+    /** Turn toward the movement. Distance counts and time does not, so a resting hand turns nothing and most of a turn takes less than one brush width. */
     follow(x, y, width) {
       tail ??= [x, y];
       // The direction is taken from a point that trails a little behind, which a jitter smaller than that cannot move.
@@ -26,7 +26,7 @@ export function createSprigCursor(host) {
     draw(brush, width) {
       host.classList.toggle('sprig', !!brush); canvas.hidden = !brush;
       if (!brush) return;
-      // Twice the screen resolution keeps a thin line even at any angle.
+      // Twice the screen resolution keeps a thin line smooth when it is turned.
       const radius = (width * brush.tipSize) / 200, pixels = Math.min(radius * (devicePixelRatio || 1) * 2, MAX_RADIUS), key = [brush.tip, brush.secondTip, brush.aspect, pixels, radius].join();
       if (key !== drawn) {
         drawn = key; const outline = sprigOutline(brush, pixels, Math.max(1, pixels / radius));

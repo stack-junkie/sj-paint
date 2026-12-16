@@ -62,8 +62,8 @@ const PAINT_EFFECTS = { blur: sameColor, smudge: sameColor, lift: sameColor, rep
 export const changesPaint = brush => Object.hasOwn(PAINT_EFFECTS, brush.effect) || needsPaint(brush);
 
 const blends = brush => brush.effect === 'blur' || brush.effect === 'smudge';
-/** Whether a brush builds its stroke out of sprigs. */
-export const stampsSprigs = brush => (isSprig(brush.tip) || isSprig(brush.secondTip)) && !brush.mask && !blends(brush) && !isMedia(brush.effect);
+/** Whether a brush builds its stroke out of sprigs. TV static paints its own cells instead, unless a palette gives it colors. */
+export const stampsSprigs = (brush, palette) => (isSprig(brush.tip) || isSprig(brush.secondTip)) && !brush.mask && !blends(brush) && !isMedia(brush.effect) && brush.effect !== 'darken' && (brush.effect !== 'static' || !!palette?.some(row => row.length));
 
 /** Fill in missing settings and clamp the rest. Unknown settings are dropped. */
 export function normalizeBrush(brush = {}) {
@@ -309,7 +309,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   let stampIndex=0, details, grown, patch, replaceTarget, filler = false;
   const special=new Set(motifs.map(([id])=>id));
   // Sprigs taper at both ends, so the newest ones stay apart from the painted surface until they are fully grown.
-  const sprigs = stampsSprigs(brush) ? createSprigs({ length: brush.taper * size, color, palette: options.palette, scale: deviceScale }) : null;
+  const sprigs = stampsSprigs(brush, options.palette) ? createSprigs({ length: brush.taper * size, color, palette: options.palette, scale: deviceScale }) : null;
   const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip' && !sprigs, mapped = textured && !mobileTexture, following = mapped && brush.textureLock === 'stroke';
   // How far a tip can paint from its middle, in tip radii. A pixel tip snaps to its own grid, so it can lie to one side.
   const tipReach = tip => tip === 'pixel' ? 2.9 : isSprig(tip) ? SPRIG_REACH : special.has(tip) ? 1.5 : tip === 'bristle' ? 1.2 : tip === 'round' && !brush.mask ? 1.05 : 1.45;
@@ -443,7 +443,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const lobes = tip === 'puff' ? Array.from({ length: 7 }, () => [random() * TAU, random() * .55, .32 + random() * .3]) : [];
     const variant=special.has(tip)?random():0;
     const accent=sample?sample(random):options.secondaryColor||'#ffffff';
-    if (sprigs && isSprig(tip) && !noise && brush.effect !== 'darken') {
+    if (sprigs && isSprig(tip)) {
       // Sprites are kept per hue, so a varied hue moves in steps.
       sprigs.add({ tip, x: cx, y: cy, at: { x, y }, radius, squash: brush.aspect / 100, rotation: rotation - (brush.turn === 'follow' ? direction : 0), follow: brush.turn === 'follow', alpha,
         hue: sample ? 0 : Math.round(shift / 15) * 15 % 360, glow: glow * scale, shade: paintColor, travel, gap: step() * 1.8, random, filler });
@@ -524,6 +524,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     }
   }
   function dab(x, y, pressure, direction) {
+    // Every second sprig only fills the gap before the next one.
     filler = filling() && !filler;
     scale = Math.max(.08, strokeScale(pressure));
     if (textured) handle(pressure, lastDab ? Math.hypot(x - lastDab.x, y - lastDab.y) : 0);
