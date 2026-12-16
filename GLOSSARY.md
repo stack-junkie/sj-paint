@@ -28,6 +28,10 @@ _Avoid_: second ribbon, extras bar
 The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own brushes stay in the Brushes menu on the ribbon.
 _Avoid_: extra brushes, custom brush tool
 
+**Sprig**:
+One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. The **SJ brushes** in the Sprigs group build a stroke out of them.
+_Avoid_: stamp, motif
+
 **Crunch recorder**:
 The **SJ Paint tool** that records the microphone, plays the sound back crushed and distorted, and stamps the shape of the sound on the picture.
 _Avoid_: audio recorder, deep fryer

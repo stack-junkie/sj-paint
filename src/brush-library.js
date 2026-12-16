@@ -10,6 +10,7 @@ export const collections = {
   Trim: 'decorative border edging sewing',
   Light: 'fantasy magic effects weather',
   Retouch: 'paint detail finish',
+  Sprigs: 'nature decoration border',
 };
 export const patterns = [
   ['wood', 'Knotted wood'],
