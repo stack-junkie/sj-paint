@@ -445,7 +445,7 @@ function pine(a, v) {
     const main = twig(x0, y0, x1 + rand(-0.1, 0.1), y1 + rand(-0.1, 0.1), rand(-0.12, 0.12), 0.06, 0.028);
     const count = Math.round(Math.hypot(x1 - x0, y1 - y0) * clamp(px * 0.85, 20, 34));
     c.lineCap = 'round';
-    // Dark needles first, then lighter ones that lie closer to the shoot. Needles of one tone share a path, which draws far faster.
+    // Dark needles first, then lighter ones that lie closer to the shoot. Needles of one tone share a path.
     for (const pass of [-1, 0, 1]) for (let tone = 0; tone < 3; tone++) {
       c.beginPath();
       for (let i = tone; i < count; i += 3) {
@@ -801,6 +801,7 @@ function barb(a, v) {
     for (const [w, tone, off] of [[0.125, dark, 0], [0.086, steel, 0.004], [0.026, bright, 0.018]]) a.through([[x - 0.06 + off, 0.17], [x - 0.03 + off, 0], [x + 0.06 + off, -0.17]], w, tone);
   }
 }
+// The chain settings hold 6 degrees of turn and 12% of size variation. At 9 and 18 the joining links ride on the rims.
 // One chain step holds a link seen face on and, half a step behind it, the link seen edge on that joins it to the last one.
 const CHAIN_STEP = 1.56;
 // How tall and thick the open link is, how square its corners are, how far the joining link is rolled, and a bar across or a weld.
@@ -843,11 +844,11 @@ const SPRIGS = {
   'sprig-butterflies': { label: 'Butterflies', words: 'butterfly insect moth wings', draw: butterflies, box: [-1.2, -1.25, 1.4, 1.25], off: 0.2, settings: { spacing: 96, angleVary: 24, sizeVary: 26 } },
   'sprig-birds': { label: 'Birds', words: 'bird flock swallow flight sky', draw: birds, box: [-1.75, -1.5, 1.6, 1.5], upright: true, off: 0.24, settings: { spacing: 88, angleVary: 10, sizeVary: 28 } },
   'sprig-fish': { label: 'Fish school', words: 'sea ocean shoal underwater', draw: fishSchool, box: [-1.5, -1.2, 1.5, 1.2], upright: true, off: 0.2, settings: { spacing: 86, angleVary: 8, sizeVary: 22 } },
-  'sprig-feathers': { label: 'Feathers', words: 'feather plume quill bird', draw: feathers, box: [-0.6, -1.3, 1.9, 1.5], settings: { spacing: 50, angleVary: 12 } },
+  'sprig-feathers': { label: 'Feathers', words: 'feather plume quill bird', draw: feathers, box: [-0.6, -1.3, 1.9, 1.5], settings: { spacing: 50, angleVary: 12, sizeVary: 24 } },
   'sprig-gems': { label: 'Gems', words: 'gem jewel diamond crystal treasure', draw: gems, box: [-1.1, -1, 1.3, 1], off: 0.12, turn: 0.5, settings: { spacing: 74, angleVary: 24, sizeVary: 28 } },
   'sprig-mushrooms': { label: 'Mushrooms', words: 'mushroom toadstool fungus forest', draw: mushrooms, box: [-1, -1.6, 1, 0.3], upright: true, turn: 0.5, settings: { spacing: 56, angleVary: 6, sizeVary: 24 } },
   'sprig-wire': { label: 'Barbed wire', words: 'fence metal barb', draw: barb, box: [-0.9, -0.95, 0.9, 0.95], track: ['wire', 0.075], lit: 0, settings: { spacing: 110, angleVary: 12 } },
-  'sprig-chain': { label: 'Chain', words: 'link metal links', draw: chain, box: [-1.6, -0.7, 0.9, 0.7], lit: 0, rigid: true, settings: { spacing: CHAIN_STEP * 50 } },
+  'sprig-chain': { label: 'Chain', words: 'link metal links', draw: chain, box: [-1.6, -0.7, 0.9, 0.7], lit: 0, rigid: true, settings: { spacing: CHAIN_STEP * 50, angleVary: 6, sizeVary: 12 } },
 };
 
 export const isSprig = tip => Object.hasOwn(SPRIGS, tip);
@@ -870,7 +871,7 @@ function sprite(kind, variant, radius, look) {
   const { draw, box: [left, top, right, bottom] } = SPRIGS[kind], width = Math.ceil((right - left) * radius) + 4, height = Math.ceil((bottom - top) * radius) + 4;
   const { canvas, context } = makeSurface({ width, height });
   if (look.pale) {
-    // A wash over the finished artwork, which is far quicker than drawing it again in lighter colors.
+    // A wash over the finished artwork, so the same drawing serves every step of paleness.
     context.drawImage(sprite(kind, variant, radius, { ...look, pale: 0 }).canvas, 0, 0);
     context.globalCompositeOperation = 'source-atop'; context.fillStyle = `rgb(247 249 244 / ${0.55 * look.pale / PALE_STEPS})`; context.fillRect(0, 0, width, height);
   } else {
@@ -902,8 +903,8 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
   const paleness = scale => clamp((1 - scale) / (1 - START), 0, 1) ** 1.5;
 
   /** Place a sprig. `at` is its point on the stroke and x, y the point it was scattered to. `gap` is the longest stem to the one before. */
-  function add(stamp) {
-    const { tip, at, travel, random, gap } = stamp;
+  function add(sprig) {
+    const { tip, at, travel, random, gap } = sprig;
     // The last three sprigs sit this one out, so no piece comes back while it is still in sight.
     let left = Math.floor(random() * (VARIANTS - recent.length)), variant = 0;
     while (recent.includes(variant) || left-- > 0) variant++;
@@ -911,7 +912,7 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
     const dx = at.x - (last?.at.x ?? at.x), dy = at.y - (last?.at.y ?? at.y), distance = Math.hypot(dx, dy), heading = distance ? Math.atan2(dy, dx) : last?.heading ?? 0;
     // The first sprig has no direction until the stroke reaches the next one.
     if (distance && !aimed) { aimed = true; last.heading = heading; for (const item of growing) item.heading = heading; }
-    growing.push({ ...stamp, spec: SPRIGS[tip], variant, heading, from: distance && distance <= gap && last.tip === tip ? last : null,
+    growing.push({ ...sprig, spec: SPRIGS[tip], variant, heading, from: distance && distance <= gap && last.tip === tip ? last : null,
       side: count % 2 ? 1 : -1, toss: random(), start: sizeAt(travel) });
     count++; shown = undefined;
     if (distance || !last) last = { at, heading, travel, tip };
