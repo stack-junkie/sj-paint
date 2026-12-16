@@ -119,32 +119,18 @@ const cut = (level, octaves = [[32, 32], [8, 8], [4, 4]]) => () => {
 };
 const ORDERED = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], CLUSTER = [12, 5, 6, 13, 4, 0, 1, 7, 11, 3, 2, 8, 15, 10, 9, 14];
 
-/** Every texture by id. `slow` makes the fields that change little from pixel to pixel. */
+/** A texture: its name in the brush editor and the function that makes it. A pattern is a texture with a regular design. */
+const texture = (label, make) => ({ label, make });
+const pattern = (label, make) => ({ label, make, pattern: true });
+/** Every texture by id, in the order the brush editor lists them. `slow` makes the fields that change little from pixel to pixel. */
 const TEXTURES = {
-  dots: grid(() => [0, 1]),
-  canvas: grid((x, y) => x % 4 === 0 || y % 4 === 0 ? [-1 / 6, 1 / 1.5] : [0, 4]),
-  cloud: () => {
+  dots: texture('Paper', grid(() => [0, 1])),
+  canvas: texture('Canvas weave', grid((x, y) => x % 4 === 0 || y % 4 === 0 ? [-1 / 6, 1 / 1.5] : [0, 4])),
+  cloud: texture('Cloudy', () => {
     const field = noise([[32, 32], [16, 16], [8, 8], [4, 4]], 11);
     return ({ u, v, share, removed }, count) => { const level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .42 + (share[i] - .5) * .7; removed[i] = smooth(edge + .08, edge - .08, level[i]); } };
-  },
-  // The bumps of drawing and watercolor paper: chalk catches on them and pigment settles between them.
-  tooth: () => {
-    const field = noise([[2.9, 2.9], [5.8, 5.8], [1.6, 1.6]], 111);
-    let level;
-    return ({ u, v, share, removed, again }, count) => { if (!again) level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .62; removed[i] = smooth(edge + .11, edge - .11, level[i]); } };
-  },
-  // Threads that pass over and under each other, uneven like hand woven cloth.
-  weave: () => {
-    const uneven = noise([[5, 5], [2.4, 2.4], [12, 12]], 121);
-    return ({ u, v, share, removed }, count) => {
-      const level = uneven(u, v, count);
-      for (let i = 0; i < count; i++) {
-        const x = u[i] / 4.4 + level[i] * .5, y = v[i] / 4.4 - level[i] * .5, across = abs(sin(x * PI)), down = abs(sin(y * PI)), thread = (floor(x) + floor(y)) % 2 ? across * (.45 + .55 * down) : down * (.45 + .55 * across);
-        const edge = .52 + (share[i] - .5) * .8; removed[i] = smooth(edge + .1, edge - .1, thread * .42 + level[i] * .8 - .08);
-      }
-    };
-  },
-  fiber: slow => {
+  }),
+  fiber: texture('Fibers', slow => {
     const field = noise([[64, 4], [32, 2], [16, 1]], 21, 0), lean = noise([[90, 30]], 25), sway = slow(8, 1, (u, v, count) => [lean(u, v, count)]), bent = new Float64Array(BATCH);
     return ({ u, v, share, removed }, count) => {
       const bend = sway(u, v, count);
@@ -152,9 +138,9 @@ const TEXTURES = {
       const level = field(u, bent, count);
       for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .7; removed[i] = smooth(edge + .06, edge - .06, level[i]); }
     };
-  },
-  halftone: grid((x, y) => [(1 - hypot(x % 8 - 3.5, y % 8 - 3.5) / 5.2) / .8]),
-  crackle: slow => {
+  }),
+  halftone: texture('Halftone dots', grid((x, y) => [(1 - hypot(x % 8 - 3.5, y % 8 - 3.5) / 5.2) / .8])),
+  crackle: texture('Cracks', slow => {
     // Wide cracks around large plates, with thinner ones inside some of them. The bend stretches and squeezes both, so small and large plates mix.
     const bendX = noise([[170, 170]], 41), bendY = noise([[170, 170]], 42), rough = noise([[16, 16], [7, 7]], 43), worn = noise([[40, 40]], 46), crazed = noise([[110, 110], [45, 45]], 47);
     const plates = cellBorder(38, 50), chips = cellBorder(19, 60), x = new Float64Array(BATCH), y = new Float64Array(BATCH), fine = new Float64Array(BATCH), wide = new Float64Array(BATCH), thin = new Float64Array(BATCH);
@@ -174,12 +160,29 @@ const TEXTURES = {
       const near = cracks(u, v, count);
       for (let i = 0; i < count; i++) removed[i] = min(1, max(0, .5 + max(.2 + share[i] * 4.2 - near[i * 2], share[i] * 2.6 - near[i * 2 + 1])));
     };
-  },
-  stone: () => {
+  }),
+  stone: texture('Stone', () => {
     const field = noise([[8, 8], [4, 4], [2, 2]], 71);
     return ({ u, v, share, removed }, count) => { const level = field(u, v, count); for (let i = 0; i < count; i++) removed[i] = over(max(.2 + share[i] * .6 - level[i], share[i] * .2 - hash(floor(u[i]), floor(v[i]), 7))); };
-  },
-  wood: slow => {
+  }),
+  // The bumps of drawing and watercolor paper: chalk catches on them and pigment settles between them.
+  tooth: texture('Paper bumps', () => {
+    const field = noise([[2.9, 2.9], [5.8, 5.8], [1.6, 1.6]], 111);
+    let level;
+    return ({ u, v, share, removed, again }, count) => { if (!again) level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .62; removed[i] = smooth(edge + .11, edge - .11, level[i]); } };
+  }),
+  // Threads that pass over and under each other, uneven like hand woven cloth.
+  weave: texture('Woven cloth', () => {
+    const uneven = noise([[5, 5], [2.4, 2.4], [12, 12]], 121);
+    return ({ u, v, share, removed }, count) => {
+      const level = uneven(u, v, count);
+      for (let i = 0; i < count; i++) {
+        const x = u[i] / 4.4 + level[i] * .5, y = v[i] / 4.4 - level[i] * .5, across = abs(sin(x * PI)), down = abs(sin(y * PI)), thread = (floor(x) + floor(y)) % 2 ? across * (.45 + .55 * down) : down * (.45 + .55 * across);
+        const edge = .52 + (share[i] - .5) * .8; removed[i] = smooth(edge + .1, edge - .1, thread * .42 + level[i] * .8 - .08);
+      }
+    };
+  }),
+  wood: pattern('Knotted wood', slow => {
     const rings = noise([[32, 32], [8, 8], [4, 4]], 31), lean = noise([[110, 60]], 81), sway = slow(8, 1, (u, v, count) => [lean(u, v, count)]);
     return ({ u, v, share, removed }, count) => {
       const level = rings(u, v, count), bends = sway(u, v, count);
@@ -193,43 +196,45 @@ const TEXTURES = {
         removed[i] = over(share[i] - .5 - .5 * cos(turn));
       }
     };
-  },
-  brick: grid((x, y) => [0, 1 / .16, (min(y % 16, (x + 16 * (floor(y / 16) % 2)) % 32) - 1) / 3]),
-  denim: grid((x, y) => [mod(x - y, 8) / 9, 2 / 9]),
-  cork: cut((level, wear) => .6 * level + .4 * wear),
-  pits: () => ({ u, v, share, removed }, count) => {
+  }),
+  brick: pattern('Brick', grid((x, y) => [0, 1 / .16, (min(y % 16, (x + 16 * (floor(y / 16) % 2)) % 32) - 1) / 3])),
+  denim: pattern('Denim twill', grid((x, y) => [mod(x - y, 8) / 9, 2 / 9])),
+  cork: pattern('Cork', cut((level, wear) => .6 * level + .4 * wear)),
+  pits: pattern('Pitted metal', () => ({ u, v, share, removed }, count) => {
     for (let i = 0; i < count; i++) {
       const column = floor(u[i] / 8), row = floor(v[i] / 8), x = u[i] - column * 8 - 2.5 - 3 * hash(column, row, 91), y = v[i] - row * 8 - 2.5 - 3 * hash(column, row, 92);
       removed[i] = over(share[i] - sqrt(x * x + y * y) / (4.6 + 4.8 * hash(column, row, 93)) - hash(floor(u[i]), floor(v[i]), 7) * .12);
     }
-  },
-  plaster: cut((level, wear) => .87 * level - .05 + .13 * wear),
-  koi: grid((x, y) => [abs(cell(hypot(cell(x + 16 * (floor(y / 16) % 2), 32), y % 16), 6)) / 3]),
-  herring: grid((x, y) => [abs(cell(y + abs(cell(x, 32)), 8)) / 4]),
-  basket: grid((x, y) => [abs(cell((floor(x / 8) + floor(y / 8)) % 2 ? x : y, 8)) / 4]),
-  knit: grid((x, y) => [abs(cell(x + 3 * cos(y * PI / 8 + floor(x / 8) * PI), 8)) / 4]),
-  lace: grid((x, y) => [abs(sin(hypot(cell(x, 16), cell(y, 16)) * 1.17) * cos(x * PI / 8))]),
-  quilt: grid((x, y) => [min(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 5]),
-  hatch: grid((x, y) => [max(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 11]),
-  etch: cut((level, wear, u, v) => abs(cell(v + 3 * cos(u * PI / 32) + 2 * level, 4)) / 2),
-  news: grid((x, y) => [hypot(cell(x + y, 8), cell(x - y, 8)) / 6, .12]),
-  carve: slow => {
+  }),
+  plaster: pattern('Chipped plaster', cut((level, wear) => .87 * level - .05 + .13 * wear)),
+  koi: pattern('Koi scales', grid((x, y) => [abs(cell(hypot(cell(x + 16 * (floor(y / 16) % 2), 32), y % 16), 6)) / 3])),
+  herring: pattern('Herringbone', grid((x, y) => [abs(cell(y + abs(cell(x, 32)), 8)) / 4])),
+  basket: pattern('Basket weave', grid((x, y) => [abs(cell((floor(x / 8) + floor(y / 8)) % 2 ? x : y, 8)) / 4])),
+  knit: pattern('Cable knit', grid((x, y) => [abs(cell(x + 3 * cos(y * PI / 8 + floor(x / 8) * PI), 8)) / 4])),
+  lace: pattern('Lace', grid((x, y) => [abs(sin(hypot(cell(x, 16), cell(y, 16)) * 1.17) * cos(x * PI / 8))])),
+  quilt: pattern('Quilt diamonds', grid((x, y) => [min(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 5])),
+  hatch: pattern('Crosshatch', grid((x, y) => [max(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 11])),
+  etch: pattern('Engraved lines', cut((level, wear, u, v) => abs(cell(v + 3 * cos(u * PI / 32) + 2 * level, 4)) / 2)),
+  news: pattern('Newsprint', grid((x, y) => [hypot(cell(x + y, 8), cell(x - y, 8)) / 6, .12])),
+  carve: pattern('Woodblock cuts', slow => {
     const field = noise([[32, 32], [8, 8], [4, 4]], 31), lean = noise([[70, 40]], 101), sway = slow(8, 1, (u, v, count) => [lean(u, v, count)]);
     return ({ u, v, share, removed }, count) => {
       const level = field(u, v, count), bend = sway(u, v, count);
       for (let i = 0; i < count; i++) removed[i] = over(share[i] - .5 - .5 * sin(v[i] * PI / 2 + 9 * bend[i] + level[i] * 4 + hash(floor(u[i]), floor(v[i]), 7) * .8));
     };
-  },
-  contour: cut(level => abs(sin(level * 25))),
-  ordered: grid((x, y) => [ORDERED[y % 4 * 4 + x % 4] / 16]),
-  cluster: grid((x, y) => [CLUSTER[y % 4 * 4 + x % 4] / 16]),
-  bands: grid((x, y) => [(x + y) % 8 / 8]),
-  bevel: grid((x, y) => [x % 8 === 0 || y % 8 === 0 ? 0 : x % 8 === 7 || y % 8 === 7 ? .3 : .95]),
-  broken: grid((x, y) => ((x >> 2) + (y >> 2)) % 2 ? [0, 1] : [.85]),
-  checker: grid((x, y) => [((x >> 1) + (y >> 1)) % 2 ? .99 : 0]),
+  }),
+  contour: pattern('Contour lines', cut(level => abs(sin(level * 25)))),
+  ordered: pattern('Ordered dither', grid((x, y) => [ORDERED[y % 4 * 4 + x % 4] / 16])),
+  cluster: pattern('Clustered dither', grid((x, y) => [CLUSTER[y % 4 * 4 + x % 4] / 16])),
+  bands: pattern('Diagonal bands', grid((x, y) => [(x + y) % 8 / 8])),
+  bevel: pattern('Pixel bevel', grid((x, y) => [x % 8 === 0 || y % 8 === 0 ? 0 : x % 8 === 7 || y % 8 === 7 ? .3 : .95])),
+  broken: pattern('Broken outline', grid((x, y) => ((x >> 2) + (y >> 2)) % 2 ? [0, 1] : [.85])),
+  checker: pattern('Checkerboard', grid((x, y) => [((x >> 1) + (y >> 1)) % 2 ? .99 : 0])),
 };
+export const TEXTURE_OPTIONS = Object.entries(TEXTURES).map(([id, { label }]) => [id, label]);
+export const PATTERN_OPTIONS = Object.entries(TEXTURES).filter(([, { pattern }]) => pattern).map(([id, { label }]) => [id, label]);
 const ready = {};
-const textureFor = (kind, scale) => ready[`${kind}:${scale < .5}`] ??= TEXTURES[kind](scale < .5 ? exact : blended);
+const textureFor = (kind, scale) => ready[`${kind}:${scale < .5}`] ??= TEXTURES[kind].make(scale < .5 ? exact : blended);
 
 /** The most a matrix lengthens any distance. */
 function stretch({ a, b, c, d }) {

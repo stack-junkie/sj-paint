@@ -3,9 +3,9 @@ import { randomSource, makeSurface } from './brushes.js';
 import { approach, catchUp, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
-import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
+import { extraBrushes, motifs, collections } from './brush-library.js';
 import { drawMark } from './brush-marks.js';
-import { createRemovalMap, textureTile } from './brush-textures.js';
+import { createRemovalMap, textureTile, TEXTURE_OPTIONS } from './brush-textures.js';
 import { MEDIA_EFFECTS, MEDIA_FIELDS, createMediaStroke, isMedia, needsPaint } from './natural-media.js';
 import { mediaBrushes } from './natural-media-brushes.js';
 import { createSprigs, isSprig, sprigBrushes, sprigTips, sprigWords, SPRIG_REACH } from './brush-sprigs.js';
@@ -16,7 +16,7 @@ export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle',
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
   ['snowflake', 'Snowflake'], ['bolt', 'Lightning bolt'], ['moon', 'Moon'], ['drop', 'Drop'], ['paw', 'Paw'], ['cloud', 'Cloud'], ['puff', 'Cloud puff'], ...motifs, ...sprigTips];
 // What the texture setting removes from a stroke. `dots` is fine paper grain.
-export const BRUSH_TEXTURES = [['dots', 'Paper'], ['canvas', 'Canvas weave'], ['cloud', 'Cloudy'], ['fiber', 'Fibers'], ['halftone', 'Halftone dots'], ['crackle', 'Cracks'], ['stone', 'Stone'], ['tooth', 'Paper bumps'], ['weave', 'Woven cloth'], ...patterns];
+export const BRUSH_TEXTURES = TEXTURE_OPTIONS;
 // Paint adds color. Static paints random gray or colored cells. Blur and smudge change the paint already on the layer.
 export const BRUSH_EFFECTS = [['paint', 'Paint'], ['static', 'TV static'], ['blur', 'Blur'], ['smudge', 'Smudge'], ['darken','Edge darken'], ['replace','Color replacement'], ['lift','Texture eraser'], ...MEDIA_EFFECTS];
 export const BRUSH_TURNS = [['fixed', 'Fixed'], ['follow', 'Follows the stroke'], ['random', 'Random']];
@@ -53,8 +53,13 @@ export const BRUSH_FIELDS = [
   ...MEDIA_FIELDS,
 ];
 
+const sameColor = (brush, color) => color, grayBars = () => '#888888';
+const toneBars = brush => ({ shadows: '#484848', highlights: '#dddddd' })[brush.tones] || '#888888';
+/** The effects that change paint already on the layer, each with the color of the bars its sample runs across. */
+const PAINT_EFFECTS = { blur: sameColor, smudge: sameColor, lift: sameColor, replace: grayBars, darken: grayBars, dodge: toneBars, burn: toneBars };
+
 /** Whether a brush only changes paint that is already there, so it shows nothing on an empty layer. */
-export const changesPaint = brush => ['blur','smudge','lift','replace','darken'].includes(brush.effect) || needsPaint(brush);
+export const changesPaint = brush => Object.hasOwn(PAINT_EFFECTS, brush.effect) || needsPaint(brush);
 
 /** Fill in missing settings and clamp the rest. Unknown settings are dropped. */
 export function normalizeBrush(brush = {}) {
@@ -662,7 +667,7 @@ export function drawBrushSample(context, brush, { color = '#000000', size = 10 }
   const { width, height } = context.canvas;
   if (isSprig(brush.tip)) size = Math.max(size, height * .55);
   // A brush that needs paint to work on gets bars to run across.
-  if (changesPaint(brush)) { context.save(); context.fillStyle = ['dodge','burn'].includes(brush.effect)?{shadows:'#484848',highlights:'#dddddd'}[brush.tones]||'#888888':['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
+  if (changesPaint(brush)) { context.save(); context.fillStyle = (PAINT_EFFECTS[brush.effect] ?? sameColor)(brush, color); for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
   const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
   for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();

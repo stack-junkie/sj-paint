@@ -1,4 +1,5 @@
 import { mediaCollections } from './natural-media-brushes.js';
+import { PATTERN_OPTIONS } from './brush-textures.js';
 
 // The preset label identifies the mark. Size and color still come from the drawing controls.
 export const collections = {
@@ -15,31 +16,6 @@ export const collections = {
   ...mediaCollections,
   Sprigs: 'nature decoration border',
 };
-export const patterns = [
-  ['wood', 'Knotted wood'],
-  ['brick', 'Brick'],
-  ['denim', 'Denim twill'],
-  ['cork', 'Cork'],
-  ['pits', 'Pitted metal'],
-  ['plaster', 'Chipped plaster'],
-  ['koi', 'Koi scales'],
-  ['herring', 'Herringbone'],
-  ['basket', 'Basket weave'],
-  ['knit', 'Cable knit'],
-  ['lace', 'Lace'],
-  ['quilt', 'Quilt diamonds'],
-  ['hatch', 'Crosshatch'],
-  ['etch', 'Engraved lines'],
-  ['news', 'Newsprint'],
-  ['carve', 'Woodblock cuts'],
-  ['contour', 'Contour lines'],
-  ['ordered', 'Ordered dither'],
-  ['cluster', 'Clustered dither'],
-  ['bands', 'Diagonal bands'],
-  ['bevel', 'Pixel bevel'],
-  ['broken', 'Broken outline'],
-  ['checker', 'Checkerboard'],
-];
 export const motifs = [
   ['vine', 'Climbing vine'],
   ['fern', 'Fern frond'],
@@ -108,7 +84,7 @@ export function extraBrushes(preset) {
     flowVary: 58,
   });
   const surface = (group, first, last) => {
-    for (const [texture, label] of patterns.slice(first, last)) {
+    for (const [texture, label] of PATTERN_OPTIONS.slice(first, last)) {
       const pixel = group === 'Pixel patterns';
       add(group, 'surface-' + texture, label, {
         texture,
