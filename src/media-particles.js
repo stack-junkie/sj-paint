@@ -1,6 +1,6 @@
 // Particles: points that leave the brush and draw as they travel. They move only while the brush does, and land in lift().
 import { TILE, writePixel } from './media-surface.js';
-import { approach } from './math.js';
+import { approach, unionBox } from './math.js';
 import { valueNoise } from './value-noise.js';
 
 const { ceil, cos, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
@@ -65,7 +65,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
         const t = i / steps, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t, x = a * ax + b * p.ax + c * ex, y = a * ay + b * p.ay + c * ey;
         sx = place.a * x + place.c * y + place.e; sy = place.b * x + place.d * y + place.f;
         surface.each(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1, dot);
-        box ??= [sx, sy, sx, sy]; if (sx < box[0]) box[0] = sx; if (sy < box[1]) box[1] = sy; if (sx > box[2]) box[2] = sx; if (sy > box[3]) box[3] = sy;
+        box = unionBox(box, { left: sx, top: sy, right: sx, bottom: sy });
       }
     }
     function release(x, y, vx, vy, travel, extra) {
@@ -93,7 +93,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       }
       if (motion !== 'spring') for (let i = alive.length - 1; i >= 0; i--) if (alive[i].age >= alive[i].life) { alive[i] = alive.at(-1); alive.pop(); }
     }
-    function show() { if (box) surface.touch(box[0] - width * place.grow - 3, box[1] - width * place.grow - 3, box[2] + width * place.grow + 3, box[3] + width * place.grow + 3); box = undefined; }
+    function show() { if (box) surface.touch(box.left - width * place.grow - 3, box.top - width * place.grow - 3, box.right + width * place.grow + 3, box.bottom + width * place.grow + 3); box = undefined; }
     let wet, aim, nextColor = 0;
     /** The painted line stays as a band of wet paint, and drops gather along its lower edge. */
     function drip({ x, y, scale, moved, travel, pressure }) {

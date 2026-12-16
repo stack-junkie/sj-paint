@@ -1,6 +1,6 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface } from './brushes.js';
-import { approach, catchUp, clamp } from './math.js';
+import { approach, catchUp, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
@@ -360,7 +360,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       xs.push(matrix.a * px + matrix.c * py + matrix.e); ys.push(matrix.b * px + matrix.d * py + matrix.f);
     }
     const box = { left: Math.floor(Math.min(...xs)) - 2, top: Math.floor(Math.min(...ys)) - 2, right: Math.ceil(Math.max(...xs)) + 2, bottom: Math.ceil(Math.max(...ys)) + 2 };
-    dirty = dirty ? { left: Math.min(dirty.left, box.left), top: Math.min(dirty.top, box.top), right: Math.max(dirty.right, box.right), bottom: Math.max(dirty.bottom, box.bottom) } : box;
+    dirty = unionBox(dirty, box);
     return box;
   }
   const strokeScale = pressure => (1 - brush.pressure / 100 + brush.pressure / 50 * pressure) * (brush.taper && !sprigs ? clamp(travel / (brush.taper * size), .15, 1) : 1) *

@@ -17,6 +17,7 @@ import { drawShape } from './shapes.js';
 import { createCurve, paintCurve as paintCurveDraft } from './curve.js';
 import { createPendingShape, paintPendingShape, hitPendingShape, transformPendingShape } from './pending-shape.js';
 import { createStroke, BRUSHES } from './brushes.js';
+import { unionBox } from './math.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
 import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
 import { bindTextFrame } from './text-frame.js';
@@ -130,13 +131,12 @@ function report(error){console.error(error);toast(error.message||String(error));
 function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
 // A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
 let stale=false,painted=null,strokeBox=null;
-const union=(a,b)=>a?{left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)}:b;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
   try{orCancel(()=>stroke?.flush?.());}catch(error){report(error);}finally{raf=0;}
   if(stale)render();else if(painted){doc.renderTo(ctx,{region:painted});painted=null;}
 });}
 function changed(){stale=true;schedule();}
-function strokePainted(box){painted=union(painted,box);strokeBox=union(strokeBox,box);schedule();}
+function strokePainted(box){painted=unionBox(painted,box);strokeBox=unionBox(strokeBox,box);schedule();}
 doc.addEventListener('change',changed);doc.addEventListener('preview',changed);
 function render(){
   stale=false;painted=null;
