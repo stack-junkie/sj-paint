@@ -78,6 +78,18 @@ export async function verifyUpdateNotice(page, check) {
     await page.locator('#dialog input[name="updates"]').check(); await page.locator('#dialog button[type="submit"]').click(); await frame();
     check('Settings can check now, and turns the startup check off and on', box === true && manual.result === 'Version 0.18.0 is available.' && manual.notice && off.stored === 'off' && off.hidden && remembered === false &&
       await page.evaluate(() => localStorage.getItem('sj-update-check')) === null, { box, manual, off, remembered });
+    // A store install is updated by its store.
+    await page.evaluate(() => {
+      window.paintDesktop.updateManagedByStore = async () => true;
+      window.__update.answer = { current: '0.16.0', available: false, version: '0.16.0', canDownload: false, storeManaged: true };
+      window.__update.checks = 0;
+    });
+    await page.evaluate(() => paintApp.checkForUpdates({ startup: true })); await frame();
+    await page.locator('[data-action="settings"]').click(); await frame();
+    const store = await page.evaluate(() => ({ note: document.querySelector('#update-store-note')?.textContent, row: document.querySelectorAll('#update-check-now, #update-get, input[name="updates"]').length, prompt: !!document.querySelector('.update-prompt'), hidden: document.querySelector('#update-notice').hidden }));
+    await page.locator('#dialog button[type="submit"]').click(); await frame();
+    check('A store install shows one line in Settings and never offers a download', store.note === 'The store updates this app.' && store.row === 0 && !store.prompt && store.hidden &&
+      await page.evaluate(() => localStorage.getItem('sj-update-check')) === null, store);
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.keyboard.press('Escape');
     await page.evaluate(saved => { window.paintDesktop = window.__bridge; if (window.paintDesktop === undefined) delete window.paintDesktop; delete window.__bridge; delete window.__update; document.querySelector('#update-notice').hidden = true;

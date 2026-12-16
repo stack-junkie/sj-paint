@@ -17,7 +17,12 @@ function isNewer(candidate, current) {
   return false;
 }
 
-function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
+/** Microsoft Store and Flatpak installs are updated by their store, never by a downloaded installer. */
+function isStoreManaged(runtime = process) {
+  return Boolean(runtime.windowsStore || runtime.env?.FLATPAK_ID);
+}
+
+function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false }) {
   let packages = [], pending = null;
   async function read() {
     const response = await fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
@@ -32,9 +37,13 @@ function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
     return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0 };
   }
   return {
-    check() { return pending ??= read().finally(() => { pending = null; }); },
-    packages: () => packages,
+    check() {
+      if (storeManaged) return Promise.resolve({ current: currentVersion, available: false, version: currentVersion, canDownload: false, storeManaged: true });
+      return pending ??= read().finally(() => { pending = null; });
+    },
+    packages: () => storeManaged ? [] : packages,
+    storeManaged,
   };
 }
 
-module.exports = { createUpdateCheck, isNewer, parseVersion, RELEASES_API };
+module.exports = { createUpdateCheck, isStoreManaged, isNewer, parseVersion, RELEASES_API };

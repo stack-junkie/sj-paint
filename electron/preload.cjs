@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('paint:close-requested', listener);
   },
   checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
+  updateManagedByStore: () => ipcRenderer.invoke('paint:update-managed-by-store'),
   downloadUpdate: () => ipcRenderer.invoke('paint:download-update'),
   cancelUpdate: () => ipcRenderer.invoke('paint:cancel-update'),
   onUpdateProgress: callback => {
