@@ -1,5 +1,5 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
-import { randomSource, makeSurface } from './brushes.js';
+import { randomSource, makeSurface, sjStrokeOptions } from './brushes.js';
 import { approach, catchUp, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
@@ -293,10 +293,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const brush = normalizeBrush(brushSettings);
   if (isMedia(brush.effect)) return createMediaStroke(ctx, brush, options, paletteSampler(options.palette));
   const tips = paths();
-  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
-  const size = Math.max(1, Number.isFinite(options.size) ? options.size : 8);
-  const opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
-  const random = randomSource(options.seed ?? Math.floor(Math.random() * 4294967296));
+  const { color, size, opacity, seed } = sjStrokeOptions(ctx, options), random = randomSource(seed);
   const transform = ctx.getTransform(), mirrors = options.mirrors?.length ? options.mirrors : [null];
   const [hue, saturation, lightness] = hsl(color), vivid = brush.rainbow > 0 || brush.hueVary >= 90, tinted = vivid || brush.hueVary > 0;
   const tipRadius = size * brush.tipSize / 200, glow = size * brush.glow / 100;

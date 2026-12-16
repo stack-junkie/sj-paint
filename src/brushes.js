@@ -16,6 +16,13 @@ export const BRUSHES = [
 const TAU = Math.PI * 2;
 const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
 
+/** The color, size, opacity and seed an SJ stroke starts from, with unusable values replaced. `opacity` includes the canvas alpha. */
+export function sjStrokeOptions(ctx, options) {
+  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
+  const size = Math.max(1, finite(options.size, 8)), opacity = clamp(finite(options.opacity, 1), 0, 1) * ctx.globalAlpha;
+  return { color, size, opacity, seed: options.seed ?? Math.floor(Math.random() * 4294967296) };
+}
+
 export function randomSource(seed) {
   let state = 2166136261;
   for (const character of String(seed)) {

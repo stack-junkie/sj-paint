@@ -1,5 +1,5 @@
 // Natural media: brushes that simulate paint, water, particles, warping and light instead of stamping a tip.
-import { randomSource } from './brushes.js';
+import { randomSource, sjStrokeOptions } from './brushes.js';
 import { approach, catchUp, clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 import { createMediaSurface } from './media-surface.js';
@@ -74,9 +74,7 @@ function createInk(color, brush, sample) {
  * seed, so copies match. lift() must leave nothing moving, because the edit is closed right after it.
  */
 export function createMediaStroke(ctx, brush, options = {}, sample = null) {
-  const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
-  const size = max(1, Number.isFinite(options.size) ? options.size : 8), opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
-  const seed = options.seed ?? Math.floor(Math.random() * 4294967296), transform = ctx.getTransform();
+  const { color, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
   const copies = (options.mirrors?.length ? options.mirrors : [null]).map(mirror => {
     const { a, b, c, d, e, f } = mirror ? transform.multiply(mirror) : transform, area = a * d - b * c;
     return { a, b, c, d, e, f, grow: sqrt(abs(area)) || 1, flip: sign(area) || 1 };
