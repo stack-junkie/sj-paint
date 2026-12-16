@@ -1,10 +1,18 @@
+const full = ({ mix, mask, lockAlpha }) => mix === 100 && !mask && !lockAlpha;
+
 // Interpolate in premultiplied color so a fading edge keeps its hue.
-export function renderEffect(effect, source, { values, mix, mask, lockAlpha }, scale = 1) {
+// With `consume`, a full-strength effect edits `source` itself instead of a copy.
+export function renderEffect(effect, source, settings, scale = 1, { consume = false } = {}) {
+  const { values, mix, mask, lockAlpha } = settings;
+  if (consume && full(settings)) {
+    effect.apply(source, values, scale);
+    return source;
+  }
   const a = source.data;
   const image = new ImageData(a.slice(), source.width, source.height);
   if (!mix) return image;
   effect.apply(image, values, scale);
-  if (mix === 100 && !mask && !lockAlpha) return image;
+  if (full(settings)) return image;
   const b = image.data;
   for (let i = 0; i < a.length; i += 4) {
     if ((mask && !mask[i / 4]) || (lockAlpha && (!a[i+3] || !b[i+3]))) {
