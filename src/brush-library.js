@@ -81,27 +81,6 @@ export function extraBrushes(preset) {
     flow: 88,
     flowVary: 72,
   });
-  add('Foliage', 'pine-needles', 'Pine needles', {
-    tip: 'blade',
-    turn: 'follow',
-    angleVary: 34,
-    count: 5,
-    spacing: 12,
-    scatter: 46,
-    sizeVary: 52,
-    flowVary: 45,
-  });
-  add('Print', 'ink-drag', 'Ink drag', {
-    tip: 'bristle',
-    turn: 'follow',
-    aspect: 86,
-    spacing: 4,
-    sizeVary: 15,
-    grain: 32,
-    texture: 'fiber',
-    textureLock: 'stroke',
-    flow: 78,
-  });
   add('Weather', 'embers', 'Flying embers', {
     tipSize: 31,
     aspect: 34,
@@ -124,7 +103,6 @@ export function extraBrushes(preset) {
     flow: 87,
     flowVary: 58,
   });
-  add('Trim', 'pottery', 'Pottery border', { tip: 'triangle', turn: 'follow', spacing: 103, grain: 18 });
   const surface = (group, first, last) => {
     for (const [texture, label] of patterns.slice(first, last)) {
       const pixel = group === 'Pixel patterns';
@@ -146,6 +124,17 @@ export function extraBrushes(preset) {
   surface('Fabric', 6, 12);
   surface('Print', 12, 16);
   marks('Print', { 'speed-lines': [5], bleed: [15, { flow: 45, grain: 18 }] });
+  add('Print', 'ink-drag', 'Ink drag', {
+    tip: 'bristle',
+    turn: 'follow',
+    aspect: 86,
+    spacing: 4,
+    sizeVary: 15,
+    grain: 32,
+    texture: 'fiber',
+    textureLock: 'stroke',
+    flow: 78,
+  });
   surface('Pixel patterns', 17);
   marks('Foliage', {
     vine: [31],
@@ -154,6 +143,16 @@ export function extraBrushes(preset) {
     moss: [24, { turn: 'random', scatter: 55, sizeVary: 58 }],
     wildflower: [41, { scatter: 92, sizeVary: 48, turn: 'random' }],
     pine: [42, { turn: 'fixed', scatter: 45, sizeVary: 36 }],
+  });
+  add('Foliage', 'pine-needles', 'Pine needles', {
+    tip: 'blade',
+    turn: 'follow',
+    angleVary: 34,
+    count: 5,
+    spacing: 12,
+    scatter: 46,
+    sizeVary: 52,
+    flowVary: 45,
   });
   marks('Maps', {
     rail: [27],
@@ -164,6 +163,7 @@ export function extraBrushes(preset) {
   });
   surface('Maps', 16, 17);
   marks('Trim', { cord: [27], zip: [16], stitch: [34], braid: [30], lights: [65], film: [30] });
+  add('Trim', 'pottery', 'Pottery border', { tip: 'triangle', turn: 'follow', spacing: 103, grain: 18 });
   marks('Light', {
     tube: [5, { glow: 35 }],
     fairy: [37, { scatter: 130, sizeVary: 70, glow: 32 }],
