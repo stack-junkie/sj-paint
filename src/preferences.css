@@ -1,0 +1,91 @@
+#dialog:has(.drawing-defaults) {
+  width: min(558px, 94vw);
+  max-height: 94vh;
+}
+#dialog:has(.drawing-defaults) form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(94vh - 2px);
+}
+#dialog:has(.drawing-defaults) .dialog-content {
+  overflow: auto;
+  min-height: 0;
+}
+.drawing-defaults {
+  margin: 10px 0;
+  border-block: 1px solid var(--border);
+  padding: 10px 0;
+}
+.drawing-defaults summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.defaults-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px 14px;
+}
+#dialog .defaults-grid label {
+  margin: 0;
+  min-width: 0;
+}
+#dialog .defaults-grid :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+#dialog .defaults-grid input[type=color] {
+  width: 60px;
+  height: 32px;
+  padding: 2px;
+}
+.recent-settings, .defaults-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#dialog .recent-settings label {
+  margin: 0;
+}
+.recent-settings button, .defaults-actions button {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+}
+#recent-note:not(:empty) {
+  display: block;
+  margin-top: 6px;
+}
+#sj-recent-colors {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 0 2px 5px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+#sj-recent-colors span {
+  margin-right: 2px;
+}
+#sj-recent-colors button {
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+#sj-recent-colors button:hover, #sj-recent-colors button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#sj-palette:is([data-side='top'], [data-side='bottom']) #sj-recent-colors {
+  grid-column: 2;
+  grid-row: 1;
+}
+#sj-palette:is([data-side='top'], [data-side='bottom']):has(#sj-recent-colors:not([hidden])) #pal-grid {
+  grid-row: 2/5;
+}

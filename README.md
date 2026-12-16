@@ -93,6 +93,12 @@ Remove background, Object select, Magic select and Generative erase run on your 
 
 After setup, images stay on your computer. No account is needed. Model sources and licenses are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
+## Recover a drawing
+
+SJ Paint keeps a local recovery copy while you work. After an interruption, choose **Recover** to open it as an unsaved layered project, or **Later** to keep it in **Settings > Recover drawings**. Saving the recovered project asks for a new destination. **Delete copy** asks for confirmation.
+
+The first copy is scheduled five seconds after an edit. A stroke in progress or an open file operation can delay it. A crash can lose changes since the last copy. The 64 MiB project file limit also applies to recovery. Turn off automatic copies under **Settings > Drawing recovery**.
+
 ## Features
 
 ![Night Toil open in the dark theme with the SJ bar and Layers panel visible](docs/sj-paint.png)
@@ -122,6 +128,12 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
 
 ![The SJ brush library with search, favorites, recent brushes and stroke previews](docs/sj-brushes.png)
+
+**Drawing defaults and recent colors**
+
+Open **Settings > Drawing defaults** to choose the starting tool, SJ brush, brush and eraser sizes and opacity, colors, tolerance, stabilizer and Pixel pen behavior. Choose **Use current tools and colors** to start from the current drawing setup. Changes apply at the next launch.
+
+SJ Palette remembers up to eight recent colors. Clear the list or turn off color history in Settings. Saved palettes and custom color slots stay separate.
 
 **Colors**
 

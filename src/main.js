@@ -23,7 +23,10 @@ import { bindTextFrame } from './text-frame.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
 import { setupPalette } from './sj-palette.js';
+import { setupPreferences, preferencesMarkup } from './preferences.js';
+import './preferences.css';
 import { showEffect } from './effect-dialog.js';
+import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
 import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
@@ -330,7 +333,7 @@ const beginPointer=safe(e=>{
   if(state.tool==='polygon'){if(!polygon.length){doc.deselect();doc.begin('Polygon',{paint:true});}polygon.push(p);drag={kind:'polygon',hover:p};changed();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
-  if(state.tool==='picker'){const c=doc.composite().getContext('2d').getImageData(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))),1,1).data;state[secondary?'secondary':'primary']='#'+[...c].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');updateToolState();return;}
+  if(state.tool==='picker'){const c=doc.composite().getContext('2d').getImageData(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))),1,1).data;const picked='#'+[...c].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
   if(state.tool==='wand'){doc.selectByColor(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode});return;}
   if(state.tool==='line-fill'){
     doc.deselect();const x=Math.floor(p[0]),y=Math.floor(p[1]);if(x<0||y<0||x>=doc.width||y>=doc.height)return;
@@ -493,7 +496,7 @@ function takeTextFocus(control){
 document.addEventListener('pointerdown',e=>{
   let control=e.target.closest('button,#font,#text-background');
   if(!control&&e.target.closest('#text-controls label'))control=e.target.closest('label').querySelector('#text-background');
-  const relevant=control&&(control.dataset.color||control.dataset.textAlign||textStyleActions.has(control.dataset.action)||['font','text-background'].includes(control.id));
+  const relevant=control&&(control.dataset.color||control.dataset.recent||control.dataset.textAlign||textStyleActions.has(control.dataset.action)||['font','text-background'].includes(control.id));
   textPointerFocus=relevant&&textEditor?{control,session:textEditor,start:textEditor.el.selectionStart,end:textEditor.el.selectionEnd,direction:textEditor.el.selectionDirection}:null;
 },true);
 document.addEventListener('keydown',()=>{textPointerFocus=null;},true);
@@ -597,7 +600,7 @@ async function dialog(title,body,submit='OK',alternate=null,cancel='Cancel'){
     form.onsubmit=e=>{e.preventDefault();owner.finish(Object.fromEntries(new FormData(form)));};
     d.oncancel=e=>{e.preventDefault();owner.finish(null);};
     if(cancel)form.querySelector('#dialog-cancel').onclick=()=>owner.finish(null);
-    if(alternate)form.querySelector('#dialog-alternate').onclick=()=>owner.finish({alternate:true});
+    if(alternate)form.querySelector('#dialog-alternate').onclick=()=>owner.finish({...Object.fromEntries(new FormData(form)),alternate:true});
     d.showModal();
   });
 }
@@ -654,6 +657,36 @@ async function placePaste(image){
 }
 async function loadImage(result){if(!result)return;await doc.load({format:PROJECT.format,version:PROJECT.schemaVersion,width:result.canvas.width,height:result.canvas.height,background:null,resolution:result.resolution,layers:[{id:'imported',name:'Layer 1',visible:true,opacity:1,png:result.canvas.toDataURL()}],activeLayerId:'imported'});state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;
+const recovery = startRecovery({
+  doc, desktop: window.paintDesktop, storage: localStorage, name: () => state.name,
+  report: toast, busy: () => activePointerId !== null || Boolean(fileOperation || pendingDrawing()),
+});
+async function recoveryDialog(startup = false) {
+  if (!recovery) return;
+  try {
+    await showRecovery({
+      desktop: window.paintDesktop, recovery, doc, state, dialog, esc, report: toast, startup,
+      ready: () => !doc.dirty && !activeDialog && !fileOperation && !pendingDrawing() && !menuAnchor &&
+        activePointerId === null && state.name === 'Untitled' && !currentFileInformation(),
+      replace: load => withFileOperation(async () => {
+        if (!await canDiscard({fileOperationOwned:true})) return;
+        await load();
+        documentFile = null;
+        fit();
+        changed();
+      }),
+    });
+  } catch { toast('Could not open the recovery copy. Your current drawing is unchanged.'); }
+}
+function recoveryOptions() {
+  if (!recovery) return '';
+  return `<fieldset class="recovery-settings"><legend>Drawing recovery</legend>
+    <label class="settings-check"><input type="checkbox" name="recovery" ${recovery.enabled?'checked':''}>Keep a local recovery copy of unsaved work</label>
+    <p class="hint">Turning this off removes the current automatic copy. Earlier copies stay available.</p>
+    <button id="review-recovery" type="button">Recover drawings…</button>
+    ${recovery.warning ? '<p role="status">' + esc(recovery.warning) + '</p>' : ''}
+  </fieldset>`;
+}
 function rememberDocumentFile(target, format, encodedBytes) {
   documentFile = { target, format, generation: doc.captureEditTarget().generation,
     encodedBytes: Number.isSafeInteger(encodedBytes) && encodedBytes >= 0 ? encodedBytes : null };
@@ -707,7 +740,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   state.name = receipt.name ? receipt.name.replace(/\.[^.]+$/, '') : name; state.format = format;
   state.project = project;
   rememberDocumentFile(receipt.target, format, receipt.encodedBytes);
-  if (canMarkSaved) doc.markSaved(revision);
+  if (canMarkSaved) { doc.markSaved(revision); if (recovery) await recovery.settled(); }
   else toast('Image exported. Save a project to preserve editable layers.');
   changed();
   return doc.matchesEditTarget(target);
@@ -726,7 +759,7 @@ async function colorDialog(which='primary'){
   const pending=dialog('Edit colors',colorDialogMarkup(state[which]));
   const controls=bindColorInputs($('#dialog form'),{basicColors:colors,customColors});
   let values;try{values=await pending;}finally{controls.dispose();}
-  if(values){state[which]=values.color;customColors=[values.color,...controls.customColors.filter(c=>c!==values.color)].slice(0,10);localStorage.setItem('paint-colors',JSON.stringify(customColors));updateToolState();styleText();updatePendingStyle();}
+  if(values){state[which]=values.color;preferences.remember(values.color);customColors=[values.color,...controls.customColors.filter(c=>c!==values.color)].slice(0,10);localStorage.setItem('paint-colors',JSON.stringify(customColors));updateToolState();styleText();updatePendingStyle();}
 }
 async function resizeDialog(){
   commitText();const geometry=doc.getSelectionGeometry(),w=geometry?Math.round(geometry.frameWidth):doc.width,h=geometry?Math.round(geometry.frameHeight):doc.height;
@@ -735,6 +768,11 @@ async function resizeDialog(){
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
 const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
+const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
+$('#size').value=$('#size-number').value=state.size;
+$('#tolerance').value=state.tolerance;
+$('#tolerance-value').value=state.tolerance+'%';
+if(state.tool==='text')void loadFonts();
 const actions={
   'sj-palette':sjPalette.toggle,
   'reset-viewports':()=>{sjPalette.resetPanels();render();toast('Panel layout reset.');},
@@ -828,7 +866,9 @@ const actions={
   'update-download':downloadUpdate,
   'update-dismiss':()=>{const version=$('#update-notice').dataset.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;},
   about:()=>dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>`,'Close',null,null),
-  settings:async()=>{const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label><p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+  settings:async()=>{const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+    if(recovery)$('#review-recovery').onclick=()=>{ $('#dialog-cancel').click(); void recoveryDialog(); };
+    const savePreferences=preferences.configure($('#dialog form'));
     const now=$('#update-check-now');
     if(now){
       $('#update-get').onclick=safe(downloadUpdate);
@@ -847,6 +887,8 @@ const actions={
       });
     }
     const v=await pending;if(v&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
+    savePreferences(v);
+    if(v&&recovery)recovery.setEnabled('recovery' in v);
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},
 };
 // The SJ menu lists every SJ Paint tool by group, whatever the SJ bar shows.
@@ -1132,7 +1174,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();($(`#brush-lib-list [data-brush-fav="${id}"]`) || $('[data-brush-group="Favorites"]'))?.focus();return;}
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);rememberBrush(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
-  if(t.dataset.color){const focus=takeTextFocus(t);state[e.shiftKey?'secondary':'primary']=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
+  if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
   if(t.dataset.groupVisible||t.dataset.groupRemove||t.dataset.groupRename){
     if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();
@@ -1145,7 +1187,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.layerSelect||t.dataset.layer){if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.selectLayer(t.dataset.layerSelect||t.dataset.layer);return;}
   if(t.dataset.action){const a=t.dataset.action,focus=textStyleActions.has(a)?takeTextFocus(t):null;if(!['commit-text','redo'].includes(a)&&!textStyleActions.has(a))commitText();try{await executeAction(a,{...e,currentTarget:t,target:t});}finally{restoreTextFocus(focus);}}
 }));
-document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color]');if(t){e.preventDefault();const focus=takeTextFocus(t);state.secondary=t.dataset.color;updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);}});
+document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color],[data-recent]');if(t){e.preventDefault();const focus=takeTextFocus(t);state.secondary=t.dataset.color||t.dataset.recent;preferences.remember(state.secondary);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);}});
 document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
   if(e.isComposing)return;
@@ -1199,7 +1241,12 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
   let allow=false;
   try {
     allow=Boolean(await withFileOperation(()=>canDiscard({fileOperationOwned:true})));
-    if(allow&&!pendingDrawing())leaveAuthorization=doc.captureEditTarget();else allow=false;
+    if(allow&&!pendingDrawing()){
+      const approved=doc.captureEditTarget();
+      if(recovery)await recovery.clear();
+      allow=doc.matchesEditTarget(approved)&&!pendingDrawing();
+      if(allow)leaveAuthorization=approved;
+    }else allow=false;
   } catch(error){toast(error.message||String(error));}
   try {await window.paintDesktop.finishClose({requestId,allow});}
   catch(error){leaveAuthorization=null;toast(error.message||String(error));}
@@ -1224,4 +1271,8 @@ $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.tar
 renderSjTools();render();requestAnimationFrame(fit);
 // Expose the document only in development for focused browser workflow checks.
 if(import.meta.env.DEV)window.paintApp={doc,state,actions,setZoom,checkForUpdates};
+if(recovery){
+  if(recovery.enabled)void recoveryDialog(true);
+  window.addEventListener('blur',()=>{void recovery.flush();});
+}
 if(updateCheckOn())void safe(()=>checkForUpdates({startup:true}))();
