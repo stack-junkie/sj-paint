@@ -2,6 +2,20 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.20.0] - Unreleased
+
+- Drawing stays quick on large pictures with many layers. Starting and finishing a stroke no longer copies or compares every layer, and only the painted area is redrawn. Saving a recovery copy no longer interrupts drawing.
+- Brush textures no longer repeat in a grid. Cracks, stone, clouds and wood change across the picture, and pressure and speed change how much of a texture shows. Streaky brushes follow the stroke. Bricks, weaves and dithers keep their pattern. Custom brushes keep their settings, but their textures look different.
+- Added 47 natural media brushes: thick paint, oils, acrylics, gouache, watercolor, ink wash, pastels, sponges, palette knives, particles, blenders, warp, dodge and burn. The brush editor shows only the settings that apply to the chosen effect.
+- Added 18 sprig brushes that grow ivy, blossom, coral, chain and more along the stroke, tinted from the primary color.
+- Pine needles, Ink drag and Pottery border moved to the Foliage, Print and Trim groups.
+- Importing a damaged CSS palette no longer freezes the app. Exported files no longer repeat their extension.
+- Art filters use the same brightness formula as the other filters.
+- Resetting the drawing defaults clears the saved choice, so later changes to the built-in defaults apply.
+- Copies installed from a store leave updates to the store.
+- Leftover temporary files from an interrupted recovery save are removed.
+- Updated packaging tools to clear known security advisories.
+
 ## [0.19.0] - Unreleased
 
 - Added local drawing recovery on Windows and Linux. Restore an interrupted drawing as an unsaved layered project, keep a copy for later or delete a specific copy. Settings can turn off automatic recovery.
