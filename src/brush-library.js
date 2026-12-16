@@ -81,7 +81,7 @@ export function extraBrushes(preset) {
     flow: 88,
     flowVary: 72,
   });
-  add('Weather', 'pine-needles', 'Pine needles', {
+  add('Foliage', 'pine-needles', 'Pine needles', {
     tip: 'blade',
     turn: 'follow',
     angleVary: 34,
@@ -91,7 +91,7 @@ export function extraBrushes(preset) {
     sizeVary: 52,
     flowVary: 45,
   });
-  add('Weather', 'ink-drag', 'Ink drag', {
+  add('Print', 'ink-drag', 'Ink drag', {
     tip: 'bristle',
     turn: 'follow',
     aspect: 86,
@@ -124,7 +124,7 @@ export function extraBrushes(preset) {
     flow: 87,
     flowVary: 58,
   });
-  add('Weather', 'pottery', 'Pottery border', { tip: 'triangle', turn: 'follow', spacing: 103, grain: 18 });
+  add('Trim', 'pottery', 'Pottery border', { tip: 'triangle', turn: 'follow', spacing: 103, grain: 18 });
   const surface = (group, first, last) => {
     for (const [texture, label] of patterns.slice(first, last)) {
       const pixel = group === 'Pixel patterns';
