@@ -9,6 +9,7 @@ const { FileTargets } = require('./file-targets.cjs');
 const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
 const { createAiController } = require('./ai-controller.cjs');
+const { suggestedName } = require('./suggested-name.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
 const { createUpdateCheck } = require('./update-check.cjs');
 const { downloadPackage } = require('./update-download.cjs');
@@ -56,17 +57,6 @@ async function withDialog(callback) {
   if (dialogBusy) throw new Error('Finish the current dialog first.');
   dialogBusy = true;
   try { return await callback(); } finally { dialogBusy = false; }
-}
-
-function suggestedName(value, extension) {
-  if (typeof value !== 'string' || value.length > 250) throw new Error('Invalid filename.');
-  let stem = value.replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
-    .replace(/[. ]+$/g, '');
-  const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
-  stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
-  if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
-  return `${stem}.${extension}`;
 }
 
 async function readBounded(filePath) {
