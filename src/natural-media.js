@@ -81,7 +81,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     const { a, b, c, d, e, f } = mirror ? transform.multiply(mirror) : transform, area = a * d - b * c;
     return { a, b, c, d, e, f, grow: sqrt(abs(area)) || 1, flip: sign(area) || 1 };
   });
-  const medium = MEDIA[brush.effect].create({ brush, size, opacity, seed, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
+  const medium = MEDIA[brush.effect].create({ brush, size, opacity, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
   let surface, painters, previous, heading, waiting = [], last, ended = false, travel = 0, untilStep = 0, pace = 0;
 
