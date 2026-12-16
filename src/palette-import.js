@@ -222,7 +222,7 @@ export async function importPalette(file, choose) {
       result = { name: name(text.match(/^Name:\s*(.+)$/m)?.[1]), rows: [loose(colors, labels)] };
     } else if (/\.css$/i.test(source)) {
       const colors = new Map();
-      for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+)\s*:\s*(#[\da-f]+|rgb\([^)]*\))\s*(?=[;} ]|$)/gi)) {
+      for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![\w-])([\w-]+)\s*:\s*(#[\da-f]+|rgb\([^)]*\))\s*(?=[;} ]|$)/gi)) {
         const v = color(m[2]);
         if (!colors.has(v)) colors.set(v, name(m[1].replace(/^--/, '')));
       }
