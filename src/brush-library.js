@@ -1,3 +1,5 @@
+import { mediaCollections } from './natural-media-brushes.js';
+
 // The preset label identifies the mark. Size and color still come from the drawing controls.
 export const collections = {
   Weather: 'atmosphere sky particles water fantasy',
@@ -10,6 +12,7 @@ export const collections = {
   Trim: 'decorative border edging sewing',
   Light: 'fantasy magic effects weather',
   Retouch: 'paint detail finish',
+  ...mediaCollections,
 };
 export const patterns = [
   ['wood', 'Knotted wood'],

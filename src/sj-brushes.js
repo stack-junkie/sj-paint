@@ -4,6 +4,8 @@ import { randomSource, makeSurface } from './brushes.js';
 import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
 import { drawMark } from './brush-marks.js';
 import { createRemovalMap, textureTile } from './brush-textures.js';
+import { MEDIA_EFFECTS, MEDIA_FIELDS, createMediaStroke, isMedia, needsPaint } from './natural-media.js';
+import { mediaBrushes } from './natural-media-brushes.js';
 
 const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -12,9 +14,9 @@ export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle',
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
   ['snowflake', 'Snowflake'], ['bolt', 'Lightning bolt'], ['moon', 'Moon'], ['drop', 'Drop'], ['paw', 'Paw'], ['cloud', 'Cloud'], ['puff', 'Cloud puff'], ...motifs];
 // What the texture setting removes from a stroke. `dots` is fine paper grain.
-export const BRUSH_TEXTURES = [['dots', 'Paper'], ['canvas', 'Canvas weave'], ['cloud', 'Cloudy'], ['fiber', 'Fibers'], ['halftone', 'Halftone dots'], ['crackle', 'Cracks'], ['stone', 'Stone'], ...patterns];
+export const BRUSH_TEXTURES = [['dots', 'Paper'], ['canvas', 'Canvas weave'], ['cloud', 'Cloudy'], ['fiber', 'Fibers'], ['halftone', 'Halftone dots'], ['crackle', 'Cracks'], ['stone', 'Stone'], ['tooth', 'Paper bumps'], ['weave', 'Woven cloth'], ...patterns];
 // Paint adds color. Static paints random gray or colored cells. Blur and smudge change the paint already on the layer.
-export const BRUSH_EFFECTS = [['paint', 'Paint'], ['static', 'TV static'], ['blur', 'Blur'], ['smudge', 'Smudge'], ['darken','Edge darken'], ['replace','Color replacement'], ['lift','Texture eraser']];
+export const BRUSH_EFFECTS = [['paint', 'Paint'], ['static', 'TV static'], ['blur', 'Blur'], ['smudge', 'Smudge'], ['darken','Edge darken'], ['replace','Color replacement'], ['lift','Texture eraser'], ...MEDIA_EFFECTS];
 export const BRUSH_TURNS = [['fixed', 'Fixed'], ['follow', 'Follows the stroke'], ['random', 'Random']];
 /** Every brush setting, in the units the brush editor shows. */
 export const BRUSH_FIELDS = [
@@ -46,6 +48,7 @@ export const BRUSH_FIELDS = [
   { name: 'textureLock', label: 'Texture position', options:[['image','Fixed on picture'],['tip','Moves with tip'],['stroke','Follows the stroke']], value:'image' },
   { name: 'dash', label: 'Dashes', min: 0, max: 20, value: 0 },
   { name: 'glow', label: 'Glow', min: 0, max: 100, value: 0, unit: '%' },
+  ...MEDIA_FIELDS,
 ];
 
 /** Fill in missing settings and clamp the rest. Unknown settings are dropped. */
@@ -160,6 +163,7 @@ export const SJ_BRUSHES = [
   preset('Blend', 'smudge', 'Smudge', { effect: 'smudge', hardness: 0, spacing: 8, flow: 80, pressure: 0 }),
   preset('Blend', 'finger-paint', 'Finger paint', { effect: 'smudge', hardness: 40, spacing: 6, flow: 92, pressure: 0 }),
   ...extraBrushes(preset),
+  ...mediaBrushes(preset),
 ];
 /** The brush a new session starts with. */
 export const DEFAULT_SJ_BRUSH = 'ink-pen';
@@ -275,7 +279,9 @@ function paletteSampler(rows) {
  * move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
  */
 export function createSjStroke(ctx, brushSettings, options = {}) {
-  const brush = normalizeBrush(brushSettings), tips = paths();
+  const brush = normalizeBrush(brushSettings);
+  if (isMedia(brush.effect)) return createMediaStroke(ctx, brush, options, paletteSampler(options.palette));
+  const tips = paths();
   const color = /^#[0-9a-f]{6}$/i.test(options.color ?? '') ? options.color : '#000000';
   const size = Math.max(1, Number.isFinite(options.size) ? options.size : 8);
   const opacity = clamp(Number.isFinite(options.opacity) ? options.opacity : 1, 0, 1) * ctx.globalAlpha;
@@ -629,7 +635,7 @@ export function stabilized(stroke, radius) {
 export function drawBrushSample(context, brush, { color = '#000000', size = 10 } = {}) {
   const { width, height } = context.canvas;
   // Blur and smudge need paint to work on, so their sample runs across bars.
-  if (['blur','smudge','lift','replace','darken'].includes(brush.effect)) { context.save(); context.fillStyle = ['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
+  if (needsPaint(brush) || ['blur','smudge','lift','replace','darken'].includes(brush.effect)) { context.save(); context.fillStyle = ['dodge','burn'].includes(brush.effect)?{shadows:'#484848',highlights:'#dddddd'}[brush.tones]||'#888888':['replace','darken'].includes(brush.effect)?'#888888':color; for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
   const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
   for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();
