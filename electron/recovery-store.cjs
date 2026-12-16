@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { writeFileAtomically } = require('./atomic-write.cjs');
+const { writeFileAtomically, TEMPORARY_NAME } = require('./atomic-write.cjs');
 const PROJECT = require('../src/project-format.json');
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -45,6 +45,12 @@ function createRecoveryStore(userData, maxBytes, write = writeFileAtomically) {
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     if (!(await fs.lstat(directory)).isDirectory()) throw new Error('Invalid recovery directory.');
   }
+  // A crash between creating and renaming an atomic write leaves its temporary file behind.
+  async function removeLeftovers() {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      if (entry.isFile() && TEMPORARY_NAME.test(entry.name)) await fs.unlink(path.join(directory, entry.name)).catch(() => {});
+    }
+  }
   async function inspect(id, withProject) {
     const file = filename(id);
     const entry = await fs.lstat(file);
@@ -80,10 +86,17 @@ function createRecoveryStore(userData, maxBytes, write = writeFileAtomically) {
     } finally { await handle.close(); }
   }
   return {
-    startSession: () => enqueue(() => { current = randomUUID(); }),
+    startSession: () => enqueue(async () => {
+      current = randomUUID();
+      try {
+        await ensureDirectory();
+        await removeLeftovers();
+      } catch { /* The chooser reports an unusable directory when it lists. */ }
+    }),
     list: request => enqueue(async () => {
       if (request !== undefined) throw new Error('Invalid recovery list request.');
       await ensureDirectory();
+      await removeLeftovers();
       const drafts = [];
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
         if (!entry.isFile() || !entry.name.endsWith(EXT)) continue;
