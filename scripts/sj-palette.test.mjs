@@ -134,8 +134,8 @@ test('strips accumulate, transparency is skipped and exact colors stay distinct'
   }
 });
 test('library includes normalized searchable brushes and distinct options', () => {
-  assert.ok(SJ_BRUSHES.length >= 190);
-  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, SJ_BRUSHES.length);
+  assert.equal(SJ_BRUSHES.length, 219);
+  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, 219);
   for (const b of SJ_BRUSHES) assert.deepEqual(normalizeBrush(b), b);
   for (const pairs of [BRUSH_TIPS, BRUSH_TEXTURES]) assert.equal(new Set(pairs.map(p => p[0])).size, pairs.length);
   assert.equal(searchBrushes(SJ_BRUSHES, 'garden fern')[0].tip, 'fern');

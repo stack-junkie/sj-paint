@@ -13,6 +13,7 @@ export const collections = {
   Light: 'fantasy magic effects weather',
   Retouch: 'paint detail finish',
   ...mediaCollections,
+  Sprigs: 'nature decoration border',
 };
 export const patterns = [
   ['wood', 'Knotted wood'],

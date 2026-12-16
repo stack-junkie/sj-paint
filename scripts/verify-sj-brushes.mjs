@@ -1,6 +1,7 @@
 // SJ brushes: the stamp engine, presets, textures, picker menu, stabilizer and brush editor.
 import { verifyBrushTextures } from './verify-brush-textures.mjs';
 import { verifyNaturalMedia } from './verify-natural-media.mjs';
+import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
 
 export async function verifySjBrushes(page, check) {
   const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes') }));
@@ -62,7 +63,7 @@ export async function verifySjBrushes(page, check) {
         symmetry,
         custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
     });
-    check('the SJ brush library has at least 190 brushes in its groups with unique ids and complete settings', unit.count >= 190 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch,Thick paint,Oils,Acrylics,Gouache,Watercolor,Ink wash,Pastels,Sponges,Palette knives,Particles,Blenders,Warp,Photo' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    check('the SJ brush library has 219 brushes in 34 groups with unique ids and complete settings', unit.count === 219 && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch,Thick paint,Oils,Acrylics,Gouache,Watercolor,Ink wash,Pastels,Sponges,Palette knives,Particles,Blenders,Warp,Photo,Sprigs' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
     const colorChecks = await page.evaluate(async () => {
       const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js'), { needsPaint } = await import('/src/natural-media.js');
       function swatch(brush, color, palette) {
@@ -104,6 +105,7 @@ export async function verifySjBrushes(page, check) {
     check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
     await verifyBrushTextures(page, check);
     await verifyNaturalMedia(page, check);
+    await verifyBrushSprigs(page, check);
 
     await page.evaluate(() => { localStorage.removeItem('sj-brushes'); const d = paintApp.doc; d.newDocument(200, 120); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; });
     await frame();
