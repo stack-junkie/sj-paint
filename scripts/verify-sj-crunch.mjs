@@ -27,7 +27,7 @@ export async function verifySjCrunch(page, check) {
     await page.locator('#menu [data-command="crunch-recorder"]').click(); await frame();
     const opened = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, stamp: document.querySelector('#dialog button[type=submit]').disabled, play: document.querySelector('#crunch-play').disabled, save: document.querySelector('#crunch-save').disabled,
       status: document.querySelector('#crunch-status').textContent, submit: document.querySelector('#dialog button[type=submit]').textContent }));
-    check('Crunch recorder is in the SJ menu under Audio and on the default SJ bar, and opens with nothing to play or stamp', bar === 'Crunch recorder' && listed === 'Audio' && opened.title === 'Crunch recorder' && opened.stamp && opened.play && opened.save && /nothing/i.test(opened.status) && opened.submit === 'Stamp on picture', { bar, listed, opened });
+    check('Crunch recorder is in the SJ menu under Audio and off the default SJ bar, and opens with nothing to play or stamp', bar === null && listed === 'Audio' && opened.title === 'Crunch recorder' && opened.stamp && opened.play && opened.save && /nothing/i.test(opened.status) && opened.submit === 'Stamp on picture', { bar, listed, opened });
     await page.locator('#crunch-record').click();
     await page.waitForFunction(() => document.querySelector('#crunch-record span').textContent === 'Stop', null, { timeout: 10000 });
     const recording = await page.evaluate(() => ({ status: document.querySelector('#crunch-status').textContent, audioOnly: JSON.stringify(window.__asked) }));

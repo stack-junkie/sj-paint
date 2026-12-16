@@ -65,6 +65,23 @@ export async function verifyToolRail(page, check) {
     await slide('#size', 60); await frame();
     const resized = await page.locator('#brush-cursor').evaluate(e => e.getBoundingClientRect().width);
     check('the pointer ring resizes with the Size slider', resized === 60, resized);
+    const previousSize = page.viewportSize();
+    try {
+      await slide('#size', 480);
+      await page.setViewportSize({width:640,height:700});
+      await page.locator('[data-action="fit"]').first().click(); await frame();
+      const bounds = await page.locator('#overlay').boundingBox();
+      await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + 10); await frame();
+      const overflow = await page.locator('#viewport').evaluate(v => ({
+        x:v.scrollWidth-v.clientWidth, y:v.scrollHeight-v.clientHeight,
+        preview:!document.querySelector('#brush-preview').hidden,
+        ring:!document.querySelector('#brush-cursor').hidden,
+      }));
+      check('large cursors and size previews do not add scrollbars after Fit', overflow.ring && !overflow.preview && overflow.x <= 1 && overflow.y <= 1, overflow);
+    } finally {
+      await page.setViewportSize(previousSize);
+      await slide('#size', 60); await page.evaluate(() => paintApp.setZoom(1)); await frame();
+    }
     await tool('select');
     await page.mouse.move(paper.x + 90, paper.y + 70); await frame();
     check('the pointer ring is only shown for brushes', await page.locator('#brush-cursor').evaluate(e => e.hidden));

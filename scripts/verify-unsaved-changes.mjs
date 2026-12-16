@@ -85,6 +85,38 @@ export async function verifyUnsavedChanges(page, check) {
     await start('save'); await page.getByRole('heading', { name: 'Save as flattened image?', exact: true }).waitFor();
     await page.locator('#dialog button[type="submit"]').click(); await finish();
     check('confirmed flattened export retains editable layers and their dirty state', await page.evaluate(() => __unsaved.saves.length === 1 && paintApp.doc.layers.length === 2 && paintApp.doc.dirty));
+    await start('new'); await choose('save');
+    await page.getByRole('heading', { name: 'Save as flattened image?', exact: true }).waitFor();
+    await page.locator('#dialog button[type="submit"]').click(); await finish();
+    check('a flattened export during New cannot discard the unsaved layered project',
+      await page.evaluate(() => __unsaved.saves.length === 2) && JSON.stringify(await snapshot()) === JSON.stringify(layered));
+
+    await fixture();
+    await page.evaluate(() => {
+      const d = paintApp.doc;
+      d.setLayer(d.activeLayerId, { lockAlpha: true });
+      Object.assign(paintApp.state, { format: 'paint', project: true });
+      __unsaved.receipt = { name: 'drawing.paint', target: 'paint-copy' };
+    });
+    const locked = await snapshot();
+    await start('save'); await page.getByRole('heading', { name: 'Save without SJ layer settings?', exact: true }).waitFor();
+    await page.locator('#dialog button[type="submit"]').click(); await finish();
+    check('export to Paint keeps unsupported SJ layer settings unsaved',
+      await page.evaluate(() => __unsaved.saves.length === 1) && JSON.stringify(await snapshot()) === JSON.stringify(locked));
+    await page.evaluate(() => {
+      __unsaved.receipt = { name: 'drawing.sjpaint', target: 'layered' };
+      Object.assign(paintApp.state, { format: 'png', project: false });
+    });
+    await start('save'); await page.getByRole('heading', { name: 'Save as flattened image?', exact: true }).waitFor();
+    await page.locator('#dialog-alternate').click(); await finish();
+    check('Save .sjpaint keeps single-layer alpha lock editable and marks the project saved',
+      await page.evaluate(() => paintApp.state.format === 'sjpaint' && paintApp.doc.activeLayer.lockAlpha && !paintApp.doc.dirty && __unsaved.saves.length === 2));
+    await fixture();
+    await page.evaluate(() => { paintApp.state.name = 'Untitled'; paintApp.doc.addLayer(); });
+    await start('save'); await page.locator('#dialog [name="format"]').waitFor();
+    check('a new layered drawing defaults to SJ Paint project', await page.locator('#dialog [name="format"]').inputValue() === 'sjpaint');
+    await page.locator('#dialog-cancel').click(); await finish();
+    await fixture();
     await page.evaluate(() => { paintApp.state.format = 'tiff'; });
     await start('save-as'); await page.getByRole('heading', { name: 'Save image', exact: true }).waitFor();
     check('Save As initially selects the current document format', await page.locator('#dialog [name="format"]').inputValue() === 'tiff');

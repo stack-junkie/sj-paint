@@ -16,6 +16,8 @@ The independent TIFF codec follows the public [TIFF 6.0 specification](https://w
 
 ## Dependencies
 
+Local AI setup unpacks its Python runtime with [node-tar](https://github.com/isaacs/node-tar) by Isaac Z. Schlueter, distributed under the [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0).
+
 The desktop application is built with [Electron](https://www.electronjs.org/), which includes Chromium and Node.js. Development and packaging use [Vite](https://vite.dev/) and [electron-builder](https://www.electron.build/). Browser verification uses [Playwright](https://playwright.dev/).
 
 Vectorize to SVG traces pictures with [ImageTracer.js](https://github.com/jankovicsandras/imagetracerjs) by András Jankovics, released under the Unlicense. It is bundled into the application.

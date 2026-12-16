@@ -352,7 +352,10 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     context.fillRect(box.left, box.top, box.right-box.left, box.bottom-box.top);
   };
   function initialize() {
-    base = makeSurface(ctx.canvas); paint = makeSurface(ctx.canvas);
+    base = makeSurface(ctx.canvas);
+    // Accelerated rasterization can give reflected subpixel splatters different coverage.
+    const mirroredDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat');
+    paint = makeSurface(ctx.canvas, mirroredDrops ? { willReadFrequently: true } : undefined);
     base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
   }
   function markDirty(x, y, radius, mirror) {
@@ -367,25 +370,41 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const strokeScale = pressure => (1 - brush.pressure / 100 + brush.pressure / 50 * pressure) * (brush.taper ? clamp(travel / (brush.taper * size), .15, 1) : 1) *
     (1 - brush.speed / 100 * .8 * clamp(velocity / 2, 0, 1));
 
-  // Blur and smudge change `base`, the paint that was on the layer, one soft round patch per dab.
+  // Use the same rasterized coverage for removal and addition. Rounding two
+  // gradients independently can introduce transparent specks in opaque paint.
+  let coverage, coverageRadius;
+  function blendCoverage(radius, side, amount) {
+    if (coverageRadius === radius) return coverage.canvas;
+    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument });
+    const c = coverage.context, center = side / 2;
+    const soft = c.createRadialGradient(center, center, 0, center, center, radius);
+    soft.addColorStop(0, '#000');
+    soft.addColorStop(brush.hardness / 100 * .98, '#000');
+    soft.addColorStop(1, '#0000');
+    c.clearRect(0, 0, side, side);
+    c.globalAlpha = amount;
+    c.fillStyle = soft;
+    c.fillRect(0, 0, side, side);
+    coverageRadius = radius;
+    return coverage.canvas;
+  }
   function blend(x, y) {
     const radius = Math.max(1, tipRadius * scale * deviceScale), amount = clamp(brush.flow / 100 * opacity, 0, 1);
     const blur = brush.effect === 'blur' ? Math.max(1, radius * .3) : 0, pad = Math.ceil(radius + blur * 2) + 2, side = pad * 2;
     if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument });
-    const patch = scratch.context, target = base.context;
+    const patch = scratch.context, target = base.context, mask = blendCoverage(radius, side, amount);
     mirrors.forEach((mirror, index) => {
       const matrix = mirror ? transform.multiply(mirror) : transform;
       const cx = Math.round(matrix.a * x + matrix.c * y + matrix.e), cy = Math.round(matrix.b * x + matrix.d * y + matrix.f);
       const from = brush.effect === 'smudge' ? smeared[index] : [cx, cy];
       smeared[index] = [cx, cy];
       if (!from) return;
-      const mask = at => { const soft = at.createRadialGradient(0, 0, 0, 0, 0, radius); soft.addColorStop(0, '#000'); soft.addColorStop(brush.hardness / 100 * .98, '#000'); soft.addColorStop(1, '#0000'); at.fillStyle = soft; at.beginPath(); at.arc(0, 0, radius, 0, TAU); at.fill(); };
       patch.save(); patch.resetTransform(); patch.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
       patch.filter = blur ? `blur(${blur}px)` : 'none'; patch.drawImage(base.canvas, from[0] - pad, from[1] - pad, side, side, 0, 0, side, side); patch.filter = 'none';
-      patch.globalCompositeOperation = 'destination-in'; patch.translate(pad, pad); mask(patch); patch.restore();
+      patch.globalCompositeOperation = 'destination-in'; patch.drawImage(mask, 0, 0, side, side, 0, 0, side, side); patch.restore();
       // Lerp toward the patch: remove the masked share of what is there, then add the same share of the patch.
-      target.save(); target.resetTransform(); target.globalAlpha = amount;
-      target.globalCompositeOperation = 'destination-out'; target.translate(cx, cy); mask(target); target.resetTransform();
+      target.save(); target.resetTransform();
+      target.globalCompositeOperation = 'destination-out'; target.drawImage(mask, 0, 0, side, side, cx - pad, cy - pad, side, side);
       target.globalCompositeOperation = 'lighter'; target.drawImage(scratch.canvas, 0, 0, side, side, cx - pad, cy - pad, side, side); target.restore();
       markDirty(x, y, tipRadius * scale + 2 / deviceScale, mirror);
     });
@@ -582,8 +601,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     if (base) base.canvas.width = base.canvas.height = 0;
     if (paint) paint.canvas.width = paint.canvas.height = 0;
     if (scratch) scratch.canvas.width = scratch.canvas.height = 0;
+    if (coverage) coverage.canvas.width = coverage.canvas.height = 0;
     for (const surface of [details,patch]) if(surface)surface.canvas.width=surface.canvas.height=0;
-    base = paint = scratch = details = patch = undefined;
+    base = paint = scratch = coverage = details = patch = undefined;
   }
   return { move, end };
 }

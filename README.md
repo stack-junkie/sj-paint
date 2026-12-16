@@ -2,9 +2,15 @@
 
 Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. The goal is to work and feel like Microsoft Paint on Windows 11, then add SJ Paint tools on top. It is not finished: open [issues](https://github.com/stack-junkie/sj-paint/issues) track what does not match Paint yet.
 
-![A recreation of The Scream: a figure in black screams in front of a slanted fence under a streaked orange and grey sky](docs/showcase/the-scream.webp)
+## Showcase
+
+![A figure in black screams in front of a slanted fence under a streaked orange and grey sky](docs/showcase/the-scream.webp)
 
 *The Scream, redrawn in SJ Paint.*
+
+| [![A red moon glows above mist and ripples in dark blue water](docs/showcase/night-toil.png)](docs/showcase/night-toil.png) | [![Lights along a rocky shore reflect in blue water beneath a trail of stars](docs/showcase/imitation-of-an-art-piece.png)](docs/showcase/imitation-of-an-art-piece.png) |
+| :---: | :---: |
+| *Night Toil* | *Imitation of an Art Piece* |
 
 ## Install
 
@@ -89,7 +95,7 @@ After setup, images stay on your computer. No account is needed. Model sources a
 
 ## Features
 
-![Stack Junkie Paint with the SJ bar and the Layers panel open](docs/sj-paint.png)
+![Night Toil open in the dark theme with the SJ bar and Layers panel visible](docs/sj-paint.png)
 
 ### Paint features
 
@@ -109,19 +115,26 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or move the texture with the tip. Choose **SJ > Make brush from selection** to turn a selection into a recolorable stamp.
-- **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
-- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
-- Drag the title bar of Layers, History or either SJ Palette view. A highlighted area shows where it will dock. Hold Ctrl to float it or press Esc to cancel. Drag a divider to resize neighboring panels, or use the arrow keys on a focused divider. Resize floating panels from the lower right. The arrow beside Close switches between floating and the last dock. Use **SJ Paint tools > Reset viewports to default** to restore panel placement and sizes.
-- Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
-- In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
-- Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
-- Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
+- 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or move the texture with the tip. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
 - Stroke stabilizer and symmetry.
+- Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Gradients.
 - Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
 
-![The SJ brushes menu with a sample stroke for each brush](docs/sj-brushes.png)
+![The SJ brush library with search, favorites, recent brushes and stroke previews](docs/sj-brushes.png)
+
+**Colors**
+
+- **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
+- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
+- Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
+- In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
+- Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
+- Palette from picture extracts representative or exact colors from an image or selection. **Detect swatches** finds color blocks and keeps their rows. Review the results before saving.
+
+**Workspace**
+
+Drag the title bar of Layers, History or either SJ Palette view. A highlight shows where it will dock. Hold Ctrl to float it or press Esc to cancel. Drag a divider to resize neighboring panels, or use the arrow keys on a focused divider. Resize floating panels from the lower right. The arrow beside Close switches between floating and the last dock. Use **SJ Paint tools > Reset viewports to default** to restore panel placement and sizes.
 
 **Selecting and filling**
 
@@ -149,23 +162,23 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 **Pixel art**
 
 - Pixel pen with a pixel perfect option.
-- Pixel scale and Palette from picture. Collect up to a chosen number of representative or exact colors, or every visible RGB value, from the picture or selection. Preview before saving to SJ Palette.
+- Pixel scale.
 
 ![A small sprite drawn with the pixel pen](docs/pixel-art.png)
 
-**Sound**
+**Audio**
 
-- AI upscale: make the whole picture 2x or 4x larger with a local model that redraws detail. Works on pictures of up to 1024 x 1024 pixels in area for 2x and 512 x 512 for 4x. Needs the local AI setup download; the picture stays on the computer.
-- Crunch recorder: record the microphone, play the sound back crushed and distorted, save it as a WAV file, and stamp the shape of the sound on the picture.
+- Open **SJ Paint tools > Audio > Crunch recorder** to record a sound, distort it, save a WAV file or stamp its waveform on the picture. To pin it, open **Customize the SJ bar** and check **SJ bar** or **Quick bar** beside Crunch recorder.
 
 **Files**
 
-- `.sjpaint` projects, which also keep hidden layers and layer opacity.
+- New layered drawings default to `.sjpaint`. This keeps hidden layers, opacity, masks, groups and blend modes editable. Choose **Save .sjpaint** from an export warning to keep them.
 - Opens PSD and ICO files. Exports PSD and ICO.
 - Vectorize to SVG.
 
 **Local AI**
 
+- AI upscale enlarges the picture 2x or 4x with a local model that redraws detail. The maximum image area is 1024 × 1024 pixels for 2x and 512 × 512 for 4x.
 - Remove background, Object select and Generative erase, with no account. See [Set up local AI](#set-up-local-ai).
 
 **Platform**
