@@ -28,7 +28,7 @@ function hash(x, y, seed) {
  * Smooth noise from 0 to 1 at every (u, v) of a batch. Each octave is a [width, height] cell in pixels and counts half as
  * much as the one before. Turning every octave hides the square lattice.
  */
-function noise(octaves, seed, turn = .7) {
+export function noise(octaves, seed, turn = .7) {
   const out = new Float64Array(BATCH), total = octaves.reduce((sum, _, index) => sum + 1 / 2 ** index, 0);
   const layers = octaves.map(([across, down], index) => ({ xu: cos(turn * (index + 1)) / across, xv: -sin(turn * (index + 1)) / across, yu: sin(turn * (index + 1)) / down, yv: cos(turn * (index + 1)) / down,
     weight: 1 / 2 ** index / total, seed: seed + index }));
@@ -135,6 +135,22 @@ const TEXTURES = {
   cloud: () => {
     const field = noise([[32, 32], [16, 16], [8, 8], [4, 4]], 11);
     return ({ u, v, share, removed }, count) => { const level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .42 + (share[i] - .5) * .7; removed[i] = smooth(edge + .08, edge - .08, level[i]); } };
+  },
+  // The bumps of drawing and watercolor paper: chalk catches on them and pigment settles between them.
+  tooth: () => {
+    const field = noise([[2.9, 2.9], [5.8, 5.8], [1.6, 1.6]], 111);
+    return ({ u, v, share, removed }, count) => { const level = field(u, v, count); for (let i = 0; i < count; i++) { const edge = .5 + (share[i] - .5) * .62; removed[i] = smooth(edge + .11, edge - .11, level[i]); } };
+  },
+  // Threads that pass over and under each other, uneven like hand woven cloth.
+  weave: () => {
+    const uneven = noise([[5, 5], [2.4, 2.4], [12, 12]], 121);
+    return ({ u, v, share, removed }, count) => {
+      const level = uneven(u, v, count);
+      for (let i = 0; i < count; i++) {
+        const x = u[i] / 4.4 + level[i] * .5, y = v[i] / 4.4 - level[i] * .5, across = abs(sin(x * PI)), down = abs(sin(y * PI)), thread = (floor(x) + floor(y)) % 2 ? across * (.45 + .55 * down) : down * (.45 + .55 * across);
+        const edge = .52 + (share[i] - .5) * .8; removed[i] = smooth(edge + .1, edge - .1, thread * .42 + level[i] * .8 - .08);
+      }
+    };
   },
   fiber: slow => {
     const field = noise([[64, 4], [32, 2], [16, 1]], 21, 0), lean = noise([[90, 30]], 25), sway = slow(8, 1, (u, v, count) => [lean(u, v, count)]), bent = new Float64Array(BATCH);
@@ -358,6 +374,19 @@ export function createRemovalMap({ width, height }, kind, { copies, toTexture, f
   }
   function release() { if (surface) surface.canvas.width = surface.canvas.height = 0; surface = undefined; chunks.length = changed.length = 0; }
   return { sweep, clear, removeFrom, release };
+}
+
+/**
+ * A texture that lies still on the picture, for brushes that work out their own pixels. The result reads a row of at most
+ * 1024 pixels from (x, y): it takes the texture strength of each from `share` and writes how much paint goes to `gone`.
+ */
+export function paperReader(kind, scale, angle) {
+  const texture = textureFor(kind, scale), turn = angle * PI / 180, across = cos(turn) / scale, down = sin(turn) / scale, { u, v, share, removed } = batch;
+  return (x, y, count, strength, gone) => {
+    for (let i = 0; i < count; i++) { const px = x + i + .5, py = y + .5; u[i] = px * across + py * down; v[i] = py * across - px * down; share[i] = strength[i]; }
+    texture(batch, count);
+    for (let i = 0; i < count; i++) gone[i] = removed[i];
+  };
 }
 
 const tiles = new Map();

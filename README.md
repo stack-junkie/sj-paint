@@ -121,7 +121,8 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 154 SJ brushes in 20 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or let the texture move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- 201 SJ brushes in 33 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or let the texture move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
 - Stroke stabilizer and symmetry.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Gradients.

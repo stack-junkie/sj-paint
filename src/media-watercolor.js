@@ -1,0 +1,102 @@
+// Watercolor and ink wash. Wet paint spreads to a ragged edge, pools there, and settles between the bumps of the paper.
+import { noise, paperReader } from './brush-textures.js';
+import { TILE, writePixel } from './media-surface.js';
+
+const { exp, log, max, min, sqrt } = Math;
+const clamp = (value, low, high) => min(high, max(low, value));
+const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
+// Per pixel: how far inside the wet area it lies in pixels, plus the margin, the amount of pigment, and its color times that amount.
+const DEPTH = 0, AMOUNT = 1, COLOR = 2, FIELDS = 5, CELL = 16;
+
+export function createWatercolor({ brush, size, opacity, ink, random }) {
+  const radius = max(.6, size * brush.tipSize / 200), spacing = max(.75, radius * .14), bleed = brush.bleed / 100, chance = random('water');
+  const ragged = min(radius * .5, .5 + radius * (.04 + bleed * .42));
+  let color = ink(0, 0, chance), wanted = color;
+
+  function begin(surface, place) {
+    let cx, cy, r, laid, tint;
+    const grow = place.grow;
+    function wet(tile, left, top, right, bottom) {
+      const data = tile.data, x0 = cx - tile.x - .5, y0 = cy - tile.y - .5, reach = r + ragged * grow, reach2 = reach * reach, full = laid, slope = 1 / (reach * .3), [red, green, blue] = tint;
+      for (let y = top; y < bottom; y++) for (let x = left, at = (y * TILE + left) * FIELDS; x < right; x++, at += FIELDS) {
+        const dx = x - x0, dy = y - y0, d2 = dx * dx + dy * dy;
+        if (d2 >= reach2) continue;
+        const inside = reach - sqrt(d2);
+        if (inside > data[at]) data[at] = inside;
+        const part = inside * slope, amount = part < 1 ? full * part : full;
+        data[at + 1] += amount; data[at + 2] += amount * red; data[at + 3] += amount * green; data[at + 4] += amount * blue;
+      }
+    }
+    let nextColor = 0, own = color, aim = wanted;
+    const picks = random('pigment');
+    return {
+      step({ x, y, scale, travel, moved, pressure }) {
+        if (ink.changes || brush.hueVary) {
+          if (travel >= nextColor) { nextColor = travel + size * .8; aim = ink(picks() * 2 - 1, travel / size, picks); if (!travel) own = aim; }
+          const mix = 1 - exp(-moved / (size * .5)); own = own.map((v, i) => v + (aim[i] - v) * mix);
+        }
+        cx = place.a * x + place.c * y + place.e; cy = place.b * x + place.d * y + place.f; r = radius * scale * grow; tint = own;
+        // A single touch is a full drop. After that the paint follows the distance covered.
+        laid = (moved ? min(1, moved / (radius * scale)) : .8) * (.55 + pressure * .9);
+        const reach = r + ragged * grow + 1;
+        surface.each(cx - reach, cy - reach, cx + reach, cy + reach, wet); surface.touch(cx - reach, cy - reach, cx + reach, cy + reach);
+      },
+    };
+  }
+  return { fields: FIELDS, spacing, directed: false, begin, shade: createShade({ brush, size, opacity, radius, ragged, bleed, color: ink.changes || brush.hueVary ? null : color }) };
+}
+
+function createShade({ brush, opacity, radius, ragged, bleed, color }) {
+  const strength = brush.flow / 100 * opacity, pooling = brush.pooling / 100, grain = brush.grain / 100, rim = max(1.1, min(9, .8 + radius * .055));
+  const paper = grain ? paperReader(brush.texture, brush.textureScale / 100, brush.textureAngle) : null;
+  const wide = max(7, radius * .55), outline = noise([[wide, wide], [wide * .36, wide * .36], [max(3, wide * .13), max(3, wide * .13)]], 211), clouds = noise([[radius * 1.5 + 9, radius * 1.5 + 9], [radius * .5 + 5, radius * .5 + 5]], 221);
+  // A stroke in one color lets each amount of pigment through the same way, so look that up.
+  const plain = color?.map(channel => Float32Array.from({ length: 4096 }, (_, i) => exp(log(max(.012, channel)) * (i + .5) / 1024)));
+  const POINTS = CELL / 2 + 1, u = new Float64Array(POINTS * POINTS), v = new Float64Array(POINTS * POINTS), shares = [.34, .62].map(strength => new Float64Array(CELL).fill(strength)), depth = new Float64Array(CELL), gone = new Float64Array(CELL), soft = .9 + bleed * radius * .1;
+  /**
+   * What the paper does to the paint never changes, so it is worked out once for every square a stroke reaches: where the
+   * edge runs, how the pigment drifts, and the grain. The first two change slowly, so every second pixel is enough.
+   */
+  function readPaper(tile, column, row) {
+    const { still } = tile, left = column * CELL, top = row * CELL;
+    for (let i = 0; i < POINTS * POINTS; i++) { u[i] = tile.x + left + i % POINTS * 2; v[i] = tile.y + top + (i / POINTS | 0) * 2; }
+    const ragging = outline(u, v, POINTS * POINTS), cloud = clouds(u, v, POINTS * POINTS);
+    const between = (values, i, x, y) => { const a = values[i], b = values[i + 1], c = values[i + POINTS], d = values[i + POINTS + 1]; return a + (b - a) * x + (c - a) * y + (a - b - c + d) * x * y; };
+    for (let y = 0; y < CELL; y++) {
+      // Two depths of the paper together give a softer grain than one.
+      if (paper) { gone.fill(0); for (const share of shares) { paper(tile.x + left, tile.y + top + y, CELL, share, depth); for (let x = 0; x < CELL; x++) gone[x] += depth[x] / 2; } }
+      for (let x = 0, at = ((top + y) * TILE + left) * 3; x < CELL; x++, at += 3) {
+        const i = (y >> 1) * POINTS + (x >> 1), px = (x & 1) / 2, py = (y & 1) / 2;
+        still[at] = ragged + (between(ragging, i, px, py) - .5) * 2.6 * ragged; still[at + 1] = .5 + .85 * between(cloud, i, px, py); still[at + 2] = 1 + grain * (.45 - .95 * gone[x]);
+      }
+    }
+  }
+  const wetCell = (data, column, row) => { for (let y = row * CELL; y < row * CELL + CELL; y++) for (let x = column * CELL, at = (y * TILE + x) * FIELDS; x < column * CELL + CELL; x++, at += FIELDS) if (data[at]) return true; return false; };
+  return (tile, left, top, right, bottom, bytes) => {
+    const { data, source } = tile, cells = TILE / CELL;
+    tile.still ??= new Float32Array(TILE * TILE * 3); tile.known ??= new Uint8Array(cells * cells);
+    for (let row = top / CELL | 0; row * CELL < bottom; row++) for (let column = left / CELL | 0; column * CELL < right; column++) if (!tile.known[row * cells + column] && wetCell(data, column, row)) { tile.known[row * cells + column] = 1; readPaper(tile, column, row); }
+    const { still } = tile;
+    for (let y = top; y < bottom; y++) {
+      for (let x = left, at = (y * TILE + left) * 4, n = at / 4 * FIELDS, s = at / 4 * 3; x < right; x++, n += FIELDS, at += 4, s += 3) {
+        if (!(data[n + DEPTH] > 0)) continue;
+        const inside = data[n + DEPTH] - still[s];
+        if (inside <= -.5) continue;
+        const amount = data[n + AMOUNT], edge = smooth(-.5, soft, inside), t = max(0, inside) / rim, pool = pooling * exp(-t * .9) * smooth(-.5, 1.2, inside);
+        // The edge takes its pigment from the paint just inside it.
+        let density = (1 - exp(-amount * .9)) * still[s + 1] * (1 - pooling * .4 * exp(-t * .12)) + pool * 2.1;
+        density *= strength * edge * still[s + 2];
+        if (density < .003) continue;
+        const r = data[n + COLOR] / amount, g = data[n + COLOR + 1] / amount, b = data[n + COLOR + 2] / amount, light = .3 * r + .59 * g + .11 * b;
+        // Light passes through the pigment once more for every layer. Pale colors need some body to show at all.
+        const step = density < 4 ? density * 1024 | 0 : 4095, tr = plain ? plain[0][step] : exp(log(max(.012, r)) * density), tg = plain ? plain[1][step] : exp(log(max(.012, g)) * density), tb = plain ? plain[2][step] : exp(log(max(.012, b)) * density), body = min(.95, density * .75 * light * light * light);
+        const clear = min(tr, tg, tb), own = 1 - clear * (1 - body), alpha = source[at + 3] / 255, bare = 1 - alpha;
+        writePixel(bytes, at,
+          source[at] / 255 * alpha * tr * (1 - body) + r * body * alpha + bare * ((tr - clear) * (1 - body) + r * body),
+          source[at + 1] / 255 * alpha * tg * (1 - body) + g * body * alpha + bare * ((tg - clear) * (1 - body) + g * body),
+          source[at + 2] / 255 * alpha * tb * (1 - body) + b * body * alpha + bare * ((tb - clear) * (1 - body) + b * body),
+          alpha + bare * own);
+      }
+    }
+  };
+}
