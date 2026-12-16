@@ -78,11 +78,18 @@ export function createWarp({ brush, size, opacity }) {
       const dx = data[n], dy = data[n + 1];
       if (dx < .004 && dx > -.004 && dy < .004 && dy > -.004) continue;
       // Where the picture is squeezed, one pixel covers several, so read more of them.
-      const flipX = x < TILE - 1 ? 1 : -1, next = flipX * FIELDS, ax = data[n + next] - dx, ay = data[n + next + 1] - dy, bx = data[n + below] - dx, by = data[n + below + 1] - dy, fromX = tile.x + x + dx, fromY = tile.y + y + dy;
-      if (ax > 1 || ax < -1 || ay > 1 || ay < -1 || bx > 1 || bx < -1 || by > 1 || by < -1) {
-        const side = max(abs(ax), abs(ay), abs(bx), abs(by)) > 2.5 ? 3 : 2, share = 1 / side / side;
+      const flipX = x < TILE - 1 ? 1 : -1, next = flipX * FIELDS, ax = flipX * (data[n + next] - dx) + 1, ay = flipX * (data[n + next + 1] - dy), bx = flipY * (data[n + below] - dx), by = flipY * (data[n + below + 1] - dy) + 1, wide = ax * ax + ay * ay, tall = bx * bx + by * by, fromX = tile.x + x + dx, fromY = tile.y + y + dy;
+      if (wide > 2 || tall > 2) {
+        const way = ax * bx + ay * by < 0 ? -1 : 1, longX = ax + way * bx, longY = ay + way * by, long = sqrt(longX * longX + longY * longY), area = abs(ax * by - ay * bx);
         mixed[0] = mixed[1] = mixed[2] = mixed[3] = 0;
-        for (let i = 0; i < side * side; i++) { const a = (i % side + .5) / side - .5, b = ((i / side | 0) + .5) / side - .5; read(surface, fromX + (flipX * ax + 1) * a + flipY * bx * b, fromY + flipX * ay * a + (flipY * by + 1) * b, share); }
+        // Pushed paint is squeezed one way and stretched the other, so what a pixel covers is a thin line.
+        if (area < long * 1.2) {
+          const count = min(5, ceil(long / 1.4)), share = 1 / count;
+          for (let i = 0; i < count; i++) { const a = (i + .5) * share - .5; read(surface, fromX + longX * a, fromY + longY * a, share); }
+        } else {
+          const across = wide > 7 ? 3 : wide > 2 ? 2 : 1, down = tall > 7 ? 3 : tall > 2 ? 2 : 1, share = 1 / across / down;
+          for (let i = 0; i < across * down; i++) { const a = (i % across + .5) / across - .5, b = ((i / across | 0) + .5) / down - .5; read(surface, fromX + ax * a + bx * b, fromY + ay * a + by * b, share); }
+        }
       } else {
         // Flat color, which is most of a drawing, needs no mixing.
         const ix = fromX | 0, iy = fromY | 0;
