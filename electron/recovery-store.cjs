@@ -35,7 +35,7 @@ function createRecoveryStore(userData, maxBytes, write = writeFileAtomically) {
     return result;
   }
   const filename = id => path.join(directory, id + EXT);
-  function prior(id) {
+  function priorSessionId(id) {
     if (typeof id !== 'string' || id.length !== 36 || !ID.test(id) || id === current)
       throw new Error('Invalid recovery identifier.');
     return id;
@@ -110,7 +110,7 @@ function createRecoveryStore(userData, maxBytes, write = writeFileAtomically) {
       return drafts.sort((a, b) => b.updatedAt - a.updatedAt);
     }),
     read: id => enqueue(async () => {
-      prior(id);
+      priorSessionId(id);
       await ensureDirectory();
       return inspect(id, true);
     }),
@@ -126,7 +126,7 @@ function createRecoveryStore(userData, maxBytes, write = writeFileAtomically) {
       return { id: current, name, updatedAt: Math.trunc((await fs.stat(filename(current))).mtimeMs) };
     }),
     discard: id => enqueue(async () => {
-      const key = id === undefined ? current : prior(id);
+      const key = id === undefined ? current : priorSessionId(id);
       await ensureDirectory();
       try { await fs.unlink(filename(key)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }

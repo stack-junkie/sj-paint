@@ -1,8 +1,8 @@
 'use strict';
-const { releasePackages } = require('./update-download.cjs');
+const { releasePackages, REPOSITORY } = require('./update-download.cjs');
 
-const RELEASES_API = 'https://api.github.com/repos/stack-junkie/sj-paint/releases/latest';
-const RELEASE_PAGE = /^https:\/\/github\.com\/stack-junkie\/sj-paint\/releases\/tag\/v\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const RELEASES_API = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
+const RELEASE_PAGE = new RegExp(`^https://github\\.com/${REPOSITORY}/releases/tag/v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$`);
 const MAX_RESPONSE_BYTES = 512 * 1024;
 
 /** Read "1.2.3" or "v1.2.3". Anything else, including prerelease tags, is not a version. */
