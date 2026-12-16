@@ -29,7 +29,7 @@ export const MEDIA_FIELDS = [
   { name: 'shades', label: 'Shade variation', min: 0, max: 100, value: 30, unit: '%' },
   { name: 'pooling', label: 'Edge pooling', min: 0, max: 100, value: 60, unit: '%' },
   { name: 'bleed', label: 'Bleed', min: 0, max: 100, value: 20, unit: '%' },
-  { name: 'motion', label: 'Particle movement', options: [['flow', 'Flowing'], ['fall', 'Falling'], ['spring', 'Springing']], value: 'flow' },
+  { name: 'motion', label: 'Particle movement', options: [['flow', 'Flowing'], ['fall', 'Falling'], ['spring', 'Springing'], ['drip', 'Dripping']], value: 'flow' },
   { name: 'trails', label: 'Trails', min: 1, max: 100, value: 30 },
   { name: 'trail', label: 'Trail length', min: 5, max: 100, value: 50, unit: '%' },
   { name: 'force', label: 'Movement strength', min: 0, max: 100, value: 50, unit: '%' },

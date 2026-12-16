@@ -51,6 +51,12 @@ export async function verifyNaturalMedia(page, check) {
     const held = surface(), loose = createSjStroke(held, brush('particle-silk'), { color: '#000000', size: 50, seed: 2 }); for (const p of line([60, 80], [240, 80])) loose.move(...p); loose.end();
     const done = pixels(held).join(); loose.move(100, 20); loose.flush(); loose.end(); await new Promise(resolve => setTimeout(resolve, 60)); particles.still = pixels(held).join() === done;
 
+    // Dripping: the painted line stays, and drops run down from it to different depths, each ending in a wider bead.
+    const wetLine = draw(surface(400, 400), { ...brush('particle-drips'), sizeVary: 0 }, line([60, 80], [340, 80], 50), { color: '#000000', size: 60 }), wide = y => region(wetLine, 400, 0, y, 400, y + 1, alpha).filter(a => a > 128).length;
+    const drops = []; for (let x = 0; x < 400; x++) { let y = 399; while (y >= 0 && wetLine[(y * 400 + x) * 4 + 3] < 128) y--; drops.push(y); }
+    const tips = drops.map((y, x) => [x, y]).filter(([x, y]) => y > 125 && y === Math.max(...drops.slice(Math.max(0, x - 8), x + 9)) && drops[x - 1] !== y), across = (x, y) => { let from = x, to = x; while (wetLine[(y * 400 + from) * 4 + 3] > 128) from--; while (wetLine[(y * 400 + to) * 4 + 3] > 128) to++; return to - from; };
+    const drips = { band: region(wetLine, 400, 60, 70, 340, 90, alpha).every(a => a === 255), above: region(wetLine, 400, 0, 0, 400, 55, alpha).every(a => a === 0), tips: tips.length, depths: new Set(tips.map(([, y]) => y >> 2)).size, beads: tips.filter(([x, y]) => across(x, y - 4) > across(x, y - 20)).length, ink: wide(80) };
+
     // Warp: a smooth picture stays smooth, and paint moves the way the brush says.
     const ramp = () => { const c = surface(), g = c.createLinearGradient(0, 0, 300, 0); g.addColorStop(0, '#000000'); g.addColorStop(1, '#ffffff'); c.fillStyle = g; c.fillRect(0, 0, 300, 160); return c; };
     const warp = { effect: 'warp', hardness: 0, pressure: 0, flow: 100 }, dotted = () => { const c = surface(300, 160, '#ffffff'); c.fillStyle = '#000000'; c.beginPath(); c.arc(150, 80, 12, 0, 7); c.fill(); return c; };
@@ -85,17 +91,18 @@ export async function verifyNaturalMedia(page, check) {
       uneven[preset.id] = preset.effect === 'watercolor' ? Math.abs(left / right - 1) < .06 ? 0 : 999 : apart;
     }
     const plain = { id: 'custom-9', label: 'Old', tip: 'leaf', effect: 'smudge', spacing: 33, grain: 12, texture: 'stone' }, loaded = normalizeBrush(plain);
-    return { faces, pile, bristles, water, particles, warps, tones, events, fringes, uneven, count: SJ_BRUSHES.filter(b => /^(thick|oil|acrylic|gouache|water|wash|pastel|sponge|knife|particle|blend|warp|photo)-/.test(b.id)).length,
+    return { faces, pile, bristles, water, particles, drips, warps, tones, events, fringes, uneven, count: SJ_BRUSHES.filter(b => /^(thick|oil|acrylic|gouache|water|wash|pastel|sponge|knife|particle|blend|warp|photo)-/.test(b.id)).length,
       search: presets.filter(b => !searchBrushes(SJ_BRUSHES, `${b.label} ${b.group}`).includes(b)).map(b => b.id), found: ['impasto', 'liquify', 'sumi', 'motion'].map(word => searchBrushes(SJ_BRUSHES, word).length),
       old: Object.keys(plain).every(key => loaded[key] === plain[key] || key === 'group'), used: effects.filter(effect => !presets.some(b => b.effect === effect)), fields: BRUSH_FIELDS.length };
   });
-  const { faces, pile, bristles, water, particles, warps, tones } = result, most = values => Math.max(...Object.values(values)), over = (values, limit) => Object.entries(values).filter(([, v]) => !(v <= limit));
+  const { faces, pile, bristles, water, particles, drips, warps, tones } = result, most = values => Math.max(...Object.values(values)), over = (values, limit) => Object.entries(values).filter(([, v]) => !(v <= limit));
   check('thick paint has ridges lit from the upper left that a second pass raises', faces.lit > 100 && faces.dark > 100 && faces.wrong < faces.right * .05 && pile.flat < 1 && pile.once > 8 && pile.twice > pile.once * 1.1, { faces, pile });
   check('thick paint laid over dry ridges shows them', pile.old > pile.clean * 1.5, pile);
   check('bristles have separate shades, carry picked up color on, run dry and spread when pressed', bristles.shades > 12 && bristles.green[0] < 5 && bristles.green[1] > 30 && bristles.green[2] < bristles.green[1] * .5 && bristles.covered[0] > .8 && bristles.covered[1] < .4 && bristles.press[1] > bristles.press[0] * 1.3, bristles);
   check('a blender drags the paint it finds and adds none', bristles.dragged > 30 && !bristles.own, bristles);
   check('watercolor pools at its edge, settles into grain and stays transparent at a crossing', water.edge < water.middle - 15 && water.grainy > water.smoothWash * 1.5 && water.cross < Math.min(water.one, water.two) - 10 && water.cross > 25, water);
   check('flowing, falling and springing particles travel outside the brush, fall down and repeat from a seed', particles.outside.every(v => v > 150) && particles.middle[1] > particles.middle[0] + 20 && Math.abs(particles.middle[2] - 150) < 25 && particles.repeat && particles.other, particles);
+  check('drips leave the painted line whole and run down from it to different depths, each ending in a bead', drips.band && drips.above && drips.tips >= 5 && drips.depths >= 4 && drips.beads >= drips.tips * .7, drips);
   check('particles have landed when the stroke ends', particles.still);
   check('warp pinches, bulges, twirls and pushes without tearing a smooth picture', warps.pinch < warps.dot * .8 && warps.bulge > warps.dot * 1.2 && warps.twirl > 152 && warps.untwirl < 148 && warps.tear < 40 && warps.seethrough === 0 && warps.push[0] > 200 && warps.push[1] < 100 && warps.push[2] < 10, warps);
   check('dodge lightens and burn darkens without changing the hue', tones.dodge.colors.every(c => c.change > 12 && c.hue < 3) && tones.burn.colors.every(c => c.change < -12 && c.hue < 3) && tones.dodge.empty === 0 && tones.burn.empty === 0, tones);
@@ -110,7 +117,7 @@ export async function verifyNaturalMedia(page, check) {
 
 /** Undo, canceling, alpha lock and masks belong to the editor, so these strokes go through it. */
 async function verifyInEditor(page, check) {
-  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'warp-twirl', 'photo-dodge', 'photo-burn'];
+  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'warp-twirl', 'photo-dodge', 'photo-burn'];
   const result = await page.evaluate(async ids => {
     const { doc, state } = paintApp, overlay = document.querySelector('#overlay'), kept = { ...state }, own = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'];
     overlay.setPointerCapture = overlay.releasePointerCapture = () => {}; overlay.hasPointerCapture = () => false;
