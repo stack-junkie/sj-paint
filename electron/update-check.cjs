@@ -1,8 +1,8 @@
 'use strict';
-const { releasePackages } = require('./update-download.cjs');
+const { releasePackages, REPOSITORY } = require('./update-download.cjs');
 
-const RELEASES_API = 'https://api.github.com/repos/stack-junkie/sj-paint/releases/latest';
-const RELEASE_PAGE = /^https:\/\/github\.com\/stack-junkie\/sj-paint\/releases\/tag\/v\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const RELEASES_API = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
+const RELEASE_PAGE = new RegExp(`^https://github\\.com/${REPOSITORY}/releases/tag/v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$`);
 const MAX_RESPONSE_BYTES = 512 * 1024;
 
 /** Read "1.2.3" or "v1.2.3". Anything else, including prerelease tags, is not a version. */
@@ -17,7 +17,12 @@ function isNewer(candidate, current) {
   return false;
 }
 
-function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
+/** Microsoft Store and Flatpak installs are updated by their store, never by a downloaded installer. */
+function isStoreManaged(runtime = process) {
+  return Boolean(runtime.windowsStore || runtime.env?.FLATPAK_ID);
+}
+
+function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false }) {
   let packages = [], pending = null;
   async function read() {
     const response = await fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
@@ -32,9 +37,13 @@ function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000 }) {
     return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0 };
   }
   return {
-    check() { return pending ??= read().finally(() => { pending = null; }); },
-    packages: () => packages,
+    check() {
+      if (storeManaged) return Promise.resolve({ current: currentVersion, available: false, version: currentVersion, canDownload: false, storeManaged: true });
+      return pending ??= read().finally(() => { pending = null; });
+    },
+    packages: () => storeManaged ? [] : packages,
+    storeManaged,
   };
 }
 
-module.exports = { createUpdateCheck, isNewer, parseVersion, RELEASES_API };
+module.exports = { createUpdateCheck, isStoreManaged, isNewer, parseVersion, RELEASES_API };

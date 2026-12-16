@@ -26,6 +26,7 @@ import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
 import { showEffect } from './effect-dialog.js';
+import { loadRecent, withRecent, saveRecent } from './recent-list.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
@@ -777,7 +778,8 @@ async function resizeDialog(){
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
-const sjPalette=setupPalette({doc,state,dialog,esc,toast,icon,render,safe});
+const ui={doc,state,dialog,esc,toast};
+const sjPalette=setupPalette({ui,icon,render,safe});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
 $('#size').value=$('#size-number').value=state.size;
 $('#tolerance').value=state.tolerance;
@@ -841,7 +843,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
-  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,doc,{dialog,toast,esc})])),
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'pixel-scale':async()=>{
     commitText();finishPending();const target=doc.captureEditTarget();
@@ -876,7 +878,7 @@ const actions={
   'update-download':downloadUpdate,
   'update-dismiss':()=>{const version=$('#update-notice').dataset.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;},
   about:()=>dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>`,'Close',null,null),
-  settings:async()=>{const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
     if(recovery)$('#review-recovery').onclick=()=>{ $('#dialog-cancel').click(); void recoveryDialog(); };
     const savePreferences=preferences.configure($('#dialog form'));
     const now=$('#update-check-now');
@@ -896,7 +898,7 @@ const actions={
         $('#update-get').hidden=!found?.canDownload;
       });
     }
-    const v=await pending;if(v&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
+    const v=await pending;if(v&&!storeUpdates&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
     savePreferences(v);
     if(v&&recovery)recovery.setEnabled('recovery' in v);
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},
@@ -965,6 +967,7 @@ async function checkForUpdates({manual=false,startup=false}={}){
   let found;
   try{found=await window.paintDesktop.checkForUpdate();}catch{return null;}
   if(downloadingUpdate||!found||typeof found.version!=='string'||!/^\d+\.\d+\.\d+$/.test(found.version))return null;
+  if(found.storeManaged)return found;
   const notice=$('#update-notice');
   if(startup&&!updateCheckOn())return found;
   if(found.available&&(manual||localStorage.getItem('sj-update-dismissed')!==found.version)){
@@ -1088,11 +1091,11 @@ async function executeAction(name,event){
   return actions[name]?.(event);
 }
 // The brush library: every SJ brush by group, with search and favorites. Pixel pen is listed under Pixel because it paints pixels, but it stays its own tool.
-let recentBrushes=[];
-try{const recent=JSON.parse(localStorage.getItem('sj-recent-brushes'));if(Array.isArray(recent))recentBrushes=recent.filter(id=>typeof id==='string').slice(0,8);}catch{}
+const RECENT_BRUSHES={accept:id=>typeof id==='string'?id:null,max:8};
+let recentBrushes=loadRecent('sj-recent-brushes',RECENT_BRUSHES);
 function rememberBrush(id){
-  recentBrushes=[id,...recentBrushes.filter(old=>old!==id)].slice(0,8);
-  try{localStorage.setItem('sj-recent-brushes',JSON.stringify(recentBrushes));}catch{}
+  recentBrushes=withRecent(recentBrushes,id,RECENT_BRUSHES);
+  saveRecent('sj-recent-brushes',recentBrushes);
 }
 let brushFavorites=loadBrushFavorites(),brushFilter={text:'',group:'All'};
 function updateBrushLibrary(){
@@ -1285,4 +1288,4 @@ if(recovery){
   if(recovery.enabled)void recoveryDialog(true);
   window.addEventListener('blur',()=>{void recovery.flush();});
 }
-if(updateCheckOn())void safe(()=>checkForUpdates({startup:true}))();
+if(updateCheckOn())void safe(async()=>{if(!await window.paintDesktop?.updateManagedByStore?.())await checkForUpdates({startup:true});})();

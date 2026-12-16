@@ -1,4 +1,5 @@
 // Drawing defaults are independent of the current document, saved palettes and bar layouts.
+import { recentList, withRecent, saveRecent } from './recent-list.js';
 const DEFAULTS = 'sj-drawing-defaults';
 const RECENT = 'sj-recent-colors';
 export const MAX_RECENT = 8;
@@ -8,15 +9,8 @@ const limits = {
   tolerance: [0, 100], sjStabilizer: [0, 20]
 };
 
-export function recentColors(values) {
-  if (!Array.isArray(values)) return [];
-  const result = new Set();
-  for (const value of values) {
-    if (color(value)) result.add(value.toLowerCase());
-    if (result.size === MAX_RECENT) break;
-  }
-  return [...result];
-}
+const RECENT_COLORS = { accept: value => color(value) ? value.toLowerCase() : null, max: MAX_RECENT };
+export const recentColors = values => recentList(values, RECENT_COLORS);
 
 export function currentDefaults(state) {
   return {
@@ -39,6 +33,12 @@ export function validateDefaults(saved, original, tools, brushes) {
   }
   if (typeof saved.pixelPerfect === 'boolean') next.pixelPerfect = saved.pixelPerfect;
   return next;
+}
+
+/** What saving the form does to the stored drawing defaults. A reset leaves nothing stored so later built-in changes still reach this user. */
+export function defaultsUpdate(valid, saved, original, reset) {
+  if (reset && JSON.stringify(valid) === JSON.stringify(original)) return 'remove';
+  return JSON.stringify(valid) === JSON.stringify(saved) ? 'keep' : 'write';
 }
 
 export function applyDefaults(state, values, brushes) {
@@ -137,9 +137,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
     if (entries === false || !color(value) || entries[0] === value.toLowerCase()) return;
     const latest = read(RECENT);
     if (latest === false) return display(false);
-    const colors = recentColors([value, ...(Array.isArray(latest) ? latest : entries)]);
+    const colors = withRecent(Array.isArray(latest) ? latest : entries, value, RECENT_COLORS);
     display(colors);
-    try { localStorage.setItem(RECENT, JSON.stringify(colors)); } catch { /* Keep this session's swatches. */ }
+    saveRecent(RECENT, colors); // A refused write keeps this session's swatches.
   }
 
   function configure(form) {
@@ -159,8 +159,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
     }
     const saved = normalize(read(DEFAULTS));
     fill(saved);
-    form.querySelector('#defaults-use').onclick = () => fill(normalize(currentDefaults(state)));
-    form.querySelector('#defaults-reset').onclick = () => fill(original);
+    let reset = false;
+    form.querySelector('#defaults-use').onclick = () => { reset = false; fill(normalize(currentDefaults(state))); };
+    form.querySelector('#defaults-reset').onclick = () => { reset = true; fill(original); };
     const clear = form.querySelector('#recent-clear'), remember = form.elements.namedItem('remember-colors');
     const enabled = entries !== false;
     let clearOnSave = false;
@@ -184,7 +185,9 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
       }
       try {
         const valid = normalize(next);
-        if (JSON.stringify(valid) !== JSON.stringify(saved)) localStorage.setItem(DEFAULTS, JSON.stringify(valid));
+        const update = defaultsUpdate(valid, saved, original, reset);
+        if (update === 'remove') localStorage.removeItem(DEFAULTS);
+        else if (update === 'write') localStorage.setItem(DEFAULTS, JSON.stringify(valid));
         const keep = 'remember-colors' in values;
         if (clearOnSave || enabled !== keep) {
           const colors = keep ? [] : false;

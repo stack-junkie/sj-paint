@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createUpdateCheck, isNewer, parseVersion, RELEASES_API } = require('./update-check.cjs');
+const { createUpdateCheck, isStoreManaged, isNewer, parseVersion, RELEASES_API } = require('./update-check.cjs');
 
 const answer = (body, { ok = true, status = 200 } = {}) => ({ ok, status, text: async () => typeof body === 'string' ? body : JSON.stringify(body) });
 const release = (tag, extra = {}) => ({ tag_name: tag, draft: false, prerelease: false, html_url: `https://github.com/stack-junkie/sj-paint/releases/tag/${tag}`, ...extra });
@@ -93,4 +93,16 @@ test('downloads verify the exact bytes before revealing a fresh file and clean u
   await assert.rejects(save(async () => new Response('test'), () => controller.abort()), /abort/i);
   assert.deepEqual(await fs.readdir(downloads), original);
   assert.equal(await fs.readFile(file, 'utf8'), 'test');
+});
+
+test('a store install never checks for or offers a downloaded installer', async () => {
+  assert.equal(isStoreManaged({ env: {} }), false);
+  assert.equal(isStoreManaged({ windowsStore: true, env: {} }), true);
+  assert.equal(isStoreManaged({ env: { FLATPAK_ID: 'io.github.stack_junkie.Paint' } }), true);
+  const calls = [];
+  const owner = createUpdateCheck({ currentVersion: '0.16.0', storeManaged: true, fetch: async (...args) => { calls.push(args); return answer(release('v0.17.0')); } });
+  assert.deepEqual(await owner.check(), { current: '0.16.0', available: false, version: '0.16.0', canDownload: false, storeManaged: true });
+  assert.deepEqual(owner.packages(), []);
+  assert.equal(owner.storeManaged, true);
+  assert.equal(calls.length, 0);
 });

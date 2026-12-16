@@ -112,7 +112,7 @@ export async function verifyPreferences(parent, check) {
     await page.locator('[name=remember-colors]').uncheck();
     await save();
     await page.reload(); await ready();
-    check('reset restores original defaults after restart', (await state()).join() === initial.join());
+    check('reset restores original defaults after restart and stores nothing', (await state()).join() === initial.join() && await get('sj-drawing-defaults') === null);
     await pick('#ed1c24');
     check('recent color opt-out persists and prevents collection', await get('sj-recent-colors') === 'false' && !(await swatches()).length);
     check('no drawing preference workflow errors', !errors.length, errors);

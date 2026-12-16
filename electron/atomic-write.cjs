@@ -2,6 +2,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
+const TEMPORARY_NAME = /^\.paint-save-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+
 async function writeFileAtomically(destination, data, filesystem = fs) {
   const temporary = path.join(path.dirname(destination), `.paint-save-${randomUUID()}.tmp`);
   let file;
@@ -40,4 +42,4 @@ async function writeFileAtomically(destination, data, filesystem = fs) {
   }
 }
 
-module.exports = { writeFileAtomically };
+module.exports = { writeFileAtomically, TEMPORARY_NAME };

@@ -50,6 +50,8 @@ Say which checks you ran in the pull request. Do not report a check you did not 
 
 Packaged-app checks (`npm run test:windows`, `npm run test:linux`, `scripts/verify-installed-linux.py`) launch the real app. Run them only in CI or a disposable environment, never against a desktop someone is using. `--no-sandbox` and the inspector ports they use are for those test environments only.
 
+`npm run test:windows -- --workflow installed-ai` runs background removal and object selection against the AI runtime and models already installed through the app. It copies them from `%APPDATA%\Stack Junkie Paint` (or `SJ_PAINT_INSTALLED_PROFILE`) into a disposable profile, reads the installed profile only and downloads nothing. It needs a packaged app from `npm run package:windows`.
+
 ## Versions
 
 The version lives in `src/version.js`. A pull request that changes files under `src/` or `electron/` bumps it once and adds a changelog entry:

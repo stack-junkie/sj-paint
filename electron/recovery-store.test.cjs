@@ -146,3 +146,20 @@ test('a readable header cannot cause a corrupt project to reach the editor', asy
   await store.discard(old.id);
   assert.deepEqual(await store.list(), []);
 });
+
+test('temporary files left by an interrupted write are removed when a session starts or lists', async t => {
+  const { store, directory } = await setup(t);
+  await store.write(sample('Kept'));
+  const leftover = () => `.paint-save-${randomUUID()}.tmp`;
+  const stale = [leftover(), leftover()];
+  const keep = ['.paint-save-notes.tmp', `paint-save-${randomUUID()}.tmp`, `.paint-save-${randomUUID()}.tmp.bak`, 'other.tmp'];
+  for (const name of [...stale, ...keep]) await fs.writeFile(path.join(directory, name), 'x');
+  const folder = leftover();
+  await fs.mkdir(path.join(directory, folder));
+  await store.startSession();
+  assert.deepEqual((await fs.readdir(directory)).sort(), [...keep, folder, (await store.list())[0].id + '.draft'].sort());
+  const late = leftover();
+  await fs.writeFile(path.join(directory, late), 'x');
+  assert.equal((await store.list()).length, 1);
+  await assert.rejects(fs.access(path.join(directory, late)));
+});

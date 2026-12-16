@@ -115,6 +115,38 @@ export async function verifyRecovery(page, check) {
     await chooser.waitFor();
     const remaining = await store.list();
     check('Delete copy removes only the confirmed choice', remaining.length===1 && remaining[0].name==='Second copy',remaining);
+    // A saved drawing that stops abruptly comes back without its file path.
+    await editor.locator('#dialog-cancel').click();
+    for (const draft of await store.list()) await store.discard(draft.id);
+    await editor.evaluate(() => { paintApp.doc.newDocument(16,16); paintApp.doc.addLayer('Kept'); Object.assign(paintApp.state,{project:true,format:'sjpaint'}); });
+    await editor.evaluate(() => paintApp.actions.save());
+    const filed = saved.length;
+    check('a saved drawing has a file path before the interruption', saved.at(-1).target===undefined && await editor.evaluate(() => !paintApp.doc.dirty));
+    await editor.evaluate(() => paintApp.doc.addLayer('After save'));
+    await flush();
+    await editor.close();
+    await launch();
+    const stopped = await store.list();
+    check('an abrupt stop leaves one recovery copy', stopped.length===1 && stopped[0].name!=='', stopped);
+    await editor.locator('#dialog select[name=draft]').waitFor();
+    await confirm();
+    await editor.waitForFunction(() => paintApp.doc.dirty && paintApp.doc.layers.some(layer => layer.name==='After save'));
+    await editor.evaluate(() => paintApp.actions.save());
+    check('a recovered drawing asks for a destination and never reuses the original path', saved.length===filed+1 && saved.at(-1).target===undefined &&
+      saved.at(-1).suggestedName.endsWith('.sjpaint') && !(await store.list()).length);
+    // A normal close, with or without unsaved work, leaves no copy behind.
+    await editor.evaluate(() => window.askClose('saved'));
+    check('closing a saved drawing is allowed', await editor.evaluate(() => window.closedAnswer.allow));
+    await editor.close();
+    await launch();
+    check('closing a saved drawing leaves no recovery copy', !(await store.list()).length && !await editor.locator('#dialog select[name=draft]').count());
+    await editor.evaluate(() => paintApp.doc.addLayer('Unsaved'));
+    await flush();
+    await editor.evaluate(() => window.askClose('unsaved'));
+    check('closing and discarding unsaved work is allowed', await editor.evaluate(() => window.closedAnswer.allow));
+    await editor.close();
+    await launch();
+    check('closing and discarding unsaved work leaves no recovery copy', !(await store.list()).length);
     check('the recovery workflow reports no page errors',errors.length===0,errors);
   } finally {
     await context.close();

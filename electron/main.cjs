@@ -9,13 +9,14 @@ const { FileTargets } = require('./file-targets.cjs');
 const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
 const { createAiController } = require('./ai-controller.cjs');
+const { suggestedName } = require('./suggested-name.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
-const { createUpdateCheck } = require('./update-check.cjs');
+const { createUpdateCheck, isStoreManaged } = require('./update-check.cjs');
 const { downloadPackage } = require('./update-download.cjs');
 const PROJECT = require('../src/project-format.json');
 
 app.setName(PROJECT.productName);
-const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion() });
+const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion(), storeManaged: isStoreManaged() });
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
@@ -56,17 +57,6 @@ async function withDialog(callback) {
   if (dialogBusy) throw new Error('Finish the current dialog first.');
   dialogBusy = true;
   try { return await callback(); } finally { dialogBusy = false; }
-}
-
-function suggestedName(value, extension) {
-  if (typeof value !== 'string' || value.length > 250) throw new Error('Invalid filename.');
-  let stem = value.replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
-    .replace(/[. ]+$/g, '');
-  const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
-  stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
-  if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
-  return `${stem}.${extension}`;
 }
 
 async function readBounded(filePath) {
@@ -204,10 +194,11 @@ function registerHandlers() {
     }, JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
   }));
   handle('check-for-update', () => updateCheck.check());
+  handle('update-managed-by-store', () => updateCheck.storeManaged);
   handle('cancel-update', () => { updateDownload?.abort(); });
   handle('download-update', async () => {
     const choices = updateCheck.packages(), owner = mainWindow;
-    if (updateDownload || !choices.length) return 'failed';
+    if (updateCheck.storeManaged || updateDownload || !choices.length) return 'failed';
     // Only a native choice can start a download. Keep paths and URLs out of IPC.
     const { response } = await withDialog(() => dialog.showMessageBox(owner, {
       type: 'question', title: 'Download SJ Paint', message: 'Choose an update package',

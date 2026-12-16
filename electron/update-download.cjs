@@ -4,6 +4,9 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 
+// The GitHub project that publishes releases.
+const REPOSITORY = 'stack-junkie/sj-paint';
+
 const formats = {
   win32: [['Windows setup', 'windows-x64-setup.exe'], ['Portable ZIP', 'windows-x64.zip']],
   linux: [['Debian / Ubuntu', 'linux-amd64.deb'], ['Portable tar.gz', 'linux-x64.tar.gz']],
@@ -14,7 +17,7 @@ function releasePackages(release, version, platform = process.platform, arch = p
   const packages = [];
   for (const [label, suffix] of formats[platform] ?? []) {
     const name = `sj-paint-${version}-${suffix}`;
-    const url = `https://github.com/stack-junkie/sj-paint/releases/download/v${version}/${name}`;
+    const url = `https://github.com/${REPOSITORY}/releases/download/v${version}/${name}`;
     const asset = release.assets.find(item => item?.name === name);
     if (asset?.state !== 'uploaded' || asset.browser_download_url !== url ||
         !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > 512 * 1024 * 1024 ||
@@ -80,4 +83,4 @@ async function downloadPackage(asset, { fetch, downloads, signal, progress }) {
   }
 }
 
-module.exports = { releasePackages, downloadPackage };
+module.exports = { releasePackages, downloadPackage, REPOSITORY };

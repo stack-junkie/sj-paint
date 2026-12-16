@@ -1,13 +1,12 @@
 // Spatial effects read from the original pixels, including when the target is a selection.
+import { slider, choice } from './effect-params.js';
 const tau = Math.PI * 2;
 const radians = degrees => degrees * Math.PI / 180;
 const wrap = (x, n) => x < 0 ? (x % n + n) % n : x % n;
 const clamp = (x, max) => Math.max(0, Math.min(x, max));
-const range = (name, label, min, max, value, unit = '') => ({ name, label, min, max, value, unit });
-const choice = (name, label, options) => ({ name, label, options, value: options[0][0] });
-const center = () => [range('cx', 'Center X', 0, 100, 50, '%'), range('cy', 'Center Y', 0, 100, 50, '%')];
+const center = () => [slider('cx', 'Center X', 0, 100, 50, '%'), slider('cy', 'Center Y', 0, 100, 50, '%')];
 const axis = () => choice('axis', 'Direction', [['x', 'Horizontal'], ['y', 'Vertical']]);
-const rotation = (value = 0) => range('angle', 'Angle', -180, 180, value, '°');
+const rotation = (value = 0) => slider('angle', 'Angle', -180, 180, value, '°');
 const boundary = () => choice('edge', 'Outside edges', [['clear', 'Transparent'], ['extend', 'Extend'], ['wrap', 'Wrap']]);
 
 // Accumulate bilinear samples in premultiplied space. Blur passes include
@@ -63,7 +62,7 @@ const distort = [
   {
     id: 'twirl', label: 'Twirl', path: 'M21 11a9 9 0 1 1-9-9c9 0 10 14 1 14-6 0-6-9 0-8 3 .5 3 5 0 4',
     description: 'Twist the picture around a point, fading to the original at the radius.',
-    params: [range('angle', 'Twist', -720, 720, 120, '°'), range('radius', 'Radius', 5, 150, 50, '%'), ...center()],
+    params: [slider('angle', 'Twist', -720, 720, 120, '°'), slider('radius', 'Radius', 5, 150, 50, '%'), ...center()],
     apply(image, p) {
       if (!p.angle) return;
       const radius = Math.min(image.width, image.height) * p.radius / 100;
@@ -77,7 +76,7 @@ const distort = [
   {
     id: 'pinch', label: 'Pinch and bulge', path: 'M3 3Q12 11 21 3M3 21Q12 13 21 21M3 3Q11 12 3 21M21 3Q13 12 21 21M9 12h6m-3-3v6',
     description: 'Pull pixels inward or use a negative amount to swell the center.',
-    params: [range('amount', 'Pinch', -100, 100, 50, '%'), range('radius', 'Radius', 5, 150, 50, '%'), ...center()],
+    params: [slider('amount', 'Pinch', -100, 100, 50, '%'), slider('radius', 'Radius', 5, 150, 50, '%'), ...center()],
     apply(image, p) {
       if (!p.amount) return;
       const radius = Math.min(image.width, image.height) * p.radius / 100;
@@ -91,7 +90,7 @@ const distort = [
   {
     id: 'wave', label: 'Wave', path: 'M3 6q4-5 9 0t9 0M3 12q4-5 9 0t9 0M3 18q4-5 9 0t9 0',
     description: 'Bend rows or columns into a repeating sine wave.',
-    params: [axis(), range('amount', 'Amplitude', 0, 160, 14, 'px'), range('wavelength', 'Wavelength', 4, 600, 100, 'px'), range('phase', 'Phase', 0, 360, 0, '°'), boundary()],
+    params: [axis(), slider('amount', 'Amplitude', 0, 160, 14, 'px'), slider('wavelength', 'Wavelength', 4, 600, 100, 'px'), slider('phase', 'Phase', 0, 360, 0, '°'), boundary()],
     apply(image, { axis, amount, wavelength, phase, edge }, scale = 1) {
       if (!amount) return;
       const shifts = Float64Array.from({ length: axis === 'x' ? image.height : image.width },
@@ -102,7 +101,7 @@ const distort = [
   {
     id: 'ripple', label: 'Ripple', path: 'M3 12a9 6 0 1 0 18 0 9 6 0 1 0-18 0M7 12a5 3 0 1 0 10 0 5 3 0 1 0-10 0M11 12h2',
     description: 'Send circular water ripples outward from a chosen point.',
-    params: [range('amount', 'Amplitude', 0, 60, 6, 'px'), range('wavelength', 'Wavelength', 4, 400, 48, 'px'), ...center()],
+    params: [slider('amount', 'Amplitude', 0, 60, 6, 'px'), slider('wavelength', 'Wavelength', 4, 400, 48, 'px'), ...center()],
     apply(image, p, scale = 1) {
       if (!p.amount) return;
       const frequency = tau / (p.wavelength * scale);
@@ -116,7 +115,7 @@ const distort = [
   {
     id: 'lens', label: 'Lens distortion', path: 'M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M8 3Q3 12 8 21M16 3q5 9 0 18M2 12h20',
     description: 'Adjust barrel or pincushion distortion and zoom to crop the borders.',
-    params: [range('amount', 'Distortion', -100, 100, 30, '%'), range('zoom', 'Zoom', 50, 200, 100, '%'), boundary()],
+    params: [slider('amount', 'Distortion', -100, 100, 30, '%'), slider('zoom', 'Zoom', 50, 200, 100, '%'), boundary()],
     apply(image, { amount, zoom, edge }) {
       if (!amount && zoom === 100) return;
       const r2 = (image.width ** 2 + image.height ** 2) / 4;
@@ -129,7 +128,7 @@ const distort = [
   {
     id: 'glass', label: 'Reeded glass', path: 'M4 3h16v18H4zM8 3q-3 9 0 18M12 3q-3 9 0 18M16 3q-3 9 0 18',
     description: 'Refract the image through repeating glass ridges.',
-    params: [axis(), range('size', 'Ridge width', 2, 160, 24, 'px'), range('amount', 'Refraction', -100, 100, 75, '%')],
+    params: [axis(), slider('size', 'Ridge width', 2, 160, 24, 'px'), slider('amount', 'Refraction', -100, 100, 75, '%')],
     apply(image, { axis, size, amount }, scale = 1) {
       if (!amount) return;
       const period = size * scale;
@@ -162,7 +161,7 @@ const distort = [
   {
     id: 'kaleidoscope', label: 'Kaleidoscope', path: 'M12 2l9 5v10l-9 5-9-5V7zM12 2v20M3 7l18 10M3 17l18-10M12 6l5 9H7z',
     description: 'Reflect a wedge into a symmetrical radial pattern.',
-    params: [range('sectors', 'Repeats', 2, 24, 6), rotation(), ...center()],
+    params: [slider('sectors', 'Repeats', 2, 24, 6), rotation(), ...center()],
     apply(image, p) {
       const sector = tau / p.sectors, angle = radians(p.angle);
       around(image, p, (x, y, ox, oy, sample) => {
@@ -195,7 +194,7 @@ const transform = [
   {
     id: 'offset', label: 'Offset and wrap', path: 'M5 9V4h14v5M5 15v5h14v-5M2 12h8m-3-3 3 3-3 3m7-3h8m-3-3 3 3-3 3',
     description: 'Shift pixels across the opposite edge to inspect and repair texture seams.',
-    params: [range('dx', 'Horizontal', -100, 100, 50, '%'), range('dy', 'Vertical', -100, 100, 50, '%')],
+    params: [slider('dx', 'Horizontal', -100, 100, 50, '%'), slider('dy', 'Vertical', -100, 100, 50, '%')],
     apply(image, { dx, dy }) {
       const { data, width, height } = image;
       const sx = Math.round(width * Math.abs(dx) / 100) * Math.sign(dx);
@@ -212,7 +211,7 @@ const transform = [
   {
     id: 'tiles', label: 'Repeat tiles', path: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8zM5 9l4-4m6 4 4-4M5 19l4-4m6 4 4-4',
     description: 'Fill the target with a tiled pattern. Mirror alternating tiles for continuous edges.',
-    params: [range('columns', 'Columns', 1, 24, 3), range('rows', 'Rows', 1, 24, 3),
+    params: [slider('columns', 'Columns', 1, 24, 3), slider('rows', 'Rows', 1, 24, 3),
       { name: 'reflect', label: 'Mirror alternate tiles', type: 'check', value: false }],
     apply(image, { columns, rows, reflect }) {
       if (columns === 1 && rows === 1) return;
@@ -228,7 +227,7 @@ const transform = [
     id: 'perspective', label: 'Perspective', path: 'M3 20 8 4h8l5 16zM12 4v16M7 8h10M5 14h14',
     description: 'Taper one edge to make a flat image recede into the distance.',
     params: [choice('side', 'Far edge', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]),
-      range('amount', 'Taper', 0, 95, 40, '%')],
+      slider('amount', 'Taper', 0, 95, 40, '%')],
     apply(image, { side, amount }) {
       if (!amount) return;
       const horizontal = side === 'left' || side === 'right', reverse = side === 'right' || side === 'bottom';
@@ -248,7 +247,7 @@ const transform = [
   {
     id: 'shear', label: 'Shear', path: 'M3 19 9 5h12l-6 14zM4 3h5m-2-2 2 2-2 2M20 21h-5m2-2-2 2 2 2',
     description: 'Slant the picture around its center without resizing the canvas.',
-    params: [axis(), range('angle', 'Slant', -75, 75, 15, '°'), boundary()],
+    params: [axis(), slider('angle', 'Slant', -75, 75, 15, '°'), boundary()],
     apply(image, { axis, angle, edge }) {
       if (!angle) return;
       const slope = Math.tan(radians(angle));
@@ -307,8 +306,8 @@ function focusBlur({ data, width, height }, radius, mix) {
   }
 }
 
-const focus = () => [range('radius', 'Blur radius', 0, 80, 12, 'px'),
-  range('sharp', 'In focus', 0, 100, 30, '%'), range('feather', 'Transition', 1, 100, 40, '%')];
+const focus = () => [slider('radius', 'Blur radius', 0, 80, 12, 'px'),
+  slider('sharp', 'In focus', 0, 100, 30, '%'), slider('feather', 'Transition', 1, 100, 40, '%')];
 function falloff(distance, p) {
   const t = clamp((distance * 100 - p.sharp) / p.feather, 1);
   return t * t * (3 - 2 * t);
@@ -331,7 +330,7 @@ const blur = [
   {
     id: 'zoom-blur', label: 'Zoom blur', path: 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M3 3l5 5m8 8 5 5M3 21l5-5m8-8 5-5M12 2v4m0 12v4M2 12h4m12 0h4',
     description: 'Draw radial streaks outward from the focus point.',
-    params: [range('amount', 'Strength', 0, 75, 12, '%'), ...center()],
+    params: [slider('amount', 'Strength', 0, 75, 12, '%'), ...center()],
     apply(image, p) {
       if (!p.amount) return;
       radialBlur(image, p, 2, p.amount / 100, step => {
@@ -343,7 +342,7 @@ const blur = [
   {
     id: 'spin-blur', label: 'Spin blur', path: 'M3 12a9 9 0 0 1 12-8M21 12a9 9 0 0 1-12 8M7 13a5 5 0 0 1 7-6m3 4a5 5 0 0 1-7 6M12 12h.1',
     description: 'Blur along circular arcs like a spinning wheel.',
-    params: [range('angle', 'Sweep', 0, 45, 8, '°'), ...center()],
+    params: [slider('angle', 'Sweep', 0, 45, 8, '°'), ...center()],
     apply(image, p) {
       if (!p.angle) return;
       const angle = radians(p.angle);
@@ -359,7 +358,7 @@ const blur = [
   {
     id: 'tilt-shift', label: 'Tilt shift', path: 'M3 5h5m3 0h3m3 0h4M3 9h18M3 15h18M3 19h3m3 0h3m3 0h5M9 12h6',
     description: 'Keep a strip sharp and soften both sides for a miniature scene.',
-    params: [...focus(), range('position', 'Position', 0, 100, 50, '%'), rotation()],
+    params: [...focus(), slider('position', 'Position', 0, 100, 50, '%'), rotation()],
     apply(image, p, scale = 1) {
       const s = Math.sin(radians(p.angle)), c = Math.cos(radians(p.angle));
       const extent = Math.max(1, Math.abs(s) * (image.width - 1) + Math.abs(c) * (image.height - 1));
