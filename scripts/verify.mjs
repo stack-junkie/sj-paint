@@ -87,6 +87,7 @@ import { verifySjFiles } from './verify-sj-files.mjs';
 import { verifySjPixel } from './verify-sj-pixel.mjs';
 import { verifySjMasks } from './verify-sj-masks.mjs';
 import { verifySjGroups } from './verify-sj-groups.mjs';
+import { verifyPalettePicture } from './verify-palette-picture.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -182,6 +183,7 @@ try{
  await verifySjPixel(page,check);
  await verifySjMasks(page,check);
  await verifySjGroups(page,check);
+ await verifyPalettePicture(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);
