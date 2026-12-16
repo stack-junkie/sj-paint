@@ -1,8 +1,9 @@
 // Particles: points that leave the brush and draw as they travel. They move only while the brush does, and land in lift().
 import { TILE, writePixel } from './media-surface.js';
+import { approach } from './math.js';
 import { valueNoise } from './value-noise.js';
 
-const { ceil, cos, exp, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
+const { ceil, cos, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
 const R = 0, A = 3, FIELDS = 4;
 
 export function createParticles({ brush, size, opacity, ink, random }) {
@@ -97,7 +98,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
     /** The painted line stays as a band of wet paint, and drops gather along its lower edge. */
     function drip({ x, y, scale, moved, travel, pressure }) {
       if (travel >= nextColor) { nextColor = travel + size * .8; aim = ink(chance() * 2 - 1, travel / size, chance); wet ??= aim; }
-      const mix = 1 - exp(-moved / (size * .4)); if (wet !== aim) wet = wet.map((v, i) => v + (aim[i] - v) * mix);
+      if (wet !== aim) wet = wet.map((v, i) => approach(v, aim[i], moved, size * .4));
       const band = size * brush.tipSize / 200 * scale;
       blot(x, y, band, wet);
       due += moved ? brush.trails * moved / wide * (.5 + pressure) : .75;

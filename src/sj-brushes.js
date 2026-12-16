@@ -1,6 +1,6 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface } from './brushes.js';
-import { clamp } from './math.js';
+import { approach, catchUp, clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
@@ -318,7 +318,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   /** Follow pen pressure and pointer speed gradually along the stroke, so a change leaves no step in the texture. */
   function handle(pressure, moved) {
     const target = clamp((.5 - pressure) * 1.3 + (pace === undefined ? 0 : pace / (pace + .8) - .5) * .9, -.9, .9);
-    openness = openness === undefined ? target : openness + (target - openness) * (1 - Math.exp(-moved / (size * .6)));
+    openness = openness === undefined ? target : approach(openness, target, moved, size * .6);
   }
   /** Give the first dabs, which were painted before the stroke showed a direction, the direction it has now. */
   function coverWaiting() {
@@ -341,7 +341,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     } else {
       if (following) {
         const turn = Math.atan2(y - last.y, x - last.x) - last.heading, moved = Math.hypot(x - last.x, y - last.y);
-        dab.heading = last.heading + (moved ? Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-moved / Math.max(8, size * .35))) : 0);
+        dab.heading = last.heading + (moved ? Math.atan2(Math.sin(turn), Math.cos(turn)) * catchUp(moved, Math.max(8, size * .35)) : 0);
       }
       removal.sweep(last ?? dab, dab);
     }
@@ -597,7 +597,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     if (distance < .0001) return;
     if (Number.isFinite(time) && Number.isFinite(previous.time) && time > previous.time) {
       const elapsed = time - previous.time, rate = distance / elapsed;
-      velocity = velocity * .7 + rate * .3; pace = pace === undefined ? rate : pace + (rate - pace) * (1 - Math.exp(-elapsed / 40));
+      velocity = velocity * .7 + rate * .3; pace = pace === undefined ? rate : approach(pace, rate, elapsed, 40);
     }
     const direction = Math.atan2(dy, dx), start = travel;
     let consumed = distanceToDab;

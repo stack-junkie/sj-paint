@@ -1,6 +1,6 @@
 // Natural media: brushes that simulate paint, water, particles, warping and light instead of stamping a tip.
 import { randomSource } from './brushes.js';
-import { clamp } from './math.js';
+import { approach, catchUp, clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 import { createMediaSurface } from './media-surface.js';
 import { createBristles } from './media-bristles.js';
@@ -9,7 +9,7 @@ import { createParticles } from './media-particles.js';
 import { createWarp } from './media-warp.js';
 import { createTone } from './media-tone.js';
 
-const { abs, atan2, cos, exp, hypot, max, min, sign, sin, sqrt, PI } = Math;
+const { abs, atan2, cos, hypot, max, min, sign, sin, sqrt, PI } = Math;
 
 /** Every natural media effect: what makes it, and which brush settings change it. */
 const MEDIA = {
@@ -89,7 +89,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     let turn = atan2(sin(direction - heading), cos(direction - heading));
     // A brush that goes back the way it came does not spin around.
     if (abs(turn) > PI / 2) turn -= sign(turn) * PI;
-    heading += turn * (1 - exp(-moved / (size * .2)));
+    heading += turn * catchUp(moved, size * .2);
   }
   function place(step) {
     const moved = last ? hypot(step.x - last.x, step.y - last.y) : 0;
@@ -100,7 +100,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   }
   function settle(direction) { heading = direction; const held = waiting; waiting = null; held.forEach(place); }
   function add(x, y, pressure, direction, moved, rate) {
-    pace += (rate - pace) * (1 - exp(-moved / (size * .5)));
+    pace = approach(pace, rate, moved, size * .5);
     const step = { x, y, pressure, direction, travel, pace };
     if (!waiting) { place(step); return; }
     waiting.push(step);

@@ -1,6 +1,6 @@
 // Watercolor and ink wash. Wet paint spreads to a ragged edge, pools there, and settles between the bumps of the paper.
 import { noise, paperReader } from './brush-textures.js';
-import { smooth } from './math.js';
+import { approach, smooth } from './math.js';
 import { TILE, writePixel } from './media-surface.js';
 
 const { ceil, exp, floor, log, max, min, sqrt } = Math;
@@ -38,7 +38,7 @@ export function createWatercolor({ brush, size, opacity, ink, random }) {
       step({ x, y, scale, travel, moved, pressure }) {
         if (changing) {
           if (travel >= nextColor) { nextColor = travel + size * .8; aim = ink(picks() * 2 - 1, travel / size, picks); if (!travel) own = aim; }
-          const mix = 1 - exp(-moved / (size * .5)); own = own.map((v, i) => v + (aim[i] - v) * mix);
+          own = own.map((v, i) => approach(v, aim[i], moved, size * .5));
         }
         cx = place.a * x + place.c * y + place.e; cy = place.b * x + place.d * y + place.f; r = radius * scale * grow; tint = own;
         // A single touch is a full drop. After that the paint follows the distance covered.
