@@ -7,7 +7,7 @@ function fixture() {
   const doc = Object.assign(new EventTarget(), {
     dirty: false, revision: 1, generation: 1,
     captureEditTarget() { return { generation: this.generation }; },
-    async recoveryProject() { return { revision: this.revision }; },
+    async recoveryText() { return JSON.stringify({ revision: this.revision }); },
     change(dirty = true) { this.revision++; this.dirty = dirty; this.dispatchEvent(new Event('change')); }
   });
   const desktop = {
@@ -48,11 +48,11 @@ test('continuous drawing cannot postpone the first backup forever', async () => 
 test('save or document replacement while encoding cancels the stale write', async () => {
   const {doc,calls,recovery} = fixture();
   let finish;
-  doc.recoveryProject = () => new Promise(resolve => { finish = resolve; });
+  doc.recoveryText = () => new Promise(resolve => { finish = resolve; });
   doc.change();
   const encoding = recovery.flush();
   doc.generation++; doc.change(false);
-  finish({revision:2});
+  finish('{"revision":2}');
   await encoding;
   assert.deepEqual(calls, []);
 });

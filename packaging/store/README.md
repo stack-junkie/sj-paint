@@ -1,6 +1,6 @@
 # Desktop store packages
 
-Both builds wrap the x64 Electron application produced by this checkout. They check the packaged name and version against `package.json` and `VERSION`. Outputs and SHA-256 files go to `release/store/`. Run `node --test packaging/store/store.test.mjs` after `npm ci` to check identities, version rules, artwork, launcher arguments and metadata.
+Both builds wrap the x64 Electron application produced by this checkout. They check the packaged name and version against `package.json` and `VERSION`. Outputs and SHA-256 files go to `release/store/`. Run `npm run test:store` after `npm ci` to check identities, version rules, artwork, launcher arguments and metadata.
 
 ## Windows
 

@@ -125,9 +125,18 @@ systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
 function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){console.error(e);toast(e.message||String(e));}};}
-function changed(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render();});}
+// A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
+let stale=false,painted=null,strokeBox=null;
+const union=(a,b)=>a?{left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)}:b;
+function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
+  try{stroke?.flush?.();}finally{raf=0;}
+  if(stale)render();else if(painted){doc.renderTo(ctx,{region:painted});painted=null;}
+});}
+function changed(){stale=true;schedule();}
+function strokePainted(box){painted=union(painted,box);strokeBox=union(strokeBox,box);schedule();}
 doc.addEventListener('change',changed);doc.addEventListener('preview',changed);
 function render(){
+  stale=false;painted=null;
   $('.statusbar').hidden=!state.statusBar;
   if(canvas.width!==doc.width||canvas.height!==doc.height){canvas.width=overlay.width=doc.width;canvas.height=overlay.height=doc.height;}
   const hasDraft=shapePreview||pendingShape||curve||polygon.length||textEditor?.el.value.trim();
@@ -274,12 +283,12 @@ function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.mi
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
 function makeStroke(secondary,{steady=true}={}){
-  const context=doc.paintCanvas.getContext('2d');
-  if(state.tool==='eraser')return createEraserStroke(context,{size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
+  const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;strokeBox=null;
+  if(state.tool==='eraser')return createEraserStroke(context,{onPaint,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
   if(state.tool==='pixel-pen')return createPixelStroke(context,{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)):made;}
-  return createStroke(context,state.tool,{color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
+  return createStroke(context,state.tool,{onPaint,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
 const SNAP_HOLD_MS=550;let snapTimer=0;
@@ -370,6 +379,7 @@ overlay.addEventListener('pointermove',safe(e=>{
     const samples=e.getCoalescedEvents?.();for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}
     // Small jitter does not restart the hold, so a pen or an unsteady hand can still snap.
     if(Math.hypot(e.clientX-drag.anchor[0],e.clientY-drag.anchor[1])>4){drag.anchor=[e.clientX,e.clientY];armSnap();}
+    if(stroke.flush||strokeBox){schedule();return;}
   }
   else if(drag.kind==='pending-shape')updateHeldShape(p,e.shiftKey);
   else if(drag.kind==='selection-transform')doc.updateSelectionTransform(p);
@@ -397,7 +407,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit();}
+  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);

@@ -16,6 +16,7 @@
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
     "test:linux": "node scripts/verify-linux.mjs",
     "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs",
+    "test:store": "node --test packaging/store/store.test.mjs",
     "test:display": "node --test electron/owned-query.test.cjs electron/display-metrics.test.cjs scripts/verify-default-dimensions.mjs",
     "test:paint-format": "node --test scripts/verify-paint-format.mjs",
     "test:tiff": "node --test scripts/verify-tiff.mjs",
@@ -110,6 +111,15 @@
     "tar": "8.1.8"
   },
   "overrides": {
-    "tar": "$tar"
+    "tar": "$tar",
+    "@electron/asar": "4.3.4",
+    "@electron/universal": {
+      "minimatch": "11.0.13"
+    },
+    "rimraf": "6.1.5",
+    "semver": "7.8.6",
+    "app-builder-lib": {
+      "minimatch": "11.0.13"
+    }
   }
 }

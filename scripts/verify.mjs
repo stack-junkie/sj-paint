@@ -80,6 +80,7 @@ import { verifySjGradient } from './verify-sj-gradient.mjs';
 import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
+import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
 import { verifySjLayerDrag } from './verify-sj-layer-drag.mjs';
 import { verifySjSnap } from './verify-sj-snap.mjs';
@@ -175,6 +176,7 @@ try{
  await verifySjLayers(page,check);
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
+ await verifyPaintTransaction(page,check);
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);
  await verifySjSnap(page,check);
