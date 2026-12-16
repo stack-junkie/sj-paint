@@ -1,8 +1,9 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface } from './brushes.js';
 
-import { extraBrushes, patterns, pattern, motifs, collections } from './brush-library.js';
+import { extraBrushes, patterns, motifs, collections } from './brush-library.js';
 import { drawMark } from './brush-marks.js';
+import { createRemovalMap, textureTile } from './brush-textures.js';
 
 const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -42,7 +43,7 @@ export const BRUSH_FIELDS = [
   { name: 'texture', label: 'Texture', options: BRUSH_TEXTURES, value: 'dots' },
   { name: 'textureScale', label: 'Texture scale', min: 10, max: 800, value: 100, unit: '%' },
   { name: 'textureAngle', label: 'Texture angle', min: 0, max: 360, value: 0, unit: '°' },
-  { name: 'textureLock', label: 'Texture position', options:[['image','Fixed on picture'],['tip','Moves with tip']], value:'image' },
+  { name: 'textureLock', label: 'Texture position', options:[['image','Fixed on picture'],['tip','Moves with tip'],['stroke','Follows the stroke']], value:'image' },
   { name: 'dash', label: 'Dashes', min: 0, max: 20, value: 0 },
   { name: 'glow', label: 'Glow', min: 0, max: 100, value: 0, unit: '%' },
 ];
@@ -101,7 +102,7 @@ export const SJ_BRUSHES = [
   cloud('cumulus', 'Cumulus', { hardness: 35, spacing: 35, sizeVary: 30, flow: 55 }),
   cloud('soft-cloud', 'Soft cloud', { spacing: 25, sizeVary: 20, flow: 18 }),
   cloud('cloud-bank', 'Cloud bank', { hardness: 10, aspect: 45, spacing: 30, scatter: 20, sizeVary: 30, flow: 30 }),
-  cloud('wispy-cloud', 'Wispy cloud', { aspect: 35, turn: 'follow', spacing: 18, sizeVary: 40, flow: 16, grain: 30, texture: 'fiber' }),
+  cloud('wispy-cloud', 'Wispy cloud', { aspect: 35, turn: 'follow', spacing: 18, sizeVary: 40, flow: 16, grain: 30, texture: 'fiber', textureLock: 'stroke' }),
   cloud('cirrus', 'Cirrus streaks', { tip: 'round', aspect: 8, turn: 'follow', spacing: 12, count: 3, scatter: 35, sizeVary: 50, flow: 12 }),
   cloud('storm-cloud', 'Storm cloud', { hardness: 20, spacing: 25, sizeVary: 35, flow: 45, grain: 45, texture: 'cloud' }),
   cloud('cotton', 'Cotton', { hardness: 15, spacing: 20, sizeVary: 25, flow: 35, grain: 35, texture: 'cloud' }),
@@ -114,8 +115,8 @@ export const SJ_BRUSHES = [
   preset('Texture', 'halftone', 'Halftone', { spacing: 5, grain: 50, texture: 'halftone', pressure: 0 }),
   preset('Texture', 'comic-dots', 'Comic dots', { spacing: 5, grain: 15, texture: 'halftone', pressure: 0 }),
   preset('Texture', 'cracked-paint', 'Cracked paint', { hardness: 80, spacing: 5, grain: 50, texture: 'crackle' }),
-  preset('Texture', 'wood-grain', 'Wood grain', { tip: 'square', aspect: 40, turn: 'follow', angle: 90, spacing: 4, grain: 40, texture: 'fiber' }),
-  preset('Texture', 'streaky-brush', 'Streaky brush', { tip: 'bristle', turn: 'follow', spacing: 4, flow: 85, grain: 40, texture: 'fiber' }),
+  preset('Texture', 'wood-grain', 'Wood grain', { tip: 'square', aspect: 40, turn: 'follow', angle: 90, spacing: 4, grain: 40, texture: 'fiber', textureLock: 'stroke' }),
+  preset('Texture', 'streaky-brush', 'Streaky brush', { tip: 'bristle', turn: 'follow', spacing: 4, flow: 85, grain: 40, texture: 'fiber', textureLock: 'stroke' }),
   preset('Texture', 'stone', 'Stone', { hardness: 60, spacing: 6, sizeVary: 10, grain: 55, texture: 'stone' }),
   preset('Texture', 'concrete', 'Concrete', { hardness: 50, spacing: 6, flow: 80, hueVary: 4, grain: 35, texture: 'stone' }),
   preset('Texture', 'blotchy-wash', 'Blotchy wash', { hardness: 20, spacing: 6, flow: 60, grain: 50, texture: 'cloud' }),
@@ -225,60 +226,6 @@ function hsl(hex) {
   return [h * 60, d / (1 - Math.abs(2 * l - 1)) * 100, l * 100];
 }
 
-// A texture is one fixed pattern per kind and strength, so overlapping strokes show the same surface.
-// The tile's opaque pixels are removed from the stroke.
-const grainTiles = new Map();
-const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); };
-// Value noise that repeats every `size` pixels. `octaves` lists lattice cells across and down.
-function tileNoise(size, octaves, random) {
-  const layers = octaves.map(([across, down]) => ({ across, down, values: Float32Array.from({ length: across * down }, () => random()) }));
-  return (x, y) => {
-    let total = 0, weight = 0, share = 1;
-    for (const { across, down, values } of layers) {
-      const fx = x / size * across, fy = y / size * down, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = smooth(0, 1, fx - x0), ty = smooth(0, 1, fy - y0);
-      const at = (cx, cy) => values[(cy % down) * across + cx % across];
-      const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx, bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-      total += (top + (bottom - top) * ty) * share; weight += share; share /= 2;
-    }
-    return total / weight;
-  };
-}
-const TEXTURE_ALPHA = {
-  canvas: (share, random) => (x, y) => x % 4 === 0 || y % 4 === 0 ? Math.min(1, share * 1.6) : random() < share * .25 ? 1 : 0,
-  cloud: (share, random, size) => { const noise = tileNoise(size, [[4, 4], [8, 8], [16, 16], [32, 32]], random), level = .5 + (share - .5) * .7; return (x, y) => smooth(level + .08, level - .08, noise(x, y)); },
-  fiber: (share, random, size) => { const noise = tileNoise(size, [[2, 32], [4, 64], [8, 128]], random), level = .5 + (share - .5) * .7; return (x, y) => smooth(level + .06, level - .06, noise(x, y)); },
-  halftone: share => (x, y) => Math.hypot(x % 8 - 3.5, y % 8 - 3.5) > 5.2 * (1 - share * .8) ? 1 : 0,
-  crackle: (share, random, size) => {
-    const seeds = Array.from({ length: 26 }, () => [random() * size, random() * size]), width = 1 + share * 4;
-    return (x, y) => {
-      let near = Infinity, next = Infinity;
-      for (const [sx, sy] of seeds) {
-        const dx = Math.abs(x - sx), dy = Math.abs(y - sy), d = Math.hypot(Math.min(dx, size - dx), Math.min(dy, size - dy));
-        if (d < near) { next = near; near = d; } else if (d < next) next = d;
-      }
-      return next - near < width ? 1 : 0;
-    };
-  },
-  stone: (share, random, size) => { const noise = tileNoise(size, [[16, 16], [32, 32], [64, 64]], random), level = .5 + (share - .5) * .6; return (x, y) => noise(x, y) < level ? .8 : random() < share * .2 ? 1 : 0; },
-};
-function grainTile(amount, kind = 'dots') {
-  const key = `${kind}:${amount}`;
-  let tile = grainTiles.get(key);
-  if (!tile) {
-    const size = kind === 'dots' ? 96 : 128;
-    tile = makeSurface({ width: size, height: size, ownerDocument: globalThis.document }).canvas;
-    const context = tile.getContext('2d'), image = context.createImageData(size, size), random = randomSource(kind === 'dots' ? 'sj-grain' : `sj-texture-${kind}`);
-    if (kind === 'dots') for (let i = 3; i < image.data.length; i += 4) image.data[i] = random() * 100 < amount ? 255 : 0;
-    else {
-      const alpha = TEXTURE_ALPHA[kind] ? TEXTURE_ALPHA[kind](amount / 100, random, size) : pattern(kind, amount / 100, random, tileNoise);
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) image.data[(y * size + x) * 4 + 3] = Math.round(alpha(x, y) * 255);
-    }
-    context.putImageData(image, 0, 0); if (grainTiles.size >= 64) grainTiles.delete(grainTiles.keys().next().value);
-    grainTiles.set(key, tile);
-  }
-  return tile;
-}
-
 // Save coverage only. The current paint color tints this tip on every stamp.
 export function selectionTip(canvas) {
   const {context:c}=makeSurface({width:64,height:64});
@@ -323,7 +270,9 @@ function paletteSampler(rows) {
 /**
  * Paint a stroke with an SJ brush. Same contract as createStroke in brushes.js: dabs go to a
  * separate paint layer so `opacity` applies once, and the caller calls end(). `time` is optional
- * and only used by brushes that thin when the pointer moves fast.
+ * and only used by brushes that thin when the pointer moves fast and by textures. `onPaint` gets the
+ * canvas pixels { left, top, right, bottom } of every area the stroke has changed. With `batch`,
+ * move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
  */
 export function createSjStroke(ctx, brushSettings, options = {}) {
   const brush = normalizeBrush(brushSettings), tips = paths();
@@ -340,17 +289,50 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
 
   const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask);
   let stampIndex=0, details, patch, replaceTarget;
-  const mobileTexture=brush.textureLock==='tip';
   const special=new Set(motifs.map(([id])=>id));
-  const fillGrain=(context,box,x,y,rotation)=>{
-    const grainPattern = context.createPattern(grainTile(brush.grain,brush.texture),'repeat');
-    if (brush.textureLock==='tip' || brush.textureAngle || brush.textureScale!==100) {
-      const origin=brush.textureLock==='tip'?transform.translate(x,y).rotate(rotation*180/Math.PI):new DOMMatrix();
-      grainPattern.setTransform(origin.rotate(brush.textureAngle).scale(brush.textureScale/100));
+  const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip', mapped = textured && !mobileTexture, following = mapped && brush.textureLock === 'stroke';
+  // How far a tip can paint from its middle, in tip radii. A pixel tip snaps to its own grid, so it can lie to one side.
+  const tipReach = tip => tip === 'pixel' ? 2.9 : special.has(tip) ? 1.5 : tip === 'bristle' ? 1.2 : tip === 'round' && !brush.mask ? 1.05 : 1.45;
+  // `openness` is how much more of the texture light or fast handling shows, -1 to 1. `pace` is the pointer speed in pixels per millisecond.
+  let removal, openness, pace, last, settled = false, waiting = [];
+
+  /** Texture strength for the current handling. The ends stay put, so no handling removes or fills everything. */
+  function share(open = openness) {
+    const strength = brush.grain / 100;
+    return strength + open * strength * (1 - strength);
+  }
+  /** Follow pen pressure and pointer speed gradually along the stroke, so a change leaves no step in the texture. */
+  function handle(pressure, moved) {
+    const target = clamp((.5 - pressure) * 1.3 + (pace === undefined ? 0 : pace / (pace + .8) - .5) * .9, -.9, .9);
+    openness = openness === undefined ? target : openness + (target - openness) * (1 - Math.exp(-moved / (size * .6)));
+  }
+  /** Give the first dabs, which were painted before the stroke showed a direction, the direction it has now. */
+  function coverWaiting() {
+    removal.clear();
+    waiting.forEach((dab, index) => {
+      dab.heading = waiting.at(-1).heading; removal.sweep(waiting[index - 1] ?? dab, dab);
+      for (const mirror of mirrors) markDirty(dab.x, dab.y, dab.reach, mirror);
+    });
+  }
+  /** Texture everything the stamps of this dab can reach. `last` is the dab before it. */
+  function texturize(x, y) {
+    removal ??= createRemovalMap(ctx.canvas, brush.texture, { copies: mirrors.map(mirror => mirror ? transform.multiply(mirror) : transform), following,
+      toTexture: new DOMMatrix().rotate(brush.textureAngle).scale(brush.textureScale / 100).inverse() });
+    const reach = size * brush.scatter / 200 + tipRadius * scale * Math.max(tipReach(brush.tip), brush.secondTip === 'none' ? 0 : tipReach(brush.secondTip)) + glow * 2 + 1;
+    const dab = { x, y, reach, strength: share(), travel, heading: 0 };
+    if (following && !settled) {
+      waiting.push(dab);
+      if (waiting.length > 1) dab.heading = Math.atan2(y - waiting[0].y, x - waiting[0].x);
+      if (travel >= Math.max(6, size * .2)) { coverWaiting(); settled = true; waiting = []; }
+    } else {
+      if (following) {
+        const turn = Math.atan2(y - last.y, x - last.x) - last.heading, moved = Math.hypot(x - last.x, y - last.y);
+        dab.heading = last.heading + (moved ? Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-moved / Math.max(8, size * .35))) : 0);
+      }
+      removal.sweep(last ?? dab, dab);
     }
-    context.fillStyle=grainPattern;
-    context.fillRect(box.left, box.top, box.right-box.left, box.bottom-box.top);
-  };
+    last = dab;
+  }
   function initialize() {
     base = makeSurface(ctx.canvas);
     // Accelerated rasterization can give reflected subpixel splatters different coverage.
@@ -442,6 +424,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const variant=special.has(tip)?random():0;
     const accent=sample?sample(random):options.secondaryColor||'#ffffff';
     const clear = !sample && tinted ? paintColor.replace(')', ' / 0)') : `${paintColor}00`;
+    const reached = radius * tipReach(tip) + glow * 2 + 1 + (noise?.cell ?? 0), joined = lastDab && special.has(tip);
     // Every mirror draws the same stamp, so the copies match exactly.
     for (const mirror of mirrors) {
     context.save();
@@ -499,51 +482,48 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         }
       }
     } finally { context.restore(); }
-    const box = markDirty(cx, cy, radius * 1.45 + glow * 2 + 1, mirror);
-    if (lastDab && special.has(tip)) markDirty(lastDab.x,lastDab.y,radius*1.5+glow*2,mirror);
-    if (brush.grain && mobileTexture) {
+    markDirty(cx, cy, reached, mirror);
+    if (joined) markDirty(lastDab.x,lastDab.y,reached,mirror);
+    if (mobileTexture) {
+      const side = Math.ceil((tipRadius * (1 + brush.pressure / 100) * tipReach(tip) + glow * 2 + 1) / 32) * 64, half = Math.min(side / 2, Math.ceil(reached));
+      // The square is turned with the tip, so its corners reach past the stamp.
+      markDirty(cx, cy, half * 1.42, mirror);
       context.save();
       try {
-        context.resetTransform(); context.globalCompositeOperation = 'destination-out';
-        fillGrain(context,box,cx,cy,rotation);
+        if (mirror) context.transform(mirror.a, mirror.b, mirror.c, mirror.d, mirror.e, mirror.f);
+        context.translate(cx, cy); context.rotate(rotation + brush.textureAngle * Math.PI / 180); context.globalCompositeOperation = 'destination-out';
+        context.drawImage(textureTile(brush.texture, share(Math.round(openness * 3) / 3), side, brush.textureScale / 100), side / 2 - half, side / 2 - half, half * 2, half * 2, -half, -half, half * 2, half * 2);
       } finally { context.restore(); }
     }
     }
   }
   function dab(x, y, pressure, direction) {
     scale = Math.max(.08, strokeScale(pressure));
+    if (textured) handle(pressure, lastDab ? Math.hypot(x - lastDab.x, y - lastDab.y) : 0);
+    if (mapped) texturize(x, y);
     const period = brush.dash * size * 2;
     if (!period || travel % period < period / 2) for (let n = 0; n < brush.count; n++) stamp(x, y, direction);
     lastDab = { x, y, direction };
   }
   function composite() {
     if (!dirty) return;
+    if (waiting.length) coverWaiting();
     const left = clamp(dirty.left, 0, ctx.canvas.width), top = clamp(dirty.top, 0, ctx.canvas.height);
     const width = clamp(dirty.right, 0, ctx.canvas.width) - left, height = clamp(dirty.bottom, 0, ctx.canvas.height) - top;
     dirty = undefined;
     if (width <= 0 || height <= 0) return;
     ctx.save();
     try {
-      ctx.resetTransform(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.filter = 'none';
+      ctx.resetTransform(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowColor = 'transparent'; ctx.shadowBlur = ctx.shadowOffsetX = ctx.shadowOffsetY = 0; ctx.filter = 'none';
       ctx.clearRect(left, top, width, height);
       ctx.drawImage(base.canvas, left, top, width, height, left, top, width, height);
       ctx.globalAlpha = opacity;
       if (brush.effect==='lift') ctx.globalCompositeOperation='destination-out';
       if (brush.effect==='replace' || brush.effect==='darken') ctx.globalCompositeOperation='source-atop';
-      // Composite the surface once per changed region. Repeated removal at each dab
-      // used to fade fine patterns and let later stamps cover the center of a tube.
-      if (brush.grain && !mobileTexture) {
-        const surface=paint.context;
-        surface.save();
-        surface.resetTransform();
-        surface.globalCompositeOperation='destination-out';
-        surface.imageSmoothingEnabled=false;
-        fillGrain(surface,{left,top,right:left+width,bottom:top+height});
-        surface.restore();
-      }
-      if (details || brush.effect==='replace') {
+      // The texture comes out of a copy, so the painted surface stays whole and compositing twice changes nothing.
+      if (details || mapped || brush.effect==='replace') {
         if(!patch || patch.canvas.width<width || patch.canvas.height<height) {
-          patch=makeSurface({width:Math.max(width,patch?.canvas.width||0),height:Math.max(height,patch?.canvas.height||0)});
+          patch=makeSurface({width:Math.max(width,patch?.canvas.width||0),height:Math.max(height,patch?.canvas.height||0),ownerDocument:ctx.canvas.ownerDocument});
         }
         const p=patch.context;
         p.resetTransform();
@@ -558,6 +538,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
           }
           p.drawImage(details.canvas,left,top,width,height,0,0,width,height);
         }
+        if (mapped) removal.removeFrom(p,left,top,width,height);
         if (brush.effect==='replace' || brush.effect==='darken') {
           // Read from the pre-stroke copy so crossing the same pixels never compounds a change.
           const source=base.context.getImageData(left,top,width,height).data;
@@ -573,16 +554,20 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         ctx.drawImage(patch.canvas,0,0,width,height,left,top,width,height);
       } else ctx.drawImage(paint.canvas,left,top,width,height,left,top,width,height);
     } finally { ctx.restore(); }
+    options.onPaint?.({ left, top, right: left + width, bottom: top + height });
   }
   const step = () => Math.max(.5, size * brush.spacing / 100 * Math.max(.3, scale));
 
   function move(x, y, pressure = .5, time) {
     if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
     const point = { x, y, pressure: clamp(Number.isFinite(pressure) ? pressure : .5, 0, 1), time };
-    if (!previous) { initialize(); dab(x, y, point.pressure, 0); previous = point; distanceToDab = step(); composite(); return; }
+    if (!previous) { initialize(); dab(x, y, point.pressure, 0); previous = point; distanceToDab = step(); if (!options.batch) composite(); return; }
     const dx = x - previous.x, dy = y - previous.y, distance = Math.hypot(dx, dy);
     if (distance < .0001) return;
-    if (Number.isFinite(time) && Number.isFinite(previous.time) && time > previous.time) velocity = velocity * .7 + distance / (time - previous.time) * .3;
+    if (Number.isFinite(time) && Number.isFinite(previous.time) && time > previous.time) {
+      const elapsed = time - previous.time, rate = distance / elapsed;
+      velocity = velocity * .7 + rate * .3; pace = pace === undefined ? rate : pace + (rate - pace) * (1 - Math.exp(-elapsed / 40));
+    }
     const direction = Math.atan2(dy, dx), start = travel;
     let consumed = distanceToDab;
     while (consumed <= distance) {
@@ -592,20 +577,22 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       consumed += step();
     }
     travel = start + distance; distanceToDab = consumed - distance; previous = point;
-    composite();
+    if (!options.batch) composite();
   }
   function end() {
     if (ended) return;
     ended = true;
-    if (previous && lastDab && brush.spacing <= 50 && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > step() * .25) { dab(previous.x, previous.y, previous.pressure, lastDab.direction); composite(); }
+    if (previous && lastDab && brush.spacing <= 50 && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > step() * .25) dab(previous.x, previous.y, previous.pressure, lastDab.direction);
+    composite();
     if (base) base.canvas.width = base.canvas.height = 0;
     if (paint) paint.canvas.width = paint.canvas.height = 0;
     if (scratch) scratch.canvas.width = scratch.canvas.height = 0;
     if (coverage) coverage.canvas.width = coverage.canvas.height = 0;
     for (const surface of [details,patch]) if(surface)surface.canvas.width=surface.canvas.height=0;
+    removal?.release();
     base = paint = scratch = coverage = details = patch = undefined;
   }
-  return { move, end };
+  return { move, end, flush: composite };
 }
 
 export const SYMMETRY_MODES = [['off', 'Off'], ['vertical', 'Left and right'], ['horizontal', 'Top and bottom'], ['both', 'Four way'], ['radial-6', 'Radial, 6'], ['radial-8', 'Radial, 8'], ['kaleidoscope', 'Kaleidoscope, 8']];
@@ -633,6 +620,7 @@ export function stabilized(stroke, radius) {
       at = [at[0] + dx * pull, at[1] + dy * pull];
       stroke.move(at[0], at[1], pressure, time);
     },
+    flush() { stroke.flush?.(); },
     end() { if (target && (target[0] !== at[0] || target[1] !== at[1])) stroke.move(...target); stroke.end(); },
   };
 }

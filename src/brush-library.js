@@ -36,59 +36,6 @@ export const patterns = [
   ['broken', 'Broken outline'],
   ['checker', 'Checkerboard'],
 ];
-const masks = [
-  [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
-  [12, 5, 6, 13, 4, 0, 1, 7, 11, 3, 2, 8, 15, 10, 9, 14],
-];
-const { sin, cos, abs, hypot, floor, PI } = Math;
-const cell = (x, n) => (((x % n) + n) % n) - n / 2;
-export function pattern(kind, amount, random, noise) {
-  const w = amount,
-    size = 128;
-  const n = noise(
-    size,
-    [
-      [4, 4],
-      [16, 16],
-      [32, 32],
-    ],
-    random
-  );
-  // Thresholds describe removed ink. All coordinates repeat on the image tile.
-  const threshold = {
-    wood(x, y) {
-      const d = hypot((x - 64) / 2, y - 48);
-      if (d < 10) return 0.5 + 0.5 * cos(d * 1.6);
-      return (
-        0.5 + 0.5 * cos(((y + 4 * sin((x * PI) / 64) + 13 * Math.exp((-d * d) / 160) * Math.sign(y - 48)) * PI) / 3.2 + n(x, y))
-      );
-    },
-    brick: (x, y) => (y % 16 < 1 + 3 * w || (x + 16 * (floor(y / 16) % 2)) % 32 < 1 + 3 * w || random() < w * 0.16 ? 0 : 1),
-    denim: (x, y) => (((x - y + 128) % 8) + random() * 2) / 9,
-    cork: (x, y) => 0.6 * n(x, y) + 0.4 * random(),
-    pits: (x, y) => hypot(cell(x, 8), cell(y, 8)) / 7 + random() * 0.12,
-    plaster: (x, y) => n(x, y) * 0.87 + random() * 0.13,
-    koi: (x, y) => abs(cell(hypot(cell(x + 16 * (floor(y / 16) % 2), 32), y % 16), 6)) / 3,
-    herring: (x, y) => abs(cell(y + abs(cell(x, 32)), 8)) / 4,
-    basket: (x, y) => abs(cell((floor(x / 8) + floor(y / 8)) % 2 ? x : y, 8)) / 4,
-    knit: (x, y) => abs(cell(x + 3 * cos((y * PI) / 8 + floor(x / 8) * PI), 8)) / 4,
-    lace: (x, y) => abs(sin(hypot(cell(x, 16), cell(y, 16)) * 1.17) * cos((x * PI) / 8)),
-    quilt: (x, y) => Math.min(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 5,
-    hatch: (x, y) => Math.max(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 11,
-    etch: (x, y) => abs(cell(y + 3 * cos((x * PI) / 32) + 2 * n(x, y), 4)) / 2,
-    news: (x, y) => hypot(cell(x + y, 8), cell(x - y, 8)) / 6 + random() * 0.12,
-    carve: (x, y) => 0.5 + 0.5 * sin((y * PI) / 2 + sin((x * PI) / 32) + n(x, y) * 4 + random() * 0.8),
-    contour: (x, y) => abs(sin(n(x, y) * 25)),
-    ordered: (x, y) => masks[0][(y % 4) * 4 + (x % 4)] / 16,
-    cluster: (x, y) => masks[1][(y % 4) * 4 + (x % 4)] / 16,
-    bands: (x, y) => ((x + y) % 8) / 8,
-    bevel: (x, y) => (x % 8 === 0 || y % 8 === 0 ? 0 : x % 8 === 7 || y % 8 === 7 ? 0.3 : 0.95),
-    broken: (x, y) => (((x >> 2) + (y >> 2)) % 2 ? random() : 0.85),
-    checker: (x, y) => (((x >> 1) + (y >> 1)) % 2 ? 0.99 : 0),
-  }[kind];
-  return (x, y) => (threshold(x, y) < amount ? 1 : 0);
-}
-
 export const motifs = [
   ['vine', 'Climbing vine'],
   ['fern', 'Fern frond'],
@@ -152,6 +99,7 @@ export function extraBrushes(preset) {
     sizeVary: 15,
     grain: 32,
     texture: 'fiber',
+    textureLock: 'stroke',
     flow: 78,
   });
   add('Weather', 'embers', 'Flying embers', {
@@ -224,7 +172,7 @@ export function extraBrushes(preset) {
     fork: [47, { glow: 12 }],
     water: [13, { turn: 'fixed', scatter: 82, sizeVary: 64 }],
   });
-  marks('Retouch', { wet: [5, { flow: 62 }], knife: [14, { grain: 24, texture: 'fiber' }] });
+  marks('Retouch', { wet: [5, { flow: 62 }], knife: [14, { grain: 24, texture: 'fiber', textureLock: 'stroke' }] });
   add('Retouch', 'dry-pigment', 'Dry pigment', {
     tip: 'bristle',
     grain: 58,
