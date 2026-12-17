@@ -282,7 +282,8 @@ async function verifyCloseDuringUpdate(open, check) {
     const frame = () => fresh.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await fresh.locator('#dialog[open] .update-prompt').waitFor({ timeout: 3000 });
     await fresh.locator('#dialog-cancel').click(); await frame();
-    const pixels = () => fresh.locator('#canvas').evaluate(canvas => canvas.toDataURL());
+    // The document itself: the canvas on screen is only redrawn at the next frame.
+    const pixels = async () => { await frame(); return fresh.evaluate(() => paintApp.doc.composite().toDataURL()); };
     const blank = await pixels();
     const box = await fresh.locator('#overlay').boundingBox();
     const stroke = async (x, y, release = true) => {
