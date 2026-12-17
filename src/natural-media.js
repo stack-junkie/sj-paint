@@ -8,6 +8,8 @@ import { createWatercolor } from './media-watercolor.js';
 import { createParticles } from './media-particles.js';
 import { createWarp } from './media-warp.js';
 import { createTone } from './media-tone.js';
+import { changesPlace } from './brush-textures.js';
+import { createTextureMap } from './texture-map.js';
 
 const { abs, atan2, cos, hypot, max, min, sign, sin, sqrt, PI } = Math;
 
@@ -38,13 +40,15 @@ export const MEDIA_FIELDS = [
   { name: 'tones', label: 'Tones', options: [['all', 'All'], ['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']], value: 'all' },
 ];
 const MEDIA_ONLY = new Set(MEDIA_FIELDS.map(field => field.name));
-const SHARED = ['effect', 'tipSize', 'flow', 'pressure', 'speed', 'taper'], INK = ['hueVary', 'rainbow'], TEXTURE = ['grain', 'texture', 'textureScale', 'textureAngle'];
+const SHARED = ['effect', 'tipSize', 'flow', 'pressure', 'speed', 'taper'], INK = ['hueVary', 'rainbow'], TEXTURE = ['grain', 'texture', 'textureScale', 'textureAngle', 'textureLock'];
 /** Whether a brush setting changes anything for an effect. */
 export function settingApplies(name, effect) {
   const medium = MEDIA[effect];
   return medium ? SHARED.includes(name) || medium.settings.includes(name) || Boolean(medium.ink) && INK.includes(name) || Boolean(medium.textured) && TEXTURE.includes(name) : !MEDIA_ONLY.has(name);
 }
 export const isMedia = effect => Object.hasOwn(MEDIA, effect);
+/** Whether a texture position means something for an effect. Paint that is simulated has no stamps and no direction to carry a texture. */
+export const placeApplies = (place, effect) => !isMedia(effect) || place === 'pass' || place === 'picture';
 /** Whether a brush only changes paint that is already there. */
 export const needsPaint = brush => isMedia(brush.effect) && (!MEDIA[brush.effect].ink || 'load' in brush && brush.load === 0 && MEDIA[brush.effect].settings.includes('load'));
 
@@ -68,18 +72,23 @@ function createInk(color, brush, sample) {
 
 /**
  * Paint a natural media stroke. Same contract as createSjStroke. A medium gets steps at fixed distances along the stroke,
- * so the number of pointer events changes nothing. It is { fields, spacing, directed, begin, shade }:
+ * so the number of pointer events changes nothing. It is { fields, spacing, directed, begin, touched, shade }:
  * `begin(surface, place)` starts one mirrored copy and returns { step, lift }, where `place` is the matrix from stroke to
  * picture pixels; `shade` works out the look of changed pixels from the surface. All of a copy's chance comes from the
- * seed, so copies match. lift() must leave nothing moving, because the edit is closed right after it.
+ * seed, so copies match. `create` can call `map(options)` once for a texture map (texture-map.js), where the texture changes place
+ * with each pass. It gets null when the texture lies still or the brush has none. A medium that calls it also returns
+ * `touched(step)`, the { reach, inner, outer } of the paint of one step, and `shade` reads the texture from the map. The map
+ * follows the path and has earlier paint shaded again where a new pass changes its look. lift() must leave nothing moving, because the edit is closed right after it.
  */
 export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   const { color, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
-  const copies = (options.mirrors?.length ? options.mirrors : [null]).map(mirror => {
-    const { a, b, c, d, e, f } = mirror ? transform.multiply(mirror) : transform, area = a * d - b * c;
+  const matrices = (options.mirrors?.length ? options.mirrors : [null]).map(mirror => mirror ? transform.multiply(mirror) : transform), copies = matrices.map(({ a, b, c, d, e, f }) => {
+    const area = a * d - b * c;
     return { a, b, c, d, e, f, grow: sqrt(abs(area)) || 1, flip: sign(area) || 1 };
   });
-  const medium = MEDIA[brush.effect].create({ brush, size, opacity, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
+  let texture = null;
+  const map = settings => brush.grain && changesPlace(brush.texture, brush.textureLock) ? texture = createTextureMap(ctx.canvas, brush, { radius: size * brush.tipSize / 200, copies: matrices, base: transform, seed, ...settings }) : null;
+  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
   let surface, painters, previous, heading, waiting = [], last, ended = false, travel = 0, untilStep = 0, pace = 0;
 
@@ -94,6 +103,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     if (moved) follow(step.direction, moved);
     const scale = max(.08, (1 - brush.pressure / 100 + brush.pressure / 50 * step.pressure) * (brush.taper ? clamp(step.travel / (brush.taper * size), .15, 1) : 1) * (1 - brush.speed / 100 * .8 * clamp(step.pace / 2, 0, 1)));
     last = { ...step, moved, scale, heading };
+    texture?.sweep({ x: step.x, y: step.y, strength: brush.grain / 100, ...medium.touched(last) });
     for (const painter of painters) painter.step(last);
   }
   function settle(direction) { heading = direction; const held = waiting; waiting = null; held.forEach(place); }
@@ -105,7 +115,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     const [first] = waiting;
     if (!medium.directed || hypot(x - first.x, y - first.y) >= reach) settle(hypot(x - first.x, y - first.y) ? atan2(y - first.y, x - first.x) : 0);
   }
-  const flush = () => surface?.flush(medium.shade, options.onPaint);
+  const flush = () => { if (surface) texture?.update(surface.touch); surface?.flush(medium.shade, options.onPaint); };
 
   function move(x, y, pressure = .5, time) {
     if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
@@ -138,7 +148,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     }
     if (hypot(previous.x - last.x, previous.y - last.y) > .25) place({ ...last, x: previous.x, y: previous.y, pressure: previous.pressure, direction: atan2(previous.y - last.y, previous.x - last.x), travel });
     for (const painter of painters) painter.lift?.(last);
-    flush(); surface.release(); surface = painters = undefined;
+    texture?.finish(); flush(); surface.release(); texture?.release(); surface = painters = undefined;
   }
   return { move, end, flush };
 }

@@ -36,6 +36,14 @@ _Avoid_: simulation brush, realistic brush
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. The **SJ brushes** in the Sprigs group build a stroke out of them.
 _Avoid_: stamp, motif
 
+**Pass**:
+One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. Organic textures such as paper, cracks and stone lie in a new place on each pass, so a gap stays only where every pass left it.
+_Avoid_: layer, coat
+
+**Regular design**:
+A brush texture with a repeating pattern that has to stay lined up, such as brick, canvas weave, halftone or a dither. It stays in the same place on every **Pass**. The other textures are organic.
+_Avoid_: pattern texture, tiled texture
+
 **Crunch recorder**:
 The **SJ Paint tool** that records the microphone, plays the sound back crushed and distorted, and stamps the shape of the sound on the picture.
 _Avoid_: audio recorder, deep fryer

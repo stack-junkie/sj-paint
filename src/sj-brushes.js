@@ -5,7 +5,8 @@ import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, motifs, collections } from './brush-library.js';
 import { drawMark } from './brush-marks.js';
-import { createRemovalMap, textureTile, TEXTURE_OPTIONS } from './brush-textures.js';
+import { changesPlace, textureTile, TEXTURE_OPTIONS, TILE_PLACES } from './brush-textures.js';
+import { createTextureMap } from './texture-map.js';
 import { MEDIA_EFFECTS, MEDIA_FIELDS, createMediaStroke, isMedia, needsPaint } from './natural-media.js';
 import { mediaBrushes } from './natural-media-brushes.js';
 import { createSprigs, fillsGaps, isSprig, sprigBrushes, sprigTips, sprigWords, SPRIG_REACH } from './brush-sprigs.js';
@@ -47,7 +48,7 @@ export const BRUSH_FIELDS = [
   { name: 'texture', label: 'Texture', options: BRUSH_TEXTURES, value: 'dots' },
   { name: 'textureScale', label: 'Texture scale', min: 10, max: 800, value: 100, unit: '%' },
   { name: 'textureAngle', label: 'Texture angle', min: 0, max: 360, value: 0, unit: '°' },
-  { name: 'textureLock', label: 'Texture position', options:[['image','Fixed on picture'],['tip','Moves with tip'],['stroke','Follows the stroke']], value:'image' },
+  { name: 'textureLock', label: 'Texture position', options:[['pass','New place each pass'],['picture','Fixed on picture'],['tip','Moves with tip'],['stroke','Follows the stroke']], value:'pass' },
   { name: 'dash', label: 'Dashes', min: 0, max: 20, value: 0 },
   { name: 'glow', label: 'Glow', min: 0, max: 100, value: 0, unit: '%' },
   ...MEDIA_FIELDS,
@@ -73,6 +74,8 @@ export function normalizeBrush(brush = {}) {
     out[field.name] = field.options ? (field.options.some(([id]) => id === value) ? value : field.value)
       : Number.isFinite(Number(value)) && value !== null && value !== '' ? clamp(Math.round(Number(value)), field.min, field.max) : field.value;
   }
+  // Regular designs stay in line. Brushes saved with the older setting `image` get the default here.
+  if (out.textureLock === 'pass' && !changesPlace(out.texture, 'pass')) out.textureLock = 'picture';
   if (typeof brush.mask === 'string' && /^[A-Za-z0-9+/]{5462}==$/.test(brush.mask) && brush.mask.length===5464) out.mask=brush.mask;
   return out;
 }
@@ -310,6 +313,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const special=new Set(motifs.map(([id])=>id));
   // Sprigs taper at both ends, so the newest ones stay apart from the painted surface until they are fully grown.
   const sprigs = stampsSprigs(brush, options.palette) ? createSprigs({ length: brush.taper * size, color, palette: options.palette, scale: deviceScale }) : null;
+  // Stamps pick their texture with chance of their own, so a seed paints the same dabs with any texture.
+  const placing = randomSource(`${seed}:stamps`);
   const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip' && !sprigs, mapped = textured && !mobileTexture, following = mapped && brush.textureLock === 'stroke';
   // How far a tip can paint from its middle, in tip radii. A pixel tip snaps to its own grid, so it can lie to one side.
   const tipReach = tip => tip === 'pixel' ? 2.9 : isSprig(tip) ? SPRIG_REACH : special.has(tip) ? 1.5 : tip === 'bristle' ? 1.2 : tip === 'round' && !brush.mask ? 1.05 : 1.45;
@@ -326,20 +331,29 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const target = clamp((.5 - pressure) * 1.3 + (pace === undefined ? 0 : pace / (pace + .8) - .5) * .9, -.9, .9);
     openness = openness === undefined ? target : approach(openness, target, moved, size * .6);
   }
+  // The share of that width with whole paint. The rest lets a pass fade in from its edge.
+  const solid = brush.tip === 'puff' || brush.tip === 'round' && !brush.mask ? .25 + .45 * brush.hardness / 100 : .7;
+  /** Half the width of the paint across a direction, in tip radii. Without a direction it is the widest. */
+  function swath(direction) {
+    const tip = brush.tip, wide = tip === 'puff' || tip === 'bristle' ? 1.1 : 1, square = Boolean(brush.mask) || tip === 'square' || tip === 'pixel';
+    if (direction === undefined || brush.turn === 'random' || brush.angleVary > 45 || brush.secondTip !== 'none') return square ? 1.4 : wide;
+    const angle = brush.angle * Math.PI / 180 - (brush.turn === 'follow' ? 0 : direction), along = Math.abs(Math.sin(angle)), across = Math.abs(Math.cos(angle)) * brush.aspect / 100;
+    return square ? along + across : Math.hypot(along, across) * wide;
+  }
   /** Give the first dabs, which were painted before the stroke showed a direction, the direction it has now. */
   function coverWaiting() {
     removal.clear();
-    waiting.forEach((dab, index) => {
-      dab.heading = waiting.at(-1).heading; removal.sweep(waiting[index - 1] ?? dab, dab);
+    waiting.forEach(dab => {
+      dab.heading = waiting.at(-1).heading; removal.sweep(dab);
       for (const mirror of mirrors) markDirty(dab.x, dab.y, dab.reach, mirror);
     });
   }
-  /** Texture everything the stamps of this dab can reach. `last` is the dab before it. */
-  function texturize(x, y) {
-    removal ??= createRemovalMap(ctx.canvas, brush.texture, { copies: mirrors.map(mirror => mirror ? transform.multiply(mirror) : transform), following,
-      toTexture: new DOMMatrix().rotate(brush.textureAngle).scale(brush.textureScale / 100).inverse() });
+  /** Tell the texture map where this dab can leave paint, and how strong the texture is there. A texture that follows the stroke also gets its direction. */
+  function texturize(x, y, direction) {
+    removal ??= createTextureMap(ctx.canvas, brush, { radius: tipRadius + size * brush.scatter / 200, copies: mirrors.map(mirror => mirror ? transform.multiply(mirror) : transform), base: transform, following, seed: changesPlace(brush.texture, brush.textureLock) ? seed : undefined });
     const reach = size * brush.scatter / 200 + tipRadius * scale * Math.max(tipReach(brush.tip), brush.secondTip === 'none' ? 0 : tipReach(brush.secondTip)) + glow * 2 + 1;
-    const dab = { x, y, reach, strength: share(), travel, heading: 0 };
+    const outer = Math.min(reach, Math.max(1, swath(direction) * tipRadius * scale + size * brush.scatter / 200 + glow * .5));
+    const dab = { x, y, reach, inner: outer * solid, outer, strength: share(), travel, heading: 0 };
     if (following && !settled) {
       waiting.push(dab);
       if (waiting.length > 1) dab.heading = Math.atan2(y - waiting[0].y, x - waiting[0].x);
@@ -349,15 +363,15 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         const turn = Math.atan2(y - last.y, x - last.x) - last.heading, moved = Math.hypot(x - last.x, y - last.y);
         dab.heading = last.heading + (moved ? Math.atan2(Math.sin(turn), Math.cos(turn)) * catchUp(moved, Math.max(8, size * .35)) : 0);
       }
-      removal.sweep(last ?? dab, dab);
+      removal.sweep(dab);
     }
     last = dab;
   }
+  // Accelerated rasterization can give reflected subpixel splatters different coverage.
+  const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
   function initialize() {
     base = makeSurface(ctx.canvas);
-    // Accelerated rasterization can give reflected subpixel splatters different coverage.
-    const mirroredDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat');
-    paint = makeSurface(ctx.canvas, mirroredDrops ? { willReadFrequently: true } : undefined);
+    paint = makeSurface(ctx.canvas, steadyDrops);
     base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
   }
   function markDirty(x, y, radius, mirror, tall = radius) {
@@ -411,7 +425,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       markDirty(x, y, tipRadius * scale + 2 / deviceScale, mirror);
     });
   }
-  function staticCells(context, cx, cy, radius) {
+  function staticCells(cx, cy, radius) {
     const cell = Math.max(1, Math.round(size / 14)), left = Math.floor((cx - radius) / cell), top = Math.floor((cy - radius) / cell), right = Math.ceil((cx + radius) / cell), bottom = Math.ceil((cy + radius) / cell);
     const cells = [];
     for (let gy = top; gy < bottom; gy++) for (let gx = left; gx < right; gx++) {
@@ -422,6 +436,33 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     return { cell, cells };
   }
 
+  let single, spot;
+  /** An empty surface around one stamp, for a texture that must come out of that stamp alone. It draws in stroke coordinates. */
+  function loose(x, y, radius, mirror) {
+    const matrix = mirror ? transform.multiply(mirror) : transform, cx = matrix.a * x + matrix.c * y + matrix.e, cy = matrix.b * x + matrix.d * y + matrix.f;
+    const half = Math.ceil(radius * Math.max(Math.abs(matrix.a) + Math.abs(matrix.c), Math.abs(matrix.b) + Math.abs(matrix.d))) + 2, side = half * 2;
+    if (!single || single.canvas.width < side) {
+      if (single) single.canvas.width = single.canvas.height = 0;
+      single = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument }, steadyDrops);
+    }
+    spot = { left: Math.floor(cx) - half, top: Math.floor(cy) - half, side };
+    const c = single.context; c.resetTransform(); c.clearRect(0, 0, side, side); c.setTransform(new DOMMatrix().translate(-spot.left, -spot.top).multiply(transform));
+    return c;
+  }
+  /** Lay that stamp over the paint. */
+  function lay() {
+    const c = paint.context, { left, top, side } = spot;
+    c.save(); c.resetTransform(); c.drawImage(single.canvas, 0, 0, side, side, left, top, side, side); c.restore();
+  }
+
+  /** The surface for the details of a stamp, which show over the paint. It draws where `context` draws, also when that is a loose stamp. */
+  function detailsOver(context) {
+    details ??= makeSurface(ctx.canvas);
+    const place = context.getTransform();
+    details.context.setTransform(mobileTexture ? new DOMMatrix().translate(spot.left, spot.top).multiply(place) : place);
+    return details.context;
+  }
+
   function stamp(x, y, direction) {
     if (blending) { blend(x, y); return; }
     if (brush.effect==='replace' && !replaceTarget) {
@@ -430,14 +471,14 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       if(pixel[3]) replaceTarget=pixel;
     }
     const index=filler ? stampIndex - 1 : stampIndex++, tip=brush.secondTip!=='none' && (brush.sequence==='random'?random()<.5:index%2)?brush.secondTip:brush.tip;
-    const context = paint.context, radius = Math.max(.25, tipRadius * scale * (1 - brush.sizeVary / 100 * random()));
+    const radius = Math.max(.25, tipRadius * scale * (1 - brush.sizeVary / 100 * random()));
     const reach = size * brush.scatter / 200, away = Math.sqrt(random()) * reach, toward = random() * TAU;
     const cx = x + Math.cos(toward) * away, cy = y + Math.sin(toward) * away;
     const rotation = brush.angle * Math.PI / 180 + (brush.turn === 'follow' ? direction : brush.turn === 'random' ? random() * TAU : 0) + (random() * 2 - 1) * brush.angleVary * Math.PI / 180;
     const alpha = brush.flow / 100 * (1 - brush.flowVary / 100 * random());
     const shift = (random() * 2 - 1) * brush.hueVary + brush.rainbow * travel / size * 3.6;
     const paintColor = sample ? sample(random) : tinted ? `hsl(${((hue + shift) % 360 + 360) % 360} ${vivid ? Math.max(saturation, 90) : saturation}% ${vivid ? clamp(lightness, 40, 62) : lightness}%)` : color;
-    const noise = brush.effect === 'static' && !sample ? staticCells(context, cx, cy, radius) : null;
+    const noise = brush.effect === 'static' && !sample ? staticCells(cx, cy, radius) : null;
     const drops = tip === 'splat' ? Array.from({ length: 6 }, () => [random() * TAU, .5 + random() * .45, .08 + random() * .2]) : [];
     // A cloud puff is a cluster of soft lobes, different on every stamp.
     const lobes = tip === 'puff' ? Array.from({ length: 7 }, () => [random() * TAU, random() * .55, .32 + random() * .3]) : [];
@@ -449,10 +490,13 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         hue: sample ? 0 : Math.round(shift / 15) * 15 % 360, glow: glow * scale, shade: paintColor, travel, gap: step() * 1.8, random, filler });
       return;
     }
+    // One of the squares of texture, as it is or turned over. A regular design is the same on every stamp.
+    const look = mobileTexture && changesPlace(brush.texture, 'tip') ? Math.floor(placing() * TILE_PLACES * 4) : 0;
     const clear = !sample && tinted ? paintColor.replace(')', ' / 0)') : `${paintColor}00`;
     const reached = radius * tipReach(tip) + glow * 2 + 1 + (noise?.cell ?? 0), joined = lastDab && special.has(tip);
     // Every mirror draws the same stamp, so the copies match exactly.
     for (const mirror of mirrors) {
+    const context = mobileTexture ? loose(cx, cy, reached + (joined ? Math.hypot(lastDab.x - cx, lastDab.y - cy) : 0), mirror) : paint.context;
     context.save();
     try {
       if (mirror) context.transform(mirror.a, mirror.b, mirror.c, mirror.d, mirror.e, mirror.f);
@@ -472,18 +516,14 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
         if (mask) context.drawImage(mask(paintColor),-1,-1,2,2);
         else if (tip==='wet' || brush.effect==='darken') {
           context.fill(tips.round);
-          details ??= makeSurface(ctx.canvas);
-          const inner=details.context;
-          inner.setTransform(context.getTransform());
+          const inner=detailsOver(context);
           inner.scale(.84,.84);
           inner.fillStyle=paintColor;
           inner.fill(tips.round);
         } else if (special.has(tip)) {
           drawMark(context,tip,paintColor,index,variant,local,accent);
           if (['tube','road','cord','braid'].includes(tip)) {
-            details ??= makeSurface(ctx.canvas);
-            const detail=details.context;
-            detail.setTransform(context.getTransform());
+            const detail=detailsOver(context);
             detail.globalAlpha=alpha;
             drawMark(detail,tip,paintColor,index,variant,local,accent,true);
           }
@@ -512,14 +552,13 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     if (joined) markDirty(lastDab.x,lastDab.y,reached,mirror);
     if (mobileTexture) {
       const side = Math.ceil((tipRadius * (1 + brush.pressure / 100) * tipReach(tip) + glow * 2 + 1) / 32) * 64, half = Math.min(side / 2, Math.ceil(reached));
-      // The square is turned with the tip, so its corners reach past the stamp.
-      markDirty(cx, cy, half * 1.42, mirror);
       context.save();
       try {
         if (mirror) context.transform(mirror.a, mirror.b, mirror.c, mirror.d, mirror.e, mirror.f);
-        context.translate(cx, cy); context.rotate(rotation + brush.textureAngle * Math.PI / 180); context.globalCompositeOperation = 'destination-out';
-        context.drawImage(textureTile(brush.texture, share(Math.round(openness * 3) / 3), side, brush.textureScale / 100), side / 2 - half, side / 2 - half, half * 2, half * 2, -half, -half, half * 2, half * 2);
+        context.translate(cx, cy); context.rotate(rotation + brush.textureAngle * Math.PI / 180); context.scale(look & 1 ? -1 : 1, look & 2 ? -1 : 1); context.globalCompositeOperation = 'destination-out';
+        context.drawImage(textureTile(brush.texture, share(Math.round(openness * 3) / 3), side, brush.textureScale / 100, look >> 2), side / 2 - half, side / 2 - half, half * 2, half * 2, -half, -half, half * 2, half * 2);
       } finally { context.restore(); }
+      lay();
     }
     }
   }
@@ -528,11 +567,12 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     filler = filling() && !filler;
     scale = Math.max(.08, strokeScale(pressure));
     if (textured) handle(pressure, lastDab ? Math.hypot(x - lastDab.x, y - lastDab.y) : 0);
-    if (mapped) texturize(x, y);
+    if (mapped) texturize(x, y, lastDab ? direction : undefined);
     const period = brush.dash * size * 2;
     if (!period || travel % period < period / 2) for (let n = 0; n < brush.count; n++) stamp(x, y, direction);
     lastDab = { x, y, direction };
   }
+  const updateTexture = () => removal?.update((left, top, right, bottom) => { dirty = unionBox(dirty, { left, top, right, bottom }); });
   function composite() {
     if (sprigs && previous) {
       sprigs.aim(previous.x, previous.y); sprigs.settle(paint.context, mirrors, travel);
@@ -540,6 +580,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     }
     if (!dirty) return;
     if (waiting.length) coverWaiting();
+    updateTexture();
     const left = clamp(dirty.left, 0, ctx.canvas.width), top = clamp(dirty.top, 0, ctx.canvas.height);
     const width = clamp(dirty.right, 0, ctx.canvas.width) - left, height = clamp(dirty.bottom, 0, ctx.canvas.height) - top;
     dirty = undefined;
@@ -624,14 +665,16 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     ended = true;
     if (previous && lastDab && brush.spacing <= 50 && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > step() * .25) dab(previous.x, previous.y, previous.pressure, lastDab.direction);
     sprigs?.finish();
+    if (waiting.length) { coverWaiting(); waiting = []; }
+    removal?.finish(); updateTexture();
     composite();
     if (base) base.canvas.width = base.canvas.height = 0;
     if (paint) paint.canvas.width = paint.canvas.height = 0;
     if (scratch) scratch.canvas.width = scratch.canvas.height = 0;
     if (coverage) coverage.canvas.width = coverage.canvas.height = 0;
-    for (const surface of [details,grown,patch]) if(surface)surface.canvas.width=surface.canvas.height=0;
+    for (const surface of [details,grown,patch,single]) if(surface)surface.canvas.width=surface.canvas.height=0;
     removal?.release();
-    base = paint = scratch = coverage = details = grown = patch = undefined;
+    base = paint = scratch = coverage = details = grown = patch = single = undefined;
   }
   return { move, end, flush: composite };
 }

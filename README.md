@@ -121,7 +121,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 219 SJ brushes in 34 groups. Search by name or subject, star favorites or open Recent. Edit a brush to combine two tips, change texture scale and angle, or let the texture move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- 219 SJ brushes in 34 groups. Search by name or subject, star favorites or open Recent. Textures such as paper and stone fill in as you go over them again, and bricks and weaves stay lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
 - Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
 - Sprig brushes that grow ivy, blossom, coral or a chain along the stroke.
 - Stroke stabilizer and symmetry.

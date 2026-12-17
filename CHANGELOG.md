@@ -2,6 +2,12 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.22.0] - Unreleased
+
+- Gaps in organic brush textures such as paper, clouds, cracks, stone and wood fill in as you paint over them. Every stroke, and every time a stroke goes back over itself, puts the texture in a new place. Bricks, weaves, halftone and other regular designs stay lined up.
+- In the brush editor, the texture position New place each pass is the default for organic textures. Fixed on picture keeps the texture still, as before. Custom brushes with an organic texture that was fixed on the picture now use the new default.
+- With the texture position Moves with tip, each stamp cuts only its own paint, and the stamps show different gaps.
+
 ## [0.21.0] - 2026-12-17
 
 - Sprig brushes grow more gradually. A vine starts as a thin, pale shoot at the pointer and fills out over about five brush sizes. The Taper setting changes the distance.
