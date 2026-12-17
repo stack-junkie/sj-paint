@@ -1,5 +1,6 @@
 'use strict';
 const { releasePackages, REPOSITORY } = require('./update-download.cjs');
+const { setupPackage } = require('./update-install.cjs');
 
 const RELEASES_API = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
 const RELEASE_PAGE = new RegExp(`^https://github\\.com/${REPOSITORY}/releases/tag/v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$`);
@@ -22,7 +23,8 @@ function isStoreManaged(runtime = process) {
   return Boolean(runtime.windowsStore || runtime.env?.FLATPAK_ID);
 }
 
-function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false }) {
+// canInstall is an async question: can this copy install the setup package from inside the app?
+function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false, canInstall = async () => false }) {
   let packages = [], pending = null;
   async function read() {
     const response = await fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
@@ -34,11 +36,12 @@ function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManag
         !release.html_url.endsWith(`/v${version.join('.')}`)) throw new Error('The release list answer was not understood.');
     const available = isNewer(release.tag_name, currentVersion);
     packages = available ? releasePackages(release, version.join('.')) : [];
-    return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0 };
+    const installable = available && Boolean(setupPackage(packages)) && await canInstall().catch(() => false);
+    return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0, canInstall: installable };
   }
   return {
     check() {
-      if (storeManaged) return Promise.resolve({ current: currentVersion, available: false, version: currentVersion, canDownload: false, storeManaged: true });
+      if (storeManaged) return Promise.resolve({ current: currentVersion, available: false, version: currentVersion, canDownload: false, canInstall: false, storeManaged: true });
       return pending ??= read().finally(() => { pending = null; });
     },
     packages: () => storeManaged ? [] : packages,

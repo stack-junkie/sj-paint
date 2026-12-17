@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
   checkForUpdate: () => ipcRenderer.invoke('paint:check-for-update'),
   updateManagedByStore: () => ipcRenderer.invoke('paint:update-managed-by-store'),
   downloadUpdate: () => ipcRenderer.invoke('paint:download-update'),
+  installUpdate: () => ipcRenderer.invoke('paint:install-update'),
+  updateInstallFailed: () => ipcRenderer.invoke('paint:update-install-failed'),
   cancelUpdate: () => ipcRenderer.invoke('paint:cancel-update'),
   onUpdateProgress: callback => {
     if (typeof callback !== 'function') throw new TypeError('A progress callback is required.');
