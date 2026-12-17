@@ -826,39 +826,61 @@ function chain(a, v) {
 /**
  * The sprig brushes. `box` is the area the artwork can cover: left, top, right, bottom. `upright` keeps the top of the
  * artwork up when the stroke runs left. `turn` is how far it follows the stroke, 1 when left out. `off` is how far it
- * sits to its side of the stroke. `track` is the stem that joins one sprig to the next.
+ * sits to its side of the stroke. `track` is the stem that joins one sprig to the next. `view` is the sprig shown at the pointer.
  */
 const SPRIGS = {
-  'sprig-ivy': { label: 'Climbing ivy', words: 'leaf leaves plant wall creeper', draw: ivy, box: [-0.6, -1.3, 2.2, 1.75], track: ['stem', 0.066], settings: { spacing: 36 } },
-  'sprig-cherry': { label: 'Cherry blossom', words: 'sakura flower tree spring branch', draw: cherry, box: [-0.5, -1.2, 2.1, 1.6], track: ['stem', 0.12], settings: { spacing: 42 } },
+  'sprig-ivy': { label: 'Climbing ivy', words: 'leaf leaves plant wall creeper', draw: ivy, box: [-0.6, -1.3, 2.2, 1.75], view: 5, track: ['stem', 0.066], settings: { spacing: 36 } },
+  'sprig-cherry': { label: 'Cherry blossom', words: 'sakura flower tree spring branch', draw: cherry, box: [-0.5, -1.2, 2.1, 1.6], view: 2, track: ['stem', 0.12], settings: { spacing: 42 } },
   'sprig-autumn': { label: 'Autumn leaves', words: 'fall maple oak leaf season', draw: autumn, box: [-0.7, -1.4, 2.2, 1.8], track: ['stem', 0.08], settings: { spacing: 46 } },
-  'sprig-fern': { label: 'Fern bank', words: 'frond leaf leaves plant forest', draw: fern, box: [-0.6, -1.3, 2.3, 2.1], track: ['stem', 0.07], settings: { spacing: 38 } },
-  'sprig-eucalyptus': { label: 'Eucalyptus', words: 'gum leaf leaves plant garland wedding', draw: eucalyptus, box: [-0.5, -0.9, 2.1, 1.6], track: ['stem', 0.07], settings: { spacing: 42 } },
-  'sprig-wisteria': { label: 'Wisteria', words: 'flower blossom vine plant', draw: wisteria, box: [-0.5, -1.2, 2.1, 2.1], track: ['stem', 0.09], settings: { spacing: 42 } },
-  'sprig-rose': { label: 'Rose vine', words: 'roses flower thorn plant', draw: roseVine, box: [-0.6, -1.3, 2.1, 1.7], track: ['stem', 0.09], settings: { spacing: 58 } },
+  'sprig-fern': { label: 'Fern bank', words: 'frond leaf leaves plant forest', draw: fern, box: [-0.6, -1.3, 2.3, 2.1], view: 1, track: ['stem', 0.07], settings: { spacing: 38 } },
+  'sprig-eucalyptus': { label: 'Eucalyptus', words: 'gum leaf leaves plant garland wedding', draw: eucalyptus, box: [-0.5, -0.9, 2.1, 1.6], view: 2, track: ['stem', 0.07], settings: { spacing: 42 } },
+  'sprig-wisteria': { label: 'Wisteria', words: 'flower blossom vine plant', draw: wisteria, box: [-0.5, -1.2, 2.1, 2.1], view: 1, track: ['stem', 0.09], settings: { spacing: 42 } },
+  'sprig-rose': { label: 'Rose vine', words: 'roses flower thorn plant', draw: roseVine, box: [-0.6, -1.3, 2.1, 1.7], view: 3, track: ['stem', 0.09], settings: { spacing: 58 } },
   'sprig-pine': { label: 'Pine garland', words: 'needle fir cone christmas winter', draw: pine, box: [-0.4, -1.1, 2.1, 1.5], track: ['stem', 0.09], settings: { spacing: 43 } },
-  'sprig-seaweed': { label: 'Seaweed', words: 'kelp algae sea ocean underwater', draw: seaweed, box: [-0.5, -1, 2.2, 1.9], track: ['plain', 0.075], settings: { spacing: 38 } },
-  'sprig-coral': { label: 'Coral', words: 'reef sea ocean underwater', draw: coral, box: [-0.5, -1.2, 2.2, 1.9], track: ['trunk', 0.17], settings: { spacing: 42 } },
-  'sprig-butterflies': { label: 'Butterflies', words: 'butterfly insect moth wings', draw: butterflies, box: [-1.2, -1.25, 1.4, 1.25], off: 0.2, settings: { spacing: 96, angleVary: 24, sizeVary: 26 } },
+  'sprig-seaweed': { label: 'Seaweed', words: 'kelp algae sea ocean underwater', draw: seaweed, box: [-0.5, -1, 2.2, 1.9], view: 1, track: ['plain', 0.075], settings: { spacing: 38 } },
+  'sprig-coral': { label: 'Coral', words: 'reef sea ocean underwater', draw: coral, box: [-0.5, -1.2, 2.2, 1.9], view: 1, track: ['trunk', 0.17], settings: { spacing: 42 } },
+  'sprig-butterflies': { label: 'Butterflies', words: 'butterfly insect moth wings', draw: butterflies, box: [-1.2, -1.25, 1.4, 1.25], view: 3, off: 0.2, settings: { spacing: 96, angleVary: 24, sizeVary: 26 } },
   'sprig-birds': { label: 'Birds', words: 'bird flock swallow flight sky', draw: birds, box: [-1.75, -1.5, 1.6, 1.5], upright: true, off: 0.24, settings: { spacing: 88, angleVary: 10, sizeVary: 28 } },
   'sprig-fish': { label: 'Fish school', words: 'sea ocean shoal underwater', draw: fishSchool, box: [-1.5, -1.2, 1.5, 1.2], upright: true, off: 0.2, settings: { spacing: 86, angleVary: 8, sizeVary: 22 } },
-  'sprig-feathers': { label: 'Feathers', words: 'feather plume quill bird', draw: feathers, box: [-0.6, -1.3, 1.9, 1.5], settings: { spacing: 50, angleVary: 12, sizeVary: 24 } },
-  'sprig-gems': { label: 'Gems', words: 'gem jewel diamond crystal treasure', draw: gems, box: [-1.1, -1, 1.3, 1], off: 0.12, turn: 0.5, settings: { spacing: 74, angleVary: 24, sizeVary: 28 } },
-  'sprig-mushrooms': { label: 'Mushrooms', words: 'mushroom toadstool fungus forest', draw: mushrooms, box: [-1, -1.6, 1, 0.3], upright: true, turn: 0.5, settings: { spacing: 56, angleVary: 6, sizeVary: 24 } },
+  'sprig-feathers': { label: 'Feathers', words: 'feather plume quill bird', draw: feathers, box: [-0.6, -1.3, 1.9, 1.5], view: 3, settings: { spacing: 50, angleVary: 12, sizeVary: 24 } },
+  'sprig-gems': { label: 'Gems', words: 'gem jewel diamond crystal treasure', draw: gems, box: [-1.1, -1, 1.3, 1], view: 3, off: 0.12, turn: 0.5, settings: { spacing: 74, angleVary: 24, sizeVary: 28 } },
+  'sprig-mushrooms': { label: 'Mushrooms', words: 'mushroom toadstool fungus forest', draw: mushrooms, box: [-1, -1.6, 1, 0.3], view: 4, upright: true, turn: 0.5, settings: { spacing: 56, angleVary: 6, sizeVary: 24 } },
   'sprig-wire': { label: 'Barbed wire', words: 'fence metal barb', draw: barb, box: [-0.9, -0.95, 0.9, 0.95], track: ['wire', 0.075], lit: 0, settings: { spacing: 110, angleVary: 12 } },
   'sprig-chain': { label: 'Chain', words: 'link metal links', draw: chain, box: [-1.6, -0.7, 0.9, 0.7], lit: 0, rigid: true, settings: { spacing: CHAIN_STEP * 50, angleVary: 6, sizeVary: 12 } },
 };
 
 export const isSprig = tip => Object.hasOwn(SPRIGS, tip);
+/**
+ * Whether small sprigs go between the others. A long taper needs them, because its newest sprigs are too small to touch
+ * at full spacing. Wire already reads as one line, and sprigs spaced close or far apart stay the way they were set.
+ */
+export const fillsGaps = ({ tip, taper, spacing }) => isSprig(tip) && SPRIGS[tip].track && SPRIGS[tip].track[0] !== 'wire' && taper > 2 && spacing > 25 && spacing <= 100;
 /** How far a sprig can paint from its middle, in tip radii. */
 export const SPRIG_REACH = 3.2;
 /** Tip ids and names, for the brush editor. */
 export const sprigTips = Object.entries(SPRIGS).map(([id, { label }]) => [id, label]);
 /** The subjects a sprig brush is also found by. */
 export const sprigWords = tip => isSprig(tip) ? SPRIGS[tip].words : '';
-export const sprigBrushes = preset => Object.entries(SPRIGS).map(([tip, { label, track, settings }]) => preset('Sprigs', tip, label, { tip, pressure: 0, turn: 'follow', taper: 2, ...(track ? { angleVary: 11, sizeVary: 16 } : {}), ...settings }));
+export const sprigBrushes = preset => Object.entries(SPRIGS).map(([tip, { label, track, settings }]) => preset('Sprigs', tip, label, { tip, pressure: 0, turn: 'follow', ...(track ? { taper: 5, angleVary: 11, sizeVary: 16 } : { taper: 3 }), ...settings }));
 
 // --- Sprites ---
+
+// The part of its box that one sprig covers, often less than half. Found once for each drawing.
+const extents = new Map();
+function extent(kind, variant) {
+  const key = `${kind}:${variant}`, found = extents.get(key);
+  if (found) return found;
+  const { draw, box: [left, top, right, bottom] } = SPRIGS[kind], radius = 64, margin = 0.06, size = { width: Math.ceil((right - left) * radius), height: Math.ceil((bottom - top) * radius) };
+  const { context } = makeSurface(size, { willReadFrequently: true }), random = randomSource(key);
+  context.translate(-left * radius, -top * radius); context.scale(radius, radius);
+  draw(artist(context, inks('#808080', { lit: 0, hue: 0, random: randomSource(`${key}:0`) }), random, radius), variant);
+  const { data } = context.getImageData(0, 0, size.width, size.height);
+  let x0 = size.width, y0 = size.height, x1 = 0, y1 = 0;
+  for (let y = 0, i = 3; y < size.height; y++) for (let x = 0; x < size.width; x++, i += 4) if (data[i]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = y + 1; }
+  const made = [left + x0 / radius - margin, top + y0 / radius - margin, left + x1 / radius + margin, top + y1 / radius + margin];
+  extents.set(key, made);
+  return made;
+}
 
 // A sprig takes hundreds of paths, so each one is drawn once and stamped from then on.
 const sprites = new Map(), SPRITE_PIXELS = 16e6;
@@ -866,12 +888,14 @@ let spritePixels = 0;
 function sprite(kind, variant, radius, look) {
   const key = [kind, variant, radius, look.lit, look.hue, look.pale, look.colors].join('|'), found = sprites.get(key);
   if (found) { sprites.delete(key); sprites.set(key, found); return found; }
-  const { draw, box: [left, top, right, bottom] } = SPRIGS[kind], width = Math.ceil((right - left) * radius) + 4, height = Math.ceil((bottom - top) * radius) + 4;
+  const { draw } = SPRIGS[kind], [left, top, right, bottom] = extent(kind, variant), width = Math.ceil((right - left) * radius) + 4, height = Math.ceil((bottom - top) * radius) + 4;
   const { canvas, context } = makeSurface({ width, height });
   if (look.pale) {
     // A wash over the finished artwork, so the same drawing serves every step of paleness.
     context.drawImage(sprite(kind, variant, radius, { ...look, pale: 0 }).canvas, 0, 0);
-    context.globalCompositeOperation = 'source-atop'; context.fillStyle = `rgb(247 249 244 / ${0.55 * look.pale / PALE_STEPS})`; context.fillRect(0, 0, width, height);
+    const share = look.pale / PALE_STEPS, fill = (operation, style) => { context.globalCompositeOperation = operation; context.fillStyle = style; context.fillRect(0, 0, width, height); };
+    fill('overlay', `rgb(255 255 255 / ${0.55 * share})`); fill('source-over', `rgb(247 249 244 / ${0.42 * share})`);
+    context.globalCompositeOperation = 'destination-in'; context.drawImage(sprite(kind, variant, radius, { ...look, pale: 0 }).canvas, 0, 0);
   } else {
     // Shape and color draw from separate sources, so a sprig keeps its shape in every tone.
     const random = randomSource(`${kind}:${variant}`), colors = randomSource(`${kind}:${variant}:${look.lit}`);
@@ -884,8 +908,52 @@ function sprite(kind, variant, radius, look) {
   return made;
 }
 
+/** How a sprig lies on the stroke. An upright one is mirrored where the stroke runs left. `lean` is the cosine of the heading where that starts. */
+function pose({ spec, heading, rotation, follow, side, toss, radius, lean = 0 }) {
+  const along = follow ? heading : 0, cos = Math.cos(along), sin = Math.sin(along), back = !!spec.upright && cos < lean, off = (spec.off ?? 0) * radius * side;
+  const facing = (cos * LIGHT[1] - sin * LIGHT[0]) * side, share = spec.upright ? 0.5 : 0.5 + facing * 0.9 + Math.sign(facing) * 0.18;
+  return { back, offX: -sin * off, offY: cos * off, rotation: (back ? Math.atan2(-sin, -cos) : along) * (spec.turn ?? 1) + (back ? -rotation : rotation), flipX: back ? -1 : 1, flipY: spec.upright ? 1 : side,
+    lit: spec.lit ?? (toss < share - 0.12 ? 1 : toss < share + 0.12 ? 0 : -1) };
+}
+
+// --- The pointer ---
+
+/** The sprig tip a brush shows at the pointer. */
+const pointerTip = ({ tip, secondTip }) => isSprig(tip) ? tip : secondTip;
+/** The contour of one full sprig, black with a faint white edge. `line` is its width. */
+export function sprigOutline(brush, radius, line) {
+  const tip = pointerTip(brush), { draw, view = 0 } = SPRIGS[tip], [left, top, right, bottom] = extent(tip, view), squash = brush.aspect / 100, pad = Math.ceil(line * 2) + 1;
+  const size = { width: Math.ceil((right - left) * radius) + pad * 2, height: Math.ceil((bottom - top) * radius * squash) + pad * 2 };
+  // A small outline is made larger and then reduced, so the gaps between its leaves stay clear.
+  const times = clamp(Math.ceil(120 / radius), 1, 8), large = { width: size.width * times, height: size.height * times }, width = line * times;
+  const art = makeSurface(large), solid = makeSurface(large), spread = makeSurface(large), contour = makeSurface(large), outline = makeSurface(size), key = `${tip}:${view}`, random = randomSource(key);
+  art.context.translate((pad - left * radius) * times, (pad - top * radius * squash) * times); art.context.scale(radius * times, radius * times * squash);
+  // Colors draw from their own source, as they do in a sprite, so the outline has the shape of the painted sprig.
+  draw(artist(art.context, inks('#808080', { lit: 0, hue: 0, random: randomSource(`${key}:0`) }), random, radius * times), view);
+  // Soft edges inside the artwork would fill the contour with specks.
+  for (let i = 0; i < 4; i++) solid.context.drawImage(art.canvas, 0, 0);
+  for (const [by, color] of [[width * 2, 'rgb(255 255 255 / .75)'], [width, '#000']]) {
+    const { context } = spread;
+    context.globalCompositeOperation = 'source-over'; context.clearRect(0, 0, large.width, large.height);
+    for (let i = 0; i < 16; i++) context.drawImage(solid.canvas, Math.cos((i * TAU) / 16) * by, Math.sin((i * TAU) / 16) * by);
+    context.globalCompositeOperation = 'source-in'; context.fillStyle = color; context.fillRect(0, 0, large.width, large.height);
+    contour.context.drawImage(spread.canvas, 0, 0);
+  }
+  contour.context.globalCompositeOperation = 'destination-out'; contour.context.drawImage(solid.canvas, 0, 0);
+  outline.context.imageSmoothingQuality = 'high'; outline.context.drawImage(contour.canvas, 0, 0, size.width, size.height);
+  return outline.canvas;
+}
+/**
+ * How that contour is turned when the pointer moves toward `heading`, the same way the stroke would turn the sprig.
+ * `back` says it is mirrored. Passing it on keeps a nearly vertical path from flipping it to and fro.
+ */
+export function sprigHeading(brush, heading, back) {
+  return pose({ spec: SPRIGS[pointerTip(brush)], heading, rotation: (brush.angle * Math.PI) / 180, follow: brush.turn === 'follow', side: -1, toss: 0, radius: 1, lean: back ? 0.2 : -0.2 });
+}
+
 // Paleness moves in steps, so a growing sprig is one ready-made sprite.
-const START = 0.26, PALE_STEPS = 4;
+// START is the size of a new sprig and FILLER the largest size of one that fills a gap, as shares of the full size.
+const START = 0.2, PALE_STEPS = 4, FILLER = 0.45;
 /**
  * The growing end of a stroke. A sprig keeps its place and direction from the moment it appears and grows as the stroke
  * moves on, so the newest part is always the small pale tip and lifting the pen leaves the picture as it is. Fully grown
@@ -894,11 +962,12 @@ const START = 0.26, PALE_STEPS = 4;
 export function createSprigs({ length, color, palette, scale: deviceScale }) {
   const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { color, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
   const trackInks = new Map();
-  let growing = [], settled = [], recent = [], last, shown, count = 0, aimed = false, alone = false;
+  let growing = [], settled = [], recent = [], last, shown, count = 0, mains = 0, aimed = false, alone = false;
   /** The share of its full size a sprig has this far from an end of the stroke. */
-  const sizeAt = distance => length ? START + (1 - START) * Math.sin((clamp(distance / length, 0, 1) * Math.PI) / 2) : 1;
-  const currentSize = (item, travel) => alone ? 1 : Math.min(item.start, sizeAt(travel - item.travel));
-  const paleness = scale => clamp((1 - scale) / (1 - START), 0, 1) ** 1.5;
+  const sizeAt = distance => length ? START + (1 - START) * clamp(distance / length, 0, 1) ** 0.8 : 1;
+  const grownShare = (item, travel) => alone ? 1 : Math.min(item.start, sizeAt(travel - item.travel));
+  const currentSize = (item, travel) => Math.min(grownShare(item, travel), item.filler ? FILLER : 1);
+  const paleness = scale => clamp((1 - scale) / (1 - START), 0, 1) ** 2.2;
 
   /** Place a sprig. `at` is its point on the stroke and x, y the point it was scattered to. `gap` is the longest stem to the one before. */
   function add(sprig) {
@@ -911,15 +980,9 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
     // The first sprig has no direction until the stroke reaches the next one.
     if (distance && !aimed) { aimed = true; last.heading = heading; for (const item of growing) item.heading = heading; }
     growing.push({ ...sprig, spec: SPRIGS[tip], variant, heading, from: distance && distance <= gap && last.tip === tip ? last : null,
-      side: count % 2 ? 1 : -1, toss: random(), start: sizeAt(travel) });
+      side: sprig.filler ? (mains % 2 ? 1 : -1) : mains++ % 2 ? 1 : -1, toss: random(), start: sizeAt(travel) });
     count++; shown = undefined;
     if (distance || !last) last = { at, heading, travel, tip };
-  }
-  function pose({ spec, heading, rotation, follow, side, toss, radius }) {
-    const along = follow ? heading : 0, cos = Math.cos(along), sin = Math.sin(along), back = spec.upright && cos < 0, off = (spec.off ?? 0) * radius * side;
-    const facing = (cos * LIGHT[1] - sin * LIGHT[0]) * side, share = spec.upright ? 0.5 : 0.5 + facing * 0.9 + Math.sign(facing) * 0.18;
-    return { offX: -sin * off, offY: cos * off, rotation: (back ? Math.atan2(-sin, -cos) : along) * (spec.turn ?? 1) + (back ? -rotation : rotation), flipX: back ? -1 : 1, flipY: spec.upright ? 1 : side,
-      lit: spec.lit ?? (toss < share - 0.12 ? 1 : toss < share + 0.12 ? 0 : -1) };
   }
   /** How much the artwork is scaled along and across. A rigid piece narrows but keeps its length, so it still reaches the one before. */
   const stretch = ({ spec, start, squash }, scale) => spec.rigid ? [start, mix(scale, start, 0.5) * squash] : [scale, scale * squash];
@@ -930,8 +993,8 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
   }
   /** The area a sprig and its stem cover. A sprig only grows, but the first one can still turn, so the area it had before counts too. */
   function cover(item, travel) {
-    const { spec, radius, glow, from, area } = item, { offX, offY, rotation, flipX, flipY } = pose(item), [long, wide] = stretch(item, currentSize(item, travel));
-    const cos = Math.cos(rotation), sin = Math.sin(rotation), edge = glow * 2 + 3 / deviceScale, [left, top, right, bottom] = spec.box, xs = [], ys = [];
+    const { spec, tip, variant, radius, glow, from, area } = item, { offX, offY, rotation, flipX, flipY } = pose(item), [long, wide] = stretch(item, currentSize(item, travel));
+    const cos = Math.cos(rotation), sin = Math.sin(rotation), edge = glow * 2 + 3 / deviceScale, [left, top, right, bottom] = extent(tip, variant), xs = [], ys = [];
     for (const u of [left, right]) for (const v of [top, bottom]) {
       const along = u * flipX * radius * long, across = v * flipY * radius * wide;
       for (const pad of [-edge, edge]) { xs.push(item.x + offX + along * cos - across * sin + pad); ys.push(item.y + offY + along * sin + across * cos + pad); }
@@ -977,7 +1040,7 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
     context.restore();
   }
   function draw(context, item, travel) {
-    const scale = currentSize(item, travel), pale = paleness(scale), { radius, hue, alpha } = item, { offX, offY, rotation, flipX, flipY, lit } = pose(item);
+    const scale = currentSize(item, travel), pale = paleness(grownShare(item, travel)), { radius, hue, alpha } = item, { offX, offY, rotation, flipX, flipY, lit } = pose(item);
     drawTrack(context, item, scale, pale);
     // Small sprigs have their own artwork at half the size, because shrinking the full one blurs its lines away.
     const wanted = clamp(radius * deviceScale, 4, 360), drawn = Math.ceil((scale < 0.56 ? wanted / 2 : wanted) / 4) * 4;

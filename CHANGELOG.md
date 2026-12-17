@@ -2,6 +2,11 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.21.0] - Unreleased
+
+- Sprig brushes grow more gradually. A vine starts as a thin, pale shoot at the pointer and fills out over about five brush sizes. The Taper setting changes the distance.
+- With a sprig brush the pointer is the outline of a sprig instead of a circle. It turns with the stroke and follows brush size, tip size and zoom.
+
 ## [0.20.0] - Unreleased
 
 - Drawing stays quick on large pictures with many layers. Starting and finishing a stroke no longer copies or compares every layer, and only the painted area is redrawn. Saving a recovery copy no longer interrupts drawing.
