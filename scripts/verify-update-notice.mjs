@@ -30,6 +30,25 @@ function installFakeBridge(options) {
   };
 }
 
+// Holds only the timers of an hour or more, so a test can jump ahead. Short timers and frames stay
+// real: Playwright's clock also replaces requestAnimationFrame, and under load it can stop calling it.
+function installLongTimers() {
+  const { setTimeout: start, clearTimeout: stop } = window;
+  const held = new Map();
+  let now = 0, next = -1;
+  window.setTimeout = (callback, delay, ...args) => {
+    if (!(delay >= 3600000)) return start.call(window, callback, delay, ...args);
+    held.set(next, { at: now + delay, run: () => callback(...args) });
+    return next--;
+  };
+  window.clearTimeout = id => { if (!held.delete(id)) stop.call(window, id); };
+  // Like a computer waking up: every timer that is due runs once.
+  window.__jump = hours => {
+    now += hours * 3600000;
+    for (const [id, timer] of [...held]) if (timer.at <= now && held.delete(id)) timer.run();
+  };
+}
+
 // The update notice, button, dialog, File menu item, About and Settings.
 export async function verifyUpdateNotice(page, check) {
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -205,7 +224,7 @@ export async function verifyUpdateNotice(page, check) {
   }
 }
 
-// Fresh pages with a fake clock: the 4 hour check, Settings turning it off, and the reopened app after a failed install start.
+// Fresh pages with held long timers: the 4 hour check, Settings turning it off, and the reopened app after a failed install start.
 async function verifyAutomaticChecks(page, check) {
   const url = page.url();
   const open = async options => {
@@ -213,7 +232,7 @@ async function verifyAutomaticChecks(page, check) {
     const fresh = await context.newPage();
     fresh.once('close', () => { void context.close(); });
     await fresh.addInitScript(installFakeBridge, options);
-    if (options.clock !== false) await fresh.clock.install({ time: 0 });
+    await fresh.addInitScript(installLongTimers);
     await fresh.goto(url);
     await fresh.waitForFunction(checksOff => window.paintApp && (checksOff || window.__update.checks > 0), Boolean(options.checksOff));
     return fresh;
@@ -224,22 +243,23 @@ async function verifyAutomaticChecks(page, check) {
     await fresh.locator('#dialog[open] .update-prompt').waitFor({ timeout: 3000 });
     await fresh.locator('#dialog-cancel').click(); await frame();
     const checks = () => fresh.evaluate(() => window.__update.checks);
+    const jump = hours => fresh.evaluate(hours => window.__jump(hours), hours);
     const first = await checks();
     await fresh.evaluate(() => { window.__update.answer = { current: '0.16.0', available: true, canDownload: true, canInstall: false, version: '0.19.0' }; });
-    await fresh.clock.fastForward('03:59:00'); await frame();
+    await jump(3.98); await frame();
     const early = await checks();
-    await fresh.clock.fastForward('00:02:00'); await frame();
+    await jump(0.03); await frame();
     const later = await fresh.evaluate(() => ({ checks: window.__update.checks, dialog: document.querySelector('dialog[open]') !== null, title: document.querySelector('#update-available').title, hidden: document.querySelector('#update-available').hidden }));
     check('The app checks again after 4 hours, only shows the button, and opens no dialog', first === 1 && early === 1 && later.checks === 2 && !later.dialog && !later.hidden && later.title.includes('0.19.0'), { first, early, later });
-    await fresh.clock.fastForward('12:00:00'); await frame();
+    await jump(12); await frame();
     check('A long sleep leads to one check, not a pile of them', await checks() === 3);
     await fresh.locator('[data-action="settings"]').click(); await frame();
     await fresh.locator('#dialog input[name="updates"]').uncheck(); await fresh.locator('#dialog button[type="submit"]').click(); await frame();
-    await fresh.clock.fastForward('09:00:00'); await frame();
+    await jump(9); await frame();
     const off = await checks();
     await fresh.locator('[data-action="settings"]').click(); await frame();
     await fresh.locator('#dialog input[name="updates"]').check(); await fresh.locator('#dialog button[type="submit"]').click(); await frame();
-    await fresh.clock.fastForward('04:00:01'); await frame();
+    await jump(4.01); await frame();
     check('Settings turns the 4 hour check off, and on again', off === 3 && await checks() === 4, { off });
   } finally { await fresh.close(); }
   await verifyCloseDuringUpdate(open, check);
@@ -257,7 +277,7 @@ async function verifyAutomaticChecks(page, check) {
 
 // The close that Update and restart asks for must ask the unsaved question and lose nothing, whatever is open.
 async function verifyCloseDuringUpdate(open, check) {
-  const fresh = await open({ answer: NEWER, clock: false });
+  const fresh = await open({ answer: NEWER });
   try {
     const frame = () => fresh.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await fresh.locator('#dialog[open] .update-prompt').waitFor({ timeout: 3000 });

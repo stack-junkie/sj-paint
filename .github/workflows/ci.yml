@@ -75,6 +75,7 @@ jobs:
           node --test scripts/windows-generation-capacity.test.mjs scripts/managed-generation-preflight.test.mjs scripts/managed-ai-test-profile.test.mjs
       - run: npm run build
       - name: Headless drawing workflows
+        timeout-minutes: 25
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

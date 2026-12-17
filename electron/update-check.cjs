@@ -24,7 +24,7 @@ function isStoreManaged(runtime = process) {
 }
 
 // canInstall is an async question: can this copy install the setup package from inside the app?
-function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false, canInstall = async () => false }) {
+function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManaged = false, canInstall = async () => false, platform = process.platform }) {
   let packages = [], pending = null;
   async function read() {
     const response = await fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
@@ -35,7 +35,7 @@ function createUpdateCheck({ fetch, currentVersion, timeoutMs = 8000, storeManag
     if (!version || release.draft || release.prerelease || typeof release.html_url !== 'string' || !RELEASE_PAGE.test(release.html_url) ||
         !release.html_url.endsWith(`/v${version.join('.')}`)) throw new Error('The release list answer was not understood.');
     const available = isNewer(release.tag_name, currentVersion);
-    packages = available ? releasePackages(release, version.join('.')) : [];
+    packages = available ? releasePackages(release, version.join('.'), platform) : [];
     const installable = available && Boolean(setupPackage(packages)) && await canInstall().catch(() => false);
     return { current: currentVersion, available, version: version.join('.'), canDownload: packages.length > 0, canInstall: installable };
   }

@@ -109,13 +109,14 @@ test('a store install never checks for or offers a downloaded installer', async 
 
 test('the update can be installed in the app only where the installer says so and the release has the setup package', async () => {
   const setupAsset = packageAsset(), zipAsset = packageAsset('windows-x64.zip');
-  const run = async (assets, canInstall) => (await createUpdateCheck({ currentVersion: '0.16.0', canInstall,
+  const run = async (assets, canInstall, platform = 'win32') => (await createUpdateCheck({ currentVersion: '0.16.0', canInstall, platform,
     fetch: async () => answer(release('v0.17.0', { assets })) }).check());
   const yes = async () => true;
   assert.equal((await run([setupAsset, zipAsset], yes)).canInstall, true);
   assert.equal((await run([zipAsset], yes)).canInstall, false);
   assert.equal((await run([setupAsset], async () => false)).canInstall, false);
   assert.equal((await run([setupAsset], undefined)).canInstall, false);
-  const same = await createUpdateCheck({ currentVersion: '0.17.0', canInstall: yes, fetch: async () => answer(release('v0.17.0', { assets: [setupAsset] })) }).check();
+  assert.equal((await run([setupAsset, zipAsset], yes, 'linux')).canInstall, false);
+  const same = await createUpdateCheck({ currentVersion: '0.17.0', canInstall: yes, platform: 'win32', fetch: async () => answer(release('v0.17.0', { assets: [setupAsset] })) }).check();
   assert.equal(same.canInstall, false);
 });
