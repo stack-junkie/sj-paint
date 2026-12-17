@@ -2,12 +2,12 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.21.0] - Unreleased
+## [0.21.0] - 2026-12-17
 
 - Sprig brushes grow more gradually. A vine starts as a thin, pale shoot at the pointer and fills out over about five brush sizes. The Taper setting changes the distance.
 - With a sprig brush the pointer is the outline of a sprig instead of a circle. It turns with the stroke and follows brush size, tip size and zoom.
 
-## [0.20.0] - Unreleased
+## [0.20.0] - Included in 0.21.0
 
 - Drawing stays quick on large pictures with many layers. Starting and finishing a stroke no longer copies or compares every layer, and only the painted area is redrawn. Saving a recovery copy no longer interrupts drawing.
 - Brush textures no longer repeat in a grid. Cracks, stone, clouds and wood change across the picture, and pressure and speed change how much of a texture shows. Streaky brushes follow the stroke. Bricks, weaves and dithers keep their pattern. Custom brushes keep their settings, but their textures look different.
@@ -23,20 +23,20 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Leftover temporary files from an interrupted recovery save are removed.
 - Updated packaging tools to clear known security advisories.
 
-## [0.19.0] - Unreleased
+## [0.19.0] - Included in 0.21.0
 
 - Added local drawing recovery on Windows and Linux. Restore an interrupted drawing as an unsaved layered project, keep a copy for later or delete a specific copy. Settings can turn off automatic recovery.
 - Settings now remembers a starting tool, brush, colors and drawing options. Save the current setup as defaults or reset to the original choices.
 - SJ Palette shows eight recent colors with options to clear or disable color history.
 
-## [0.18.0] - Unreleased
+## [0.18.0] - Included in 0.21.0
 
 - Added 58 adjustments and filters for tone, color, blur, retouching, transforms, distortion, art and texture. All 77 effects have individual icons and can be pinned to either shortcut bar.
 - Search SJ Paint tools and Customize shortcuts by task or name and narrow the list by group. The eight default shortcuts stay the same.
 - Sample a color or place a distortion center in the preview. Inspect fine detail at actual pixel size, reset the controls or reuse the last settings for a filter.
 - Apply a filter to a layer copy and hide the original in one undo step. Large filters run in the background and can be canceled. Filters respect selection boundaries and alpha lock.
 
-## [0.17.1] - Unreleased
+## [0.17.1] - Included in 0.21.0
 
 - New layered drawings default to .sjpaint. Exporting a flattened image or a Paint file without SJ layer settings keeps unsaved work open. Both warnings offer Save .sjpaint.
 - Smudge keeps opaque paint opaque. Mirrored Splatter strokes match on both sides.
@@ -48,7 +48,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Brush search keeps Home and End in the search field. Down focuses the first result. Removing the last favorite keeps focus in the picker.
 - Updated Electron, electron-builder and the archive reader used by local AI setup.
 
-## [0.17.0] - Unreleased
+## [0.17.0] - Included in 0.21.0
 
 - SJ tool badges now use the Stack Junkie website logo.
 - Click the width or height in the status bar to resize the canvas in pixels. Enter applies both dimensions in one undo step. Esc cancels.
