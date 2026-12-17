@@ -7,6 +7,9 @@ const { pipeline } = require('node:stream/promises');
 // The GitHub project that publishes releases.
 const REPOSITORY = 'stack-junkie/sj-paint';
 
+// Every folder a download makes starts with this, so a later clean-up can tell its own folders apart.
+const FOLDER_PREFIX = 'SJ Paint Update-';
+
 const formats = {
   win32: [['Windows setup', 'windows-x64-setup.exe'], ['Portable ZIP', 'windows-x64.zip']],
   linux: [['Debian / Ubuntu', 'linux-amd64.deb'], ['Portable tar.gz', 'linux-x64.tar.gz']],
@@ -46,7 +49,7 @@ async function downloadPackage(asset, { fetch, downloads, signal, progress }) {
     await response.body?.cancel();
     throw new Error('The download failed.');
   }
-  const folder = await fs.mkdtemp(path.join(downloads, 'SJ Paint Update-'));
+  const folder = await fs.mkdtemp(path.join(downloads, FOLDER_PREFIX));
   const partial = path.join(folder, 'download.part');
   const file = path.join(folder, asset.name);
   let created = false;
@@ -83,4 +86,4 @@ async function downloadPackage(asset, { fetch, downloads, signal, progress }) {
   }
 }
 
-module.exports = { releasePackages, downloadPackage, REPOSITORY };
+module.exports = { releasePackages, downloadPackage, REPOSITORY, FOLDER_PREFIX };

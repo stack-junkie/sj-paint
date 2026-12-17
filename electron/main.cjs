@@ -13,21 +13,34 @@ const { suggestedName } = require('./suggested-name.cjs');
 const { createQuitCoordinator } = require('./quit-coordinator.cjs');
 const { createUpdateCheck, isStoreManaged } = require('./update-check.cjs');
 const { downloadPackage } = require('./update-download.cjs');
+const { createUpdateInstaller, FAILED_ARGUMENT } = require('./update-install.cjs');
 const PROJECT = require('../src/project-format.json');
 
 app.setName(PROJECT.productName);
-const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion(), storeManaged: isStoreManaged() });
+const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), currentVersion: app.getVersion(), storeManaged: isStoreManaged(), canInstall: () => updateInstaller.supported() });
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
 const MAX_BYTES = 64 * 1024 * 1024;
 const recovery = createRecoveryStore(app.getPath('userData'), MAX_BYTES);
+// Setup programs for in-app updates live in their own folder under the app's data, never in Downloads.
+const updateInstaller = createUpdateInstaller({
+  platform: process.platform, arch: process.arch, isPackaged: app.isPackaged, storeManaged: isStoreManaged(), execPath: process.execPath,
+  updatesDir: path.join(app.getPath('userData'), 'updates'),
+  exists: file => fs.access(file).then(() => true, () => false),
+  download: (asset, options) => downloadPackage(asset, { fetch: (...args) => fetch(...args), ...options }),
+  spawn: (...args) => require('node:child_process').spawn(...args),
+  // Keep the flags this copy was started with (profile, hidden), and add the failure flag.
+  relaunch: options => app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== FAILED_ARGUMENT), ...options.args] }),
+  closeWindow() { if (!mainWindow || mainWindow.isDestroyed()) throw new Error('No window to close.'); mainWindow.close(); },
+});
 const entry = path.resolve(__dirname, '../dist/index.html');
 const entryUrl = pathToFileURL(entry).href;
 const hidden = process.argv.includes('--hidden');
 let mainWindow;
 let dialogBusy = false;
 let updateDownload = null;
+let installFailureReported = false;
 let closeRequest = null;
 const fileTargets = new FileTargets();
 const saveFile = createFileSaver({ getWindow: () => mainWindow, dialog, fileTargets });
@@ -196,6 +209,27 @@ function registerHandlers() {
   handle('check-for-update', () => updateCheck.check());
   handle('update-managed-by-store', () => updateCheck.storeManaged);
   handle('cancel-update', () => { updateDownload?.abort(); });
+  // The renderer only asks. The release, the file, the folder and the process are all chosen here.
+  handle('install-update', async (...args) => {
+    if (args.length || updateCheck.storeManaged || updateDownload) return 'failed';
+    const controller = updateDownload = new AbortController(), owner = mainWindow;
+    try {
+      return await updateInstaller.install({
+        packages: updateCheck.packages(),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)]),
+        progress(percent) { if (!owner.isDestroyed()) owner.webContents.send('paint:update-progress', percent); },
+      });
+    } finally {
+      updateDownload = null;
+    }
+  });
+  // True once, when this copy was started again because the setup program could not be started.
+  // A reload of the window asks again and gets false.
+  handle('update-install-failed', () => {
+    const failed = process.argv.includes(FAILED_ARGUMENT) && !installFailureReported;
+    installFailureReported = true;
+    return failed;
+  });
   handle('download-update', async () => {
     const choices = updateCheck.packages(), owner = mainWindow;
     if (updateCheck.storeManaged || updateDownload || !choices.length) return 'failed';
@@ -256,7 +290,7 @@ function registerHandlers() {
         !closeRequest || closeRequest.owner !== mainWindow || closeRequest.requestId !== request.requestId || closeRequest.finalizing) {
       throw new Error('Invalid or expired close request.');
     }
-    if (!request.allow) { closeRequest = null; return false; }
+    if (!request.allow) { closeRequest = null; updateInstaller.cancel(); return false; }
     const pending = closeRequest;
     pending.finalizing = true;
     // Retry normal close. The renderer must independently allow beforeunload
@@ -279,11 +313,17 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   const owner = mainWindow;
+  // A reload or navigation ends an install that has not finished, and so does a sign-out or shutdown.
+  owner.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) void updateInstaller.cancel();
+  });
+  for (const name of ['query-session-end', 'session-end']) owner.on(name, () => { void updateInstaller.cancel(); });
   owner.webContents.on('did-navigate', () => {
     if (owner === mainWindow) recovery.startSession();
   });
   owner.webContents.on('render-process-gone', () => {
     if (owner !== mainWindow) return;
+    void updateInstaller.cancel();
     void localAi.releaseOwned();
   });
   let closeIntent = false;
@@ -297,12 +337,14 @@ function createWindow() {
     if (!requestedClose) return;
     // A newer edit can veto the final retry. Retire its nonce without starting
     // another prompt; the user may request close again for the newer document.
-    if (closeRequest?.finalizing) { closeRequest = null; return; }
-    if (dialogBusy || closeRequest) return;
+    // A close that cannot ask its question, or is vetoed again, never installs.
+    if (closeRequest?.finalizing) { closeRequest = null; updateInstaller.cancel(); return; }
+    if (dialogBusy || closeRequest) { updateInstaller.cancel(); return; }
     closeRequest = { owner, requestId: randomUUID(), finalizing: false };
     owner.webContents.send('paint:close-requested', closeRequest.requestId);
   });
   owner.on('closed', () => {
+    updateInstaller.windowClosed();
     updateDownload?.abort();
     void fontCatalog.cancel();
     void displayMetrics.cancel();
@@ -330,6 +372,7 @@ app.whenReady().then(() => {
     } });
   });
   registerHandlers();
+  void updateInstaller.cleanup();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
@@ -345,7 +388,12 @@ app.on('before-quit', event => {
 });
 // A dirty renderer can still veto app.quit after before-quit. Retire the AI
 // owners only after every window accepted closure; Cancel must leave them usable.
-aiQuit = createQuitCoordinator({ shutdown: () => localAi.shutdown(), requestQuit: () => app.quit(),
+// The setup program starts only after the window has closed and the local AI is shut down, as the last step before exit.
+aiQuit = createQuitCoordinator({ shutdown: async () => {
+  const result = await localAi.shutdown();
+  if (result?.ok) await updateInstaller.launch();
+  return result;
+}, requestQuit: () => app.quit(),
   reportFailure: result => console.error('Local worker cleanup is unresolved; application exit remains blocked.', result?.error) });
 app.on('will-quit', aiQuit.willQuit);
 app.once('quit', () => { app.removeListener('will-quit', aiQuit.willQuit); aiQuit.dispose(); });

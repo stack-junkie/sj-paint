@@ -2,6 +2,13 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.23.0] - Unreleased
+
+- File has Check for updates, and About has a button for the same check. Both say when the app is up to date, when a newer version exists and when the check failed.
+- The app checks again every 4 hours while it is open. Only the check at startup can open a dialog. Settings turns all automatic checks off.
+- An Update available button stays at the right end of the menu bar while a newer version is known. Remind me later closes only the dialog, and a manual check shows a skipped version again.
+- On the installed Windows version, Update and restart downloads and verifies the setup program, asks about unsaved drawings, installs the update and opens the new version. Canceling any step leaves the app and the drawing as they were. The portable version and Linux keep the verified download.
+
 ## [0.22.0] - Unreleased
 
 - Gaps in organic brush textures such as paper, clouds, cracks, stone and wood fill in as you paint over them. Every stroke, and every time a stroke goes back over itself, puts the texture in a new place. Bricks, weaves, halftone and other regular designs stay lined up.

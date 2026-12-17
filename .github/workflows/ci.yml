@@ -75,6 +75,7 @@ jobs:
           node --test scripts/windows-generation-capacity.test.mjs scripts/managed-generation-preflight.test.mjs scripts/managed-ai-test-profile.test.mjs
       - run: npm run build
       - name: Headless drawing workflows
+        timeout-minutes: 25
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -143,6 +144,11 @@ jobs:
       - name: Build Windows installer from verified app
         if: runner.os == 'Windows'
         run: npm run installer:windows
+      - name: Verify the in-app update with the built installer
+        if: runner.os == 'Windows'
+        env:
+          SJ_PAINT_TEST_INSTALL: '1'
+        run: node scripts/verify-windows-update.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows'
         with:

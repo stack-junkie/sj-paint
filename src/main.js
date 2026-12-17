@@ -58,7 +58,7 @@ const toolBtn=(id,title,img=id)=>`<button type="button" data-tool="${id}" title=
 
 $('#app').innerHTML=`
   <header class="titlebar"><span class="appmark">${icon('palette',16)}</span><span id="title">Untitled - ${PROJECT.productName}</span><span class="title-spacer"></span><span class="platform-label">${PROJECT.shortName}</span></header>
-  <nav class="menubar" aria-label="Main menu"><button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="view">View</button><button data-menu="ai">AI</button><button data-menu="sj" title="Every SJ Paint tool"><span class="sj-badge" aria-hidden="true">SJ</span>SJ Paint tools</button><span class="divider"></span>${btn('save','Save (Ctrl+S)','save')}${btn('undo','Undo (Ctrl+Z)')}${btn('redo','Redo (Ctrl+Y)')}<span class="divider" id="sj-quick-divider" hidden></span><span class="sj-quick" id="sj-quick" role="group" aria-label="Quick SJ Paint tools"></span><span class="grow"></span>${btn('settings','Settings')}</nav>
+  <nav class="menubar" aria-label="Main menu"><button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="view">View</button><button data-menu="ai">AI</button><button data-menu="sj" title="Every SJ Paint tool"><span class="sj-badge" aria-hidden="true">SJ</span>SJ Paint tools</button><span class="divider"></span>${btn('save','Save (Ctrl+S)','save')}${btn('undo','Undo (Ctrl+Z)')}${btn('redo','Redo (Ctrl+Y)')}<span class="divider" id="sj-quick-divider" hidden></span><span class="sj-quick" id="sj-quick" role="group" aria-label="Quick SJ Paint tools"></span><span class="grow"></span><button type="button" class="update-available" id="update-available" data-action="update-open" hidden>Update available</button>${btn('settings','Settings')}</nav>
   <section class="toolbar" aria-label="Drawing tools">
     <div class="toolgroup selection-group"><div class="group-content"><div class="split"><button data-tool="select" class="large" title="Rectangular selection" aria-label="Rectangular selection">${icon('select',26)}</button><button data-menu="selection" class="split-arrow" title="Selection options" aria-label="Selection options">⌄</button></div></div><span class="group-label">Selection</span></div>
     <div class="toolgroup image-group"><div class="group-content image-tools">${btn('crop','Crop','crop')}${btn('rotate-menu','Rotate','rotate')}${btn('flip-menu','Flip','flip')}${btn('resize','Resize and skew','resize')}${btn('remove-background','Remove background','remove-background')}</div><span class="group-label">Image</span></div>
@@ -892,15 +892,34 @@ const actions={
   collapse:()=>{document.body.classList.toggle('collapsed');$('.collapse-tools').textContent=document.body.classList.contains('collapsed')?'⌄':'⌃';},
   bold:()=>{state.bold=!state.bold;styleText();updateToolState();},italic:()=>{state.italic=!state.italic;styleText();updateToolState();},underline:()=>{state.underline=!state.underline;styleText();updateToolState();},strikethrough:()=>{state.strikethrough=!state.strikethrough;styleText();updateToolState();},'commit-text':commitText,
   properties:async()=>{if(await imageProperties({doc,fileInfo:currentFileInformation(),dialog,getDisplayMetrics:window.paintDesktop?.primaryDisplayMetrics,units:state.measurementUnits,onUnitsChange:units=>{state.measurementUnits=units;}}))fit();},
-  'update-download':downloadUpdate,
-  'update-dismiss':()=>{const version=$('#update-notice').dataset.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;},
-  about:()=>dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>`,'Close',null,null),
-  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for a newer version when the app starts</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+  'update-download':startUpdate,
+  'update-dismiss':()=>{$('#update-notice').hidden=true;},
+  'update-skip':()=>{const version=updateInfo?.version;if(version)localStorage.setItem('sj-update-dismissed',version);$('#update-notice').hidden=true;refreshUpdateButton();},
+  'update-open':openUpdateDialog,
+  'check-for-updates':checkForUpdatesFromMenu,
+  about:()=>{
+    const checks=Boolean(window.paintDesktop?.checkForUpdate);
+    const pending=dialog(PROJECT.shortName,`<div class="about-paint"><img src="${appLogo}" width="84" height="84" alt=""><p>Version ${VERSION}</p><p>SJ Paint is a Stack-Junkie.com project</p></div>${checks?'<div class="about-update"><button type="button" id="about-check">Check for updates</button><span id="about-update-result" role="status"></span><button type="button" id="about-update-open" class="accent" hidden>See the update</button></div>':''}`,'Close',null,null);
+    if(checks){
+      const check=$('#about-check'),out=$('#about-update-result'),open=$('#about-update-open');
+      open.onclick=safe(openUpdateDialog);
+      check.onclick=safe(async()=>{
+        check.disabled=true;open.hidden=true;out.textContent='Checking…';
+        const found=await checkForUpdates({manual:true});
+        check.disabled=false;
+        if(!out.isConnected)return;
+        out.textContent=updateMessage(found);
+        open.hidden=!(found?.available&&!found.storeManaged);
+      });
+    }
+    return pending;
+  },
+  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for newer versions automatically</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
     if(recovery)$('#review-recovery').onclick=()=>{ $('#dialog-cancel').click(); void recoveryDialog(); };
     const savePreferences=preferences.configure($('#dialog form'));
     const now=$('#update-check-now');
     if(now){
-      $('#update-get').onclick=safe(downloadUpdate);
+      $('#update-get').onclick=safe(startUpdate);
       if(downloadingUpdate)updateStatus($('#update-text').textContent,true);
       now.onclick=safe(async()=>{
         now.disabled=true;
@@ -910,12 +929,13 @@ const actions={
         const found=await checkForUpdates({manual:true});
         now.disabled=false;
         if(!out.isConnected||downloadingUpdate)return;
-        out.textContent=found===null?'The check did not work. Try again later.':!found.available?`Version ${found.current} is up to date.`:
-          found.canDownload?`Version ${found.version} is available.`:'No verified package is available for this system.';
+        out.textContent=updateMessage(found);
+        $('#update-get').textContent=found?.canInstall?'Update and restart':'Download';
         $('#update-get').hidden=!found?.canDownload;
       });
     }
     const v=await pending;if(v&&!storeUpdates&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
+    if(v&&!storeUpdates)scheduleUpdateChecks();
     savePreferences(v);
     if(v&&recovery)recovery.setEnabled('recovery' in v);
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},
@@ -928,7 +948,7 @@ const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||v
 const menus={
   ai:[['Remove background','remove-background'],['Object select','object-select'],null,...Object.values(releaseCapabilities.generation).map(value=>[value.title,value.action]),null,['Set up local AI','ai-setup']],
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
-  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['About SJ Paint','about']],
+  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
   view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
@@ -936,9 +956,24 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
-// The notice and Settings share one download. Closing Settings leaves it visible.
-let downloadingUpdate=false;
+const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
+// The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
+// progress and results only; the Update available button is what says a newer version exists.
+let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
+const UPDATE_INTERVAL=4*60*60*1000;
+const UPDATE_CHECK_FAILED='The check did not work. Check your connection and try again.';
+function updateMessage(found){
+  if(!found)return UPDATE_CHECK_FAILED;
+  if(found.storeManaged)return 'The store updates this app.';
+  if(!found.available)return `SJ Paint ${found.current} is up to date.`;
+  return found.canDownload?`Version ${found.version} is available. You have ${found.current}.`:`Version ${found.version} is available. No verified package for this system yet.`;
+}
+const skippedUpdate=()=>localStorage.getItem('sj-update-dismissed');
+function refreshUpdateButton(){
+  const button=$('#update-available'),info=updateInfo,show=Boolean(info?.available&&!info.storeManaged&&info.version!==skippedUpdate());
+  button.hidden=!show;
+  if(show){const label=`Update available: ${PROJECT.shortName} ${info.version}`;button.title=label;button.setAttribute('aria-label',label);}
+}
 function updateStatus(message,canDownload){
   $('#update-text').textContent=message;
   const result=$('#update-check-result');
@@ -947,55 +982,82 @@ function updateStatus(message,canDownload){
   if(check)check.disabled=downloadingUpdate;
   for(const button of document.querySelectorAll('[data-action="update-download"],#update-get')){
     button.hidden=!canDownload;
-    button.textContent=downloadingUpdate?'Cancel':'Download';
+    button.textContent=downloadingUpdate?'Cancel':updateInfo?.canInstall?'Update and restart':'Download';
   }
   $('[data-action="update-dismiss"]').hidden=downloadingUpdate;
 }
-async function downloadUpdate(){
+async function startUpdate(){
   const bridge=window.paintDesktop;
   if(downloadingUpdate)return bridge.cancelUpdate();
+  const info=updateInfo;
+  if(!info?.available)return;
+  // Only the desktop app decides what to fetch, where to put it and whether to run it.
+  const install=Boolean(info.canInstall&&bridge.installUpdate),version=info.version;
   downloadingUpdate=true;
-  const notice=$('#update-notice'),version=notice.dataset.version;
-  notice.hidden=false;
-  updateStatus('Choose an update package.',true);
-  const unsubscribe=bridge.onUpdateProgress(percent=>updateStatus(`Downloading SJ Paint ${version}… ${percent}%`,true));
+  $('#update-notice').hidden=false;
+  updateStatus(install?`Downloading SJ Paint ${version}… 0%`:'Choose an update package.',true);
+  const unsubscribe=bridge.onUpdateProgress(percent=>{
+    const closing=install&&percent>=100;
+    updateStatus(closing?`Closing SJ Paint to install ${version}…`:`Downloading SJ Paint ${version}… ${percent}%`,!closing);
+  });
   let result;
-  try{result=await bridge.downloadUpdate();}catch{result='failed';}
+  try{result=await(install?bridge.installUpdate():bridge.downloadUpdate());}catch{result='failed';}
   finally{unsubscribe();downloadingUpdate=false;}
-  if(result==='saved')updateStatus('Verified and saved in Downloads. Close SJ Paint before installing.',false);
-  else if(result==='canceled')updateStatus(`Download canceled. Version ${version} is available.`,true);
-  else updateStatus('Could not download or verify the update. Try again.',true);
+  if(result==='saved')updateStatus('Verified and saved in Downloads. Save your work, close SJ Paint, then install or extract the package you chose.',false);
+  else if(result==='canceled')updateStatus(`Update canceled. Version ${version} is available.`,true);
+  else updateStatus(install?'Could not download, verify or start the update. Try again.':'Could not download or verify the update. Try again.',true);
 }
 const updateCheckOn=()=>localStorage.getItem('sj-update-check')!=='off';
-async function promptForUpdate(found){
+async function promptForUpdate(found,{startup=false}={}){
   // A slow startup check must not replace an open dialog or interrupt a stroke.
-  if(activeDialog||document.querySelector('dialog[open]')||fileOperation||menuAnchor||
-    activePointerId!==null||textEditor||pendingShape||curve||polygon.length)return;
-  const choice=await dialog('SJ Paint update available',
-    `<div class="update-prompt">SJ Paint ${esc(found.version)} is available. You have ${esc(found.current)}.
-      <p class="hint">Download and verify the update now, or get it later from Settings.</p></div>`,
-    'Download update','Skip this version','Remind me later');
-  if(choice?.alternate)actions['update-dismiss']();
-  else if(choice)await downloadUpdate();
-  else $('#update-notice').hidden=true;
+  if(startup&&(activeDialog||document.querySelector('dialog[open]')||fileOperation||menuAnchor||
+    activePointerId!==null||textEditor||pendingShape||curve||polygon.length))return;
+  const how=found.canInstall?'SJ Paint will download and verify the update, ask about any unsaved drawing, then close, install it and open the new version.':
+    found.canDownload?'Download and verify the update now. It is saved in Downloads, and SJ Paint tells you what to do next.':'No verified package is available for this system yet.';
+  const body=`<div class="update-prompt">SJ Paint ${esc(found.version)} is available. You have ${esc(found.current)}.<p class="hint">${how}</p></div>`;
+  const choice=found.canDownload?await dialog('SJ Paint update available',body,found.canInstall?'Update and restart':'Download update','Skip this version','Remind me later'):
+    await dialog('SJ Paint update available',body,'Close','Skip this version',null);
+  if(choice?.alternate)actions['update-skip']();
+  else if(choice&&found.canDownload)await startUpdate();
 }
-async function checkForUpdates({manual=false,startup=false}={}){
-  if(downloadingUpdate||!window.paintDesktop?.checkForUpdate)return null;
+// The Update available button and the File menu result both open the same dialog.
+async function openUpdateDialog(){
+  const found=updateInfo;
+  if(!found?.available)return;
+  if(downloadingUpdate){$('#update-notice').hidden=false;return;}
+  await promptForUpdate(found);
+}
+async function checkForUpdates({manual=false,startup=false,automatic=false}={}){
+  const bridge=window.paintDesktop;
+  if(!bridge?.checkForUpdate)return null;
+  if(downloadingUpdate)return updateInfo;
   let found;
-  try{found=await window.paintDesktop.checkForUpdate();}catch{return null;}
-  if(downloadingUpdate||!found||typeof found.version!=='string'||!/^\d+\.\d+\.\d+$/.test(found.version))return null;
+  try{found=await bridge.checkForUpdate();}catch{return null;}
+  if(downloadingUpdate)return updateInfo;
+  if(!found||typeof found.version!=='string'||!/^\d+\.\d+\.\d+$/.test(found.version))return null;
   if(found.storeManaged)return found;
-  const notice=$('#update-notice');
-  if(startup&&!updateCheckOn())return found;
-  if(found.available&&(manual||localStorage.getItem('sj-update-dismissed')!==found.version)){
-    notice.dataset.version=found.version;
-    updateStatus(found.canDownload?`${PROJECT.productName} ${found.version} is available. You have ${found.current}.`:
-      `Version ${found.version} is available. No verified package for this system yet.`,found.canDownload);
-    notice.hidden=false;
-    if(startup&&found.canDownload)await promptForUpdate(found);
-  }
-  else if(!found.available)notice.hidden=true;
+  if((startup||automatic)&&!updateCheckOn())return found;
+  updateInfo=found;
+  // Asking by hand shows a skipped version again.
+  if(manual&&found.available&&skippedUpdate()===found.version)localStorage.removeItem('sj-update-dismissed');
+  refreshUpdateButton();
+  // Only the startup check may open a dialog.
+  if(startup&&found.available&&found.canDownload&&skippedUpdate()!==found.version)await promptForUpdate(found,{startup:true});
   return found;
+}
+async function checkForUpdatesFromMenu(){
+  if(!window.paintDesktop?.checkForUpdate){await dialog('Check for updates','Updates are checked in the desktop app.','OK',null,null);return;}
+  toast('Checking for updates…');
+  const found=await checkForUpdates({manual:true});
+  $('#toast').hidden=true;
+  if(found?.available&&!found.storeManaged)await openUpdateDialog();
+  else await dialog('Check for updates',esc(updateMessage(found)),'OK',null,null);
+}
+// One timer. It is set again only after a check finishes, so a long sleep never queues several checks.
+function scheduleUpdateChecks(){
+  clearTimeout(updateTimer);updateTimer=null;
+  if(storeManagedUpdates||!updateCheckOn()||!window.paintDesktop?.checkForUpdate)return;
+  updateTimer=setTimeout(async()=>{updateTimer=null;await safe(()=>checkForUpdates({automatic:true}))();scheduleUpdateChecks();},UPDATE_INTERVAL);
 }
 // Crunch recorder: record the microphone, play it back crushed with a visualizer, and stamp the sound's shape on the picture.
 async function openCrunchRecorder(){
@@ -1313,4 +1375,14 @@ if(recovery){
   if(recovery.enabled)void recoveryDialog(true);
   window.addEventListener('blur',()=>{void recovery.flush();});
 }
-if(updateCheckOn())void safe(async()=>{if(!await window.paintDesktop?.updateManagedByStore?.())await checkForUpdates({startup:true});})();
+void safe(async()=>{
+  const bridge=window.paintDesktop;
+  if(!bridge?.checkForUpdate)return;
+  storeManagedUpdates=Boolean(await bridge.updateManagedByStore?.());
+  if(storeManagedUpdates)return;
+  // A failed install start reopens the app with a flag. Say so, and leave the dialog for the button.
+  const failed=await bridge.updateInstallFailed?.();
+  if(failed){$('#update-notice').hidden=false;updateStatus(`SJ Paint could not start the update. This copy is still version ${VERSION}. Use File > Check for updates to try again.`,false);}
+  if(updateCheckOn())await checkForUpdates(failed?{automatic:true}:{startup:true});
+  scheduleUpdateChecks();
+})();

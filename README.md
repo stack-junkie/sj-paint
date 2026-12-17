@@ -14,7 +14,7 @@ Stack Junkie Paint (SJ Paint) is a desktop drawing app for Windows and Linux. Th
 
 ## Install
 
-Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. See **File > About SJ Paint** for your version. For updates, open **Settings > Check now** and select **Download**. Choose the installer or portable archive. SJ Paint checks the file size and SHA-256, then shows the package in Downloads. Save your work and close SJ Paint before installing or extracting it.
+Installers are on the [latest release](https://github.com/stack-junkie/sj-paint/releases/latest) page. All builds are x64 and unsigned. See **File > About SJ Paint** for your version. For updates, choose **File > Check for updates**. On the Windows setup version, **Update and restart** downloads and verifies the setup program, asks about unsaved drawings, installs the update and opens the new version. On the portable ZIP and on Linux, **Download update** saves the verified package in Downloads. Save your work and close SJ Paint before installing or extracting it.
 
 Releases can be behind `main`. To get everything listed below, [run from source](#run-from-source).
 
@@ -210,7 +210,7 @@ Click **Before** to sample a color in Replace color or Color to alpha, or to pos
 **Platform**
 
 - Linux support.
-- At startup, SJ Paint checks GitHub for a newer release. Choose **Download update** to get it, **Remind me later** to ask again next launch or **Skip this version** to wait for the next release. You can turn off startup checks in Settings and still check manually.
+- SJ Paint checks GitHub for a newer release at startup and every 4 hours while it is open. An **Update available** button appears at the right end of the menu bar. **Remind me later** closes only the dialog, and **Skip this version** waits for the next release. **File > Check for updates** and About check by hand. Settings turns the automatic checks off.
 
 ## License
 
