@@ -6,9 +6,9 @@ import { TILE, writePixel } from './media-surface.js';
 const { ceil, exp, floor, log, max, min, sqrt } = Math;
 // Per pixel: how far inside the wet area it lies in pixels, plus the margin, and the amount of pigment. A stroke that
 // changes color also keeps the color times that amount.
-const DEPTH = 0, AMOUNT = 1, COLOR = 2, CELL = 16;
+const DEPTH = 0, AMOUNT = 1, COLOR = 2, CELL = 16, DEPTHS = [.34, .62];
 
-export function createWatercolor({ brush, size, opacity, ink, random }) {
+export function createWatercolor({ brush, size, opacity, ink, random, map }) {
   const radius = max(.6, size * brush.tipSize / 200), spacing = max(.75, radius * .18), bleed = brush.bleed / 100, chance = random('water');
   const ragged = min(radius * .5, .5 + radius * (.04 + bleed * .42));
   let color = ink(0, 0, chance), wanted = color;
@@ -48,16 +48,22 @@ export function createWatercolor({ brush, size, opacity, ink, random }) {
       },
     };
   }
-  return { fields, spacing, directed: false, begin, shade: createShade({ brush, opacity, radius, ragged, bleed, fields, color: changing ? null : color }) };
+  // Two depths of the paper together give a softer grain than one.
+  const worn = map({ depths: DEPTHS });
+  const touched = ({ scale }) => { const r = radius * scale; return { reach: r + ragged + 1, inner: r * .6, outer: r }; };
+  return { fields, spacing, directed: false, begin, touched, shade: createShade({ worn, brush, opacity, radius, ragged, bleed, fields, color: changing ? null : color }) };
 }
 
-function createShade({ brush, opacity, radius, ragged, bleed, fields, color }) {
+/** How much pigment lies at a place from which the paper removes the share `gone`. */
+const settled = (grain, gone) => 1 + grain * (.45 - .95 * gone);
+
+function createShade({ worn, brush, opacity, radius, ragged, bleed, fields, color }) {
   const strength = brush.flow / 100 * opacity, pooling = brush.pooling / 100, grain = brush.grain / 100, rim = max(1.1, min(9, .8 + radius * .055));
-  const paper = grain ? paperReader(brush.texture, brush.textureScale / 100, brush.textureAngle) : null;
+  const wornRow = new Float64Array(TILE), paper = grain && !worn ? paperReader(brush.texture, brush.textureScale / 100, brush.textureAngle) : null;
   const wide = max(7, radius * .55), outline = noise([[wide, wide], [wide * .36, wide * .36], [max(3, wide * .13), max(3, wide * .13)]], 211), clouds = noise([[radius * 1.5 + 9, radius * 1.5 + 9], [radius * .5 + 5, radius * .5 + 5]], 221);
   // A stroke in one color lets each amount of pigment through the same way, so look that up.
   const plain = color?.map(channel => Float32Array.from({ length: 4096 }, (_, i) => exp(log(max(.012, channel)) * (i + .5) / 1024)));
-  const POINTS = CELL / 2 + 1, u = new Float64Array(POINTS * POINTS), v = new Float64Array(POINTS * POINTS), shares = [.34, .62].map(strength => new Float64Array(CELL).fill(strength)), depth = new Float64Array(CELL), gone = new Float64Array(CELL), soft = .9 + bleed * radius * .1;
+  const POINTS = CELL / 2 + 1, u = new Float64Array(POINTS * POINTS), v = new Float64Array(POINTS * POINTS), shares = DEPTHS.map(strength => new Float64Array(CELL).fill(strength)), depth = new Float64Array(CELL), gone = new Float64Array(CELL), soft = .9 + bleed * radius * .1;
   /**
    * What the paper does to the paint never changes, so it is worked out once for every square a stroke reaches: where the
    * edge runs, how the pigment drifts, and the grain. The first two change slowly, so every second pixel is enough.
@@ -68,11 +74,10 @@ function createShade({ brush, opacity, radius, ragged, bleed, fields, color }) {
     const ragging = outline(u, v, POINTS * POINTS), cloud = clouds(u, v, POINTS * POINTS);
     const between = (values, i, x, y) => { const a = values[i], b = values[i + 1], c = values[i + POINTS], d = values[i + POINTS + 1]; return a + (b - a) * x + (c - a) * y + (a - b - c + d) * x * y; };
     for (let y = 0; y < CELL; y++) {
-      // Two depths of the paper together give a softer grain than one.
       if (paper) { gone.fill(0); for (const share of shares) { paper(tile.x + left, tile.y + top + y, CELL, share, depth, share !== shares[0]); for (let x = 0; x < CELL; x++) gone[x] += depth[x] / 2; } }
       for (let x = 0, at = ((top + y) * TILE + left) * 3; x < CELL; x++, at += 3) {
         const i = (y >> 1) * POINTS + (x >> 1), px = (x & 1) / 2, py = (y & 1) / 2;
-        still[at] = ragged + (between(ragging, i, px, py) - .5) * 2.6 * ragged; still[at + 1] = .5 + .85 * between(cloud, i, px, py); still[at + 2] = 1 + grain * (.45 - .95 * gone[x]);
+        still[at] = ragged + (between(ragging, i, px, py) - .5) * 2.6 * ragged; still[at + 1] = .5 + .85 * between(cloud, i, px, py); still[at + 2] = settled(grain, gone[x]);
       }
     }
   }
@@ -83,6 +88,7 @@ function createShade({ brush, opacity, radius, ragged, bleed, fields, color }) {
     for (let row = top / CELL | 0; row * CELL < bottom; row++) for (let column = left / CELL | 0; column * CELL < right; column++) if (!tile.known[row * cells + column] && wetCell(data, column, row)) { tile.known[row * cells + column] = 1; readPaper(tile, column, row); }
     const { still } = tile;
     for (let y = top; y < bottom; y++) {
+      if (worn) worn.removedFrom(tile.x + left, tile.y + y, right - left, wornRow);
       for (let x = left, at = (y * TILE + left) * 4, n = at / 4 * fields, s = at / 4 * 3; x < right; x++, n += fields, at += 4, s += 3) {
         if (!(data[n + DEPTH] > 0)) continue;
         const inside = data[n + DEPTH] - still[s];
@@ -90,7 +96,7 @@ function createShade({ brush, opacity, radius, ragged, bleed, fields, color }) {
         const amount = data[n + AMOUNT], edge = inside < soft ? smooth(-.5, soft, inside) : 1, t = max(0, inside) / rim, pool = t < 9 ? pooling * exp(-t * .9) * smooth(-.5, 1.2, inside) : 0;
         // The edge takes its pigment from the paint just inside it.
         let density = (amount < 12 ? 1 - exp(-amount * .9) : 1) * still[s + 1] * (1 - pooling * .4 * exp(-t * .12)) + pool * 2.1;
-        density *= strength * edge * still[s + 2];
+        density *= strength * edge * (worn ? settled(grain, wornRow[x - left]) : still[s + 2]);
         if (density < .003) continue;
         const r = color ? color[0] : data[n + COLOR] / amount, g = color ? color[1] : data[n + COLOR + 1] / amount, b = color ? color[2] : data[n + COLOR + 2] / amount, light = .3 * r + .59 * g + .11 * b;
         // Light passes through the pigment once more for every layer. Pale colors need some body to show at all.

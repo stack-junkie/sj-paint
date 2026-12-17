@@ -14,7 +14,7 @@ function shaded(color, shade) { return color.map(v => shade > 0 ? v + (1 - v) * 
 // Per pixel: premultiplied color, coverage, height of the paint, and how much of the paper shows, -1 to 1.
 const R = 0, A = 3, HEIGHT = 4, OPEN = 5, FIELDS = 6, RIM = 3;
 
-export function createBristles({ brush, size, opacity, ink, random }) {
+export function createBristles({ brush, size, opacity, ink, random, map }) {
   const thick = brush.effect === 'thick', chance = random('hairs'), radius = max(.6, size * brush.tipSize / 200), depth = brush.aspect / 100;
   const count = clamp(round(min(brush.bristles, radius * 2.4)), 3, 160), lane = radius * 2 / count, flow = brush.flow / 100, pickup = brush.pickup / 100, relief = thick ? brush.relief / 100 : 0;
   const run = brush.load >= 100 ? Infinity : size * (brush.load / 100) ** 2 * 40, dry = brush.load === 0, feel = min(1, brush.pressure / 30);
@@ -26,7 +26,22 @@ export function createBristles({ brush, size, opacity, ink, random }) {
   });
   for (const hair of hairs) hair.color = shaded(hair.color, hair.shade);
 
+  const grain = brush.grain / 100, strengths = new Float64Array(TILE);
+  /** The texture strength of a row of pixels, starting at number `n` of a tile's data, and -1 where there is no paint. */
+  function strengthOf(data, n, count) {
+    for (let x = 0; x < count; x++, n += FIELDS) strengths[x] = data[n + A] < .004 ? -1 : grain + data[n + OPEN] / data[n + A] * grain * (1 - grain);
+    return strengths;
+  }
+  let ground, taken = 0, pass = 0;
+  const worn = map({ strengthAt: (x, y, count) => strengthOf(ground.tileOf(x, y).data, ground.placeIn(x, y) * FIELDS, count) });
+  const lies = grain && !worn ? paperReader(brush.texture, brush.textureScale / 100, brush.textureAngle) : null, paper = grain ? (x, y, count, data, n, gone) => (worn ? worn.read : lies)(x, y, count, strengthOf(data, n, count), gone) : null;
+  const touched = ({ scale, heading, direction, moved }) => {
+    const r = radius * scale, lean = (brush.turn === 'follow' ? heading : 0) + brush.angle * PI / 180 - direction, half = moved ? hypot(sin(lean), cos(lean) * depth) : 1;
+    return { reach: r * 1.15 + lane * 2.5 + size * .03 + 2, inner: r * half * .7, outer: max(1, r * half + lane) };
+  };
+
   function begin(surface, place) {
+    ground = surface;
     const states = hairs.map(hair => ({ x: 0, y: 0, down: false, r: hair.color[0], g: hair.color[1], b: hair.color[2], held: 0 }));
     const under = new Float64Array(4);
     let sr, sg, sb, sa, sh, so, sx, sy, sRise, sSoft;
@@ -40,11 +55,18 @@ export function createBristles({ brush, size, opacity, ink, random }) {
       for (let i = 0; i < 3; i++) under[i] = (d[n + i] + s[at * 4 + i] * rest) / alpha;
     }
     function stampTile(tile, left, top, right, bottom) {
-      const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, reach = sSoft * sSoft, inverse = 2 / reach, ridge = 1 / (sRise * sRise), full = sa, red = sr, green = sg, blue = sb, open = so, height = sh;
+      const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, reach = sSoft * sSoft, inverse = 2 / reach, ridge = 1 / (sRise * sRise), full = sa, red = sr, green = sg, blue = sb, open = so, height = sh, now = pass;
+      // The notes on the paint of a tile are ready for a whole step. Paint without a note is from the first pass, which needs none.
+      if (now > 1 && tile.noted !== taken) { tile.noted = taken; tile.notes = worn.paintIn(tile.x, tile.y); }
+      const notes = now > 1 && tile.notes;
       for (let y = top; y < bottom; y++) {
         const dy = y - cy, dy2 = dy * dy, half2 = reach - dy2;
         if (half2 <= 0) continue;
         const half = sqrt(half2), from = max(left, ceil(cx - half)), to = min(right, floor(cx + half) + 1);
+        if (notes) for (let n = y * TILE + from, end = y * TILE + to; n < end; n++) {
+          const before = notes[n] >> 1;
+          if (before !== now) notes[n] = now * 2 + ((before || (data[n * FIELDS + A] > 0 ? 1 : 0)) === now - 1 ? 1 : 0);
+        }
         for (let x = from, at = (y * TILE + from) * FIELDS; x < to; x++, at += FIELDS) {
           const dx = x - cx, d2 = dx * dx + dy2, body = 2 - d2 * inverse, a = body > 1 ? full : full * body, keep = 1 - a;
           data[at] = data[at] * keep + red * a; data[at + 1] = data[at + 1] * keep + green * a; data[at + 2] = data[at + 2] * keep + blue * a; data[at + 3] = data[at + 3] * keep + a;
@@ -63,6 +85,7 @@ export function createBristles({ brush, size, opacity, ink, random }) {
       }
     }
     function step({ x, y, heading, direction, pressure, scale, travel, moved, pace }) {
+      taken++; pass = worn ? worn.passNow() : 0;
       const angle = (brush.turn === 'follow' ? heading : 0) + brush.angle * PI / 180, c = cos(angle), s = sin(angle), dirX = cos(direction), dirY = sin(direction);
       const hold = 1 - exp(-moved / (size * .5)), press = 1.3 + (pressure - .55) * 1.6 * feel - clamp(pace / 12, 0, .35) * feel;
       const cx = place.a * x + place.c * y + place.e, cy = place.b * x + place.d * y + place.f;
@@ -99,22 +122,18 @@ export function createBristles({ brush, size, opacity, ink, random }) {
     }
     return { step };
   }
-  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, shade: createShade({ brush, opacity, relief }) };
+  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, touched, shade: createShade({ paper, opacity, relief }) };
 }
 
 /** The paint over the picture. Thick paint gets light from the upper left, also on ridges that were already there. */
-function createShade({ brush, opacity, relief }) {
-  const SIDE = TILE + 2, heights = new Float32Array(SIDE * SIDE), share = new Float64Array(TILE), removed = new Float64Array(TILE), grain = brush.grain / 100;
-  const paper = grain ? paperReader(brush.texture, brush.textureScale / 100, brush.textureAngle) : null;
+function createShade({ paper, opacity, relief }) {
+  const SIDE = TILE + 2, heights = new Float32Array(SIDE * SIDE), removed = new Float64Array(TILE);
   return (tile, left, top, right, bottom, bytes, surface) => {
     const { data, source } = tile, across = right - left, stride = across + 2;
     if (relief) surface.gather(HEIGHT, tile.x + left - 1, tile.y + top - 1, stride, bottom - top + 2, heights);
     for (let y = top; y < bottom; y++) {
       const start = (y * TILE + left) * FIELDS;
-      if (paper) {
-        for (let x = 0, n = start; x < across; x++, n += FIELDS) { const open = data[n + A] > .004 ? data[n + OPEN] / data[n + A] : 0; share[x] = grain + open * grain * (1 - grain); }
-        paper(tile.x + left, tile.y + y, across, share, removed);
-      }
+      if (paper) paper(tile.x + left, tile.y + y, across, data, start, removed);
       for (let x = 0, n = start, at = (y * TILE + left) * 4, h = (y - top + 1) * stride + 1; x < across; x++, n += FIELDS, at += 4, h++) {
         const covered = data[n + A];
         if (covered < .004) continue;
