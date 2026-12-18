@@ -1,6 +1,6 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
-import { previewBrushes } from './brush-previews.js';
+import { createBrushPreviews } from './brush-previews.js';
 import { createBrushLibrary } from './brush-picker-popup.js';
 import appLogo from '../assets/sj-paint.png';
 import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js';
@@ -1176,7 +1176,7 @@ async function executeAction(name,event){
 }
 // The Brush library popup. Pixel pen is listed with the pixel brushes but stays its own tool.
 const brushLibrary=createBrushLibrary({menu:$('#menu'),brushes:sjBrushes,currentId:()=>state.sjBrush,penActive:()=>state.tool==='pixel-pen',
-  drawPreviews:list=>previewBrushes(list,sjBrushes(),toHex(getComputedStyle($('#menu')).color))});
+  previews:createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color)})});
 for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
   strip.addEventListener('wheel', e => {
     if (e.ctrlKey || e.shiftKey || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;

@@ -12,7 +12,7 @@
     "test": "node scripts/verify.mjs",
     "test:text": "node scripts/verify-text-workflows.mjs",
     "test:filters": "node scripts/verify-text-workflows.mjs sj-tools sj-effects sj-discovery sj-worker",
-    "test:verification": "node --test scripts/recovery.test.mjs scripts/preferences.test.mjs scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs scripts/sj-palette.test.mjs scripts/brush-types.test.mjs scripts/brush-picker.test.mjs scripts/sj-color-effects.test.mjs scripts/sj-art-effects.test.mjs scripts/sj-spatial-effects.test.mjs",
+    "test:verification": "node --test scripts/recovery.test.mjs scripts/preferences.test.mjs scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs scripts/sj-palette.test.mjs scripts/brush-types.test.mjs scripts/brush-picker.test.mjs scripts/brush-previews.test.mjs scripts/sj-color-effects.test.mjs scripts/sj-art-effects.test.mjs scripts/sj-spatial-effects.test.mjs",
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
     "test:linux": "node scripts/verify-linux.mjs",
     "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs electron/update-install.test.cjs electron/suggested-name.test.cjs",

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET } from '../src/brush-types.js';
 import { SJ_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
-import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell } from '../src/brush-picker.js';
+import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
+import { brushKind } from '../src/brush-types.js';
 
 const mine = normalizeBrush({ id: 'custom-1', label: 'My stars', group: 'Custom' });
 const all = [...SJ_BRUSHES, mine];
@@ -195,4 +196,55 @@ test('A short row takes the nearest cell, and the edges have nowhere to go', () 
   assert.equal(nextCell(boxes, 1, 'ArrowUp'), null);
   assert.equal(nextCell(boxes, 1, 'Enter'), null);
   assert.equal(nextCell([], -1, 'ArrowDown'), null);
+});
+
+test('The usual preview size is the 120 by 40 sample with the name beside it', () => {
+  assert.equal(PREVIEW_SIZE.normal, 40);
+  assert.deepEqual(previewLayout(40), { stacked: false, width: 120, height: 40, card: 232 });
+});
+
+test('Small previews keep the name beside the stroke, and from 48 high the name sits above it', () => {
+  // The smallest cards stay wide enough for a name on one line.
+  assert.deepEqual(previewLayout(24), { stacked: false, width: 72, height: 24, card: 200 });
+  assert.equal(previewLayout(32).card, 208);
+  assert.equal(previewLayout(44).stacked, false);
+  assert.deepEqual(previewLayout(48), { stacked: true, width: 144, height: 48, card: 158 });
+  assert.deepEqual(previewLayout(120), { stacked: true, width: 360, height: 120, card: 374 });
+});
+
+test('A preview size outside the slider is brought onto it', () => {
+  assert.equal(previewLayout(5).height, 24);
+  assert.equal(previewLayout(900).height, 120);
+  assert.equal(previewLayout(41).height, 40);
+  assert.equal(previewLayout(46).height, 48);
+  assert.equal(previewLayout('big').height, 40);
+  assert.equal(previewLayout(null).height, 40);
+});
+
+test('The preview size is stored and read back, and a bad stored value falls back to the usual size', () => {
+  const kept = {}, storage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
+  assert.equal(loadPreviewSize(storage), 40);
+  savePreviewSize(88, storage);
+  assert.equal(loadPreviewSize(storage), 88);
+  savePreviewSize(1000, storage);
+  assert.equal(loadPreviewSize(storage), 120);
+  for (const bad of ['', 'huge', '{"size":80}', 'null', '[]']) assert.equal(loadPreviewSize({ getItem: () => bad }), 40, bad);
+  assert.equal(loadPreviewSize({ getItem: () => { throw new Error('blocked'); } }), 40);
+  assert.doesNotThrow(() => savePreviewSize(60, { setItem: () => { throw new Error('full'); } }));
+});
+
+test('The library can be told how to file brushes it does not know', () => {
+  const copies = SJ_BRUSHES.slice(0, 40).map(brush => ({ ...brush, id: `${brush.id}~2`, label: `${brush.label} 2` }));
+  const kindOf = brush => brushKind({ id: brush.id.split('~')[0] });
+  const plain = libraryView({ brushes: copies }), filed = libraryView({ brushes: copies, kindOf });
+  assert.deepEqual(plain.sections.map(section => section.heading), ['Custom', 'Surface and print']);
+  assert.equal(count(plain, 'custom'), 40);
+  assert.equal(count(filed, 'custom'), 0);
+  assert.equal(count(filed, 'legacy'), 40);
+  assert.ok(filed.sections.length > 1 && filed.sections.every(section => BRUSH_FAMILIES.includes(section.heading)));
+  const family = brushKind(SJ_BRUSHES[0]).family, inFamily = libraryView({ brushes: copies, kindOf, entry: family });
+  assert.equal(inFamily.chips[0].label, 'All types');
+  assert.ok(inFamily.items.length > 0 && inFamily.items.every(item => kindOf(item).family === family));
+  assert.equal(brushInfo(copies[0], kindOf).type, brushKind(SJ_BRUSHES[0]).type);
+  assert.equal(brushInfo(copies[0]).family, 'Custom');
 });

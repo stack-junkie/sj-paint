@@ -4,8 +4,8 @@ import { verifyNaturalMedia } from './verify-natural-media.mjs';
 import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
 
 export async function verifySjBrushes(page, check) {
-  // What the Brush library keeps: favorites, recent brushes and the entry last looked at.
-  const KEPT = ['sj-brush-favorites', 'sj-recent-brushes', 'sj-brush-library-view'];
+  // What the Brush library keeps: favorites, recent brushes, the entry last looked at and the preview size.
+  const KEPT = ['sj-brush-favorites', 'sj-recent-brushes', 'sj-brush-library-view', 'sj-brush-preview-size'];
   const initial = await page.evaluate(kept => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes'), kept: kept.map(key => [key, localStorage.getItem(key)]) }), KEPT);
   let sibling;
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -130,15 +130,22 @@ export async function verifySjBrushes(page, check) {
     const entry = async (id, target = page) => { await target.locator(`[data-brush-entry="${id}"]`).click(); await frame(); };
     const kept = key => page.evaluate(key => localStorage.getItem(key), key);
     await page.locator('#sj-brush-pick').click(); await frame();
-    // The library opens before the preview worker has painted every sample.
-    await page.waitForFunction(() => !document.querySelector('#brush-lib-list canvas:not([data-ready])'));
+    // Previews are drawn for the brushes on screen, each at the pixel size of its box. This waits for them.
+    const sharp = (target = page) => target.waitForFunction(() => { const list = document.querySelector('#brush-lib-list'), view = list.getBoundingClientRect();
+      return [...list.querySelectorAll('canvas')].every(canvas => { const box = canvas.getBoundingClientRect(); return box.bottom <= view.top || box.top >= view.bottom || (canvas.dataset.ready && canvas.width === Math.round(canvas.clientWidth * devicePixelRatio) && canvas.height === Math.round(canvas.clientHeight * devicePixelRatio)); }); });
+    await sharp();
+    // Cards off screen are not laid out, so every card is rendered while the names are measured.
+    const namesFit = (target = page) => target.evaluate(() => { const all = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.brush-item{content-visibility:visible}' }));
+      const fit = [...document.querySelectorAll('#brush-lib-list .brush-name')].every(name => name.clientWidth > 0 && name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1); all.remove(); return fit; });
     const menu = await page.evaluate(() => { const m = document.querySelector('#menu'), items = [...m.querySelectorAll('[data-command^="sjbrush:"]')], box = m.getBoundingClientRect(), list = document.querySelector('#brush-lib-list').getBoundingClientRect(), current = m.querySelector('[aria-checked="true"]').getBoundingClientRect();
       return { role: m.getAttribute('role'), label: m.getAttribute('aria-label'), popup: document.querySelector('#sj-brush-pick').getAttribute('aria-haspopup'), ids: items.map(b => b.dataset.command.slice(8)), radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
-        drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }), stars: items.every(b => b.parentElement.querySelector(`[data-brush-fav="${b.dataset.command.slice(8)}"]`)),
-        fits: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, size: [box.width, box.height].join(), wanted: [Math.min(1000, innerWidth - 20), Math.min(700, innerHeight - 20)].join(), inView: current.top >= list.top && current.bottom <= list.bottom, named: [...m.querySelectorAll('.brush-name')].every(name => name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1),
+        drawn: items.filter(b => { const at = b.getBoundingClientRect(); return at.bottom > list.top && at.top < list.bottom; }).every(b => { const c = b.querySelector('canvas'); return c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }),
+        waiting: items.filter(b => !b.querySelector('canvas').dataset.ready).length, stars: items.every(b => b.parentElement.querySelector(`[data-brush-fav="${b.dataset.command.slice(8)}"]`)),
+        fits: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, size: [box.width, box.height].join(), wanted: [Math.min(1000, innerWidth - 20), Math.min(700, innerHeight - 20)].join(), inView: current.top >= list.top && current.bottom <= list.bottom,
         columns: new Set([...m.querySelectorAll('.brush-item')].map(cell => Math.round(cell.getBoundingClientRect().left))).size }; });
+    menu.named = await namesFit();
     const first = await seen();
-    check('the Brush library opens on All brushes with every brush once under family headings, a drawn sample and a star each, and the current brush marked, focused and in view', menu.role === 'dialog' && menu.label === 'Brush library' && menu.popup === 'dialog' && menu.ids.length === unit.count && sorted(menu.ids) === sorted(library.ids) && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.drawn && menu.stars &&
+    check('the Brush library opens on All brushes with every brush once under family headings, a star each, a drawn sample for the brushes on screen, and the current brush marked, focused and in view', menu.waiting > 100 && menu.role === 'dialog' && menu.label === 'Brush library' && menu.popup === 'dialog' && menu.ids.length === unit.count && sorted(menu.ids) === sorted(library.ids) && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.drawn && menu.stars &&
       menu.fits && menu.size === menu.wanted && menu.inView && menu.named && menu.columns === 3 && first.entry === 'all' && first.search === '' && first.focus === 'sjbrush:ink-pen' && first.headings.join() === library.families.join() && first.chips.length === 0 && first.info[0] === 'Ink pen', { ...menu, ids: menu.ids.length, first: { ...first, items: first.items.length } });
     check('the left list is All brushes, Favorites, Recent, Custom, the eight families and the Legacy set, each with its count', first.labels.join() === ['All brushes', 'Favorites', 'Recent', 'Custom', ...library.families, library.legacy].join() && first.counts.all === unit.count + 1 && first.counts.favorites === 0 && first.counts.custom === 0 &&
       first.counts.legacy === unit.count && library.families.reduce((sum, family) => sum + first.counts[family], 0) === unit.count + 1, { labels: first.labels, counts: first.counts });
@@ -197,7 +204,7 @@ export async function verifySjBrushes(page, check) {
     await entry('all'); await page.locator('#brush-search').focus();
     const press = async (key, times = 1) => { for (let i = 0; i < times; i++) await page.keyboard.press(key); return (await seen()).focus; };
     const cellBox = () => page.evaluate(() => { const box = document.activeElement.closest('.brush-item').getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)]; });
-    const route = [await press('Tab'), await press('ArrowDown', 4)];
+    const route = [await press('Tab'), await press('Tab'), await press('ArrowDown', 4)];
     const lineEntry = (await seen()).entry;
     route.push(await press('Tab'), await press('ArrowRight'));
     const chipped = await seen();
@@ -208,7 +215,7 @@ export async function verifySjBrushes(page, check) {
     route.push(await press('ArrowUp'));
     const up = await cellBox();
     route.push(await press('ArrowDown'), await press('Tab'), await press('Tab'), await press('Shift+Tab'));
-    check('Tab goes from the search to the left list, the chips, the grid and the star, then round again, and the arrow keys move inside each part', route.join() === 'entry:all,entry:Line,type:,type:Mechanical pencil,type:,sjbrush:ink-pen,sjbrush:dotted,sjbrush:wash-split,sjbrush:dotted,star:dotted,brush-search,star:dotted' &&
+    check('Tab goes from the search to the Preview size slider, the left list, the chips, the grid and the star, then round again, and the arrow keys move inside each part', route.join() === 'brush-preview-size,entry:all,entry:Line,type:,type:Mechanical pencil,type:,sjbrush:ink-pen,sjbrush:dotted,sjbrush:wash-split,sjbrush:dotted,star:dotted,brush-search,star:dotted' &&
       lineEntry === 'Line' && chipped.type === 'Mechanical pencil' && chipped.items.join() === 'mechanical-pencil' && left[1] === from[1] && left[0] < from[0] && up[0] === left[0] && up[1] < left[1], { route, lineEntry, chipped: [chipped.type, chipped.items], from, left, up });
     await page.keyboard.press('z'); await frame();
     const typed = await seen();
@@ -221,6 +228,48 @@ export async function verifySjBrushes(page, check) {
     const out = [await press('Home'), await press('ArrowUp')];
     const command = item => item.startsWith('tool:') ? item : `sjbrush:${item}`;
     check('the arrow keys reach every brush in the grid, Home and End its ends, and Up from the top row the search', walked.join() === first.items.map(command).join() && ends.join() === [first.items.at(-1), first.items[0], first.items.at(-1)].map(command).join() && out.join() === `${command(first.items[0])},brush-search`, { walked: walked.length, ends, out });
+    // The Preview size slider.
+    const sized = async (target = page) => ({ named: await namesFit(target), ...await target.evaluate(() => { const list = document.querySelector('#brush-lib-list'), view = list.getBoundingClientRect(), slider = document.querySelector('#brush-preview-size'), search = document.querySelector('#brush-search').getBoundingClientRect(), at = slider.getBoundingClientRect();
+      const cells = [...list.querySelectorAll('.brush-item')], inView = cells.filter(cell => { const box = cell.getBoundingClientRect(); return box.bottom > view.top && box.top < view.bottom && cell.querySelector('canvas'); });
+      const cell = inView[inView.length >> 1], card = cell.getBoundingClientRect(), name = cell.querySelector('.brush-name').getBoundingClientRect(), canvas = cell.querySelector('canvas'), stroke = canvas.getBoundingClientRect(), current = list.querySelector('[data-command^="sjbrush:"][aria-checked="true"]')?.getBoundingClientRect();
+      return { value: Number(slider.value), label: slider.labels[0]?.textContent, range: [slider.min, slider.max, slider.step].join(), inHead: at.left > search.right && at.top >= search.top && at.bottom <= search.bottom, stacked: list.classList.contains('stacked'),
+        columns: new Set(cells.map(c => Math.round(c.getBoundingClientRect().left))).size, box: [Math.round(stroke.width), Math.round(stroke.height)].join(), bitmap: [canvas.width, canvas.height].join(),
+        beside: name.right <= stroke.left + 1 && name.bottom > stroke.top && name.top < stroke.bottom, above: name.bottom <= stroke.top + 1, across: stroke.width >= card.width - 20,
+        current: Boolean(current) && current.top >= view.top && current.bottom <= view.bottom, wide: list.scrollWidth <= list.clientWidth, focus: document.activeElement.id }; }) });
+    const slide = async (value, target = page) => { await target.locator('#brush-preview-size').fill(String(value)); await frame(); await sharp(target); return sized(target); };
+    await page.evaluate(() => { const list = document.querySelector('#brush-lib-list'), cell = list.querySelector('[data-command="sjbrush:ink-pen"]').parentElement; list.scrollTop += cell.getBoundingClientRect().top - list.getBoundingClientRect().top - 200; });
+    await frame(); await sharp();
+    const usual = await sized();
+    check('the Preview size slider sits beside the search and starts with the name beside a 120 by 40 stroke', usual.label === 'Preview size' && usual.range === '24,120,4' && usual.inHead && usual.value === 40 && !usual.stacked && usual.beside && usual.box === '120,40' && usual.bitmap === '120,40' && usual.columns === 3, usual);
+    // One step of a drag: the layout is read in the same task, before any preview can be redrawn.
+    const dragged = await page.evaluate(() => { const slider = document.querySelector('#brush-preview-size'), canvas = document.querySelector('#brush-lib-list [data-command="sjbrush:ink-pen"] canvas');
+      slider.value = 120; slider.dispatchEvent(new Event('input', { bubbles: true }));
+      return { box: [canvas.clientWidth, canvas.clientHeight].join(), bitmap: [canvas.width, canvas.height].join(), stacked: document.querySelector('#brush-lib-list').classList.contains('stacked'), ready: canvas.dataset.ready }; });
+    await page.waitForTimeout(250); await sharp();
+    const largest = await sized();
+    check('moving the slider resizes the grid at once with the old previews stretched, and they are redrawn at their own size when it settles', dragged.stacked && dragged.box === largest.box && dragged.bitmap === '120,40' && dragged.ready === 'true' && largest.bitmap === largest.box && largest.box.endsWith(',120') && Number(largest.box.split(',')[0]) >= 360, { dragged, largest });
+    check('large previews put the name above a stroke as wide as the card, and the current brush stays in view', largest.value === 120 && largest.stacked && largest.above && largest.across && largest.columns === 2 && largest.current && largest.wide && largest.named, largest);
+    const firstStacked = await slide(48), lastBeside = await slide(44), smallest = await slide(24);
+    check('the name moves above the stroke from 48 high, and smaller previews keep it beside the stroke on one line', firstStacked.stacked && firstStacked.above && firstStacked.across && firstStacked.columns === 4 && firstStacked.bitmap === firstStacked.box && !lastBeside.stacked && lastBeside.beside && lastBeside.box === '132,44' &&
+      !smallest.stacked && smallest.beside && smallest.box === '72,24' && smallest.bitmap === '72,24' && smallest.columns === 3 && smallest.named && [firstStacked, lastBeside, smallest].every(s => s.current && s.wide && s.named), { firstStacked, lastBeside, smallest });
+    // A real drag, the wheel and the keyboard.
+    const track = await page.locator('#brush-preview-size').boundingBox();
+    await page.mouse.move(track.x + 8, track.y + track.height / 2); await page.mouse.down();
+    await page.mouse.move(track.x + track.width * .3, track.y + track.height / 2, { steps: 5 }); await page.mouse.move(track.x + track.width * .7, track.y + track.height / 2, { steps: 5 }); await frame();
+    const held = await sized();
+    await page.mouse.up(); await frame(); await sharp();
+    const released = await sized();
+    await page.mouse.wheel(0, -100); await frame();
+    const wheeledUp = (await sized()).value;
+    await page.mouse.wheel(0, 100); await page.mouse.wheel(0, 100); await frame();
+    const wheeledDown = (await sized()).value;
+    check('the slider follows a drag, and a notch of the wheel over it is one step', held.value > 60 && held.value < 108 && held.value % 4 === 0 && held.stacked && released.value === held.value && released.bitmap === released.box && wheeledUp === held.value + 4 && wheeledDown === held.value - 4, { held, released, wheeledUp, wheeledDown });
+    await page.locator('#brush-preview-size').focus();
+    const keyed = [await press('ArrowLeft'), (await sized()).value, await press('End'), (await sized()).value, await press('Home'), (await sized()).value];
+    const afterKeys = await seen();
+    check('the arrow keys, Home and End change the preview size while the slider has focus', keyed.join() === `brush-preview-size,${held.value - 8},brush-preview-size,120,brush-preview-size,24` && afterKeys.entry === 'all' && afterKeys.open && await kept('sj-brush-preview-size') === '24', { keyed, entry: afterKeys.entry });
+    // Left at 56 for the restart below.
+    await slide(56);
     // Favorites.
     await entry('Surface and print');
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
@@ -247,6 +296,10 @@ export async function verifySjBrushes(page, check) {
     await sibling.waitForFunction(() => globalThis.paintApp && document.querySelector('#sj-bar [data-tool="sj-brush"]'));
     await sibling.locator('#sj-bar [data-tool="sj-brush"]').click(); await sibling.locator('#sj-brush-pick').click();
     const restarted = await seen(sibling);
+    await sharp(sibling);
+    const restartedSize = await sized(sibling);
+    check('the preview size survives a restart', restartedSize.value === 56 && restartedSize.stacked && restartedSize.above && restartedSize.box.endsWith(',56') && restartedSize.bitmap === restartedSize.box, restartedSize);
+    await slide(40, sibling);
     await entry('favorites', sibling);
     const restartedFavorites = (await seen(sibling)).items;
     await entry('recent', sibling);
@@ -261,13 +314,17 @@ export async function verifySjBrushes(page, check) {
       small.push(await sibling.evaluate(() => { const box = selector => document.querySelector(selector).getBoundingClientRect(), m = box('#menu'), inside = selector => { const b = box(selector); return b.width > 0 && b.height > 0 && b.left >= m.left && b.right <= m.right && b.top >= m.top && b.bottom <= m.bottom; };
         const cells = [...document.querySelectorAll('#brush-lib-list .brush-item')].map(cell => cell.getBoundingClientRect()), names = [...document.querySelectorAll('#brush-lib-list .brush-name')], nav = document.querySelector('#brush-lib-nav');
         return { fits: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, size: [m.width, m.height].join(), parts: ['#brush-search', '#brush-lib-nav', '#brush-lib-chips', '#brush-lib-list', '#brush-lib-info'].every(inside), list: Math.round(box('#brush-lib-list').height),
-          columns: new Set(cells.map(cell => Math.round(cell.left))).size, entries: nav.scrollHeight <= nav.clientHeight, named: names.every(name => name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1), background: getComputedStyle(document.querySelector('#menu')).backgroundColor }; }));
+          columns: new Set(cells.map(cell => Math.round(cell.left))).size, entries: nav.scrollHeight <= nav.clientHeight, background: getComputedStyle(document.querySelector('#menu')).backgroundColor }; }));
+      small.at(-1).named = await namesFit(sibling);
+      const big = await slide(120, sibling);
+      small.at(-1).largest = big.stacked && big.columns === 1 && big.wide && big.named && big.above && big.bitmap === big.box;
+      await slide(40, sibling);
       await sibling.keyboard.press('Escape');
     }
     await sibling.close(); sibling = null;
-    check('the Brush library fits an 800 by 600 window in the dark and light themes', small.every(s => s.fits && s.size === '780,580' && s.parts && s.list >= 250 && s.columns === 2 && s.entries && s.named) && small[0].background !== small[1].background, small);
-    // Unstarring inside Favorites.
-    await page.locator('#sj-brush-pick').click(); await entry('favorites');
+    check('the Brush library fits an 800 by 600 window in the dark and light themes, also with the largest previews', small.every(s => s.fits && s.size === '780,580' && s.parts && s.list >= 250 && s.columns === 2 && s.entries && s.named && s.largest) && small[0].background !== small[1].background, small);
+    // Unstarring inside Favorites. This copy of the app still has the size from before the restart.
+    await page.locator('#sj-brush-pick').click(); await slide(40); await entry('favorites');
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
     const neighbour = await seen();
     await page.locator('[data-brush-fav="pixel"]').click(); await frame();
@@ -342,6 +399,7 @@ export async function verifySjBrushes(page, check) {
     // Later checks pick brushes from All brushes.
     await entry('all'); await page.keyboard.press('Escape'); await frame();
     check('a custom brush can be deleted from the editor, and an empty Custom says where custom brushes come from', removed.current === 'ink-pen' && removed.stored === '[]' && emptied.entry === 'custom' && emptied.counts.custom === 0 && emptied.items.length === 0 && /Edit brush/.test(emptied.note), { removed, emptied: [emptied.entry, emptied.note] });
+    await verifyLibraryAtScale(page, check);
     const surfaces = await page.evaluate(async () => {
       const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke } = await import('/src/sj-brushes.js');
       const paint = settings => {
@@ -367,5 +425,78 @@ export async function verifySjBrushes(page, check) {
       await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();
+  }
+}
+
+// The Brush library with 1,100 entries: copies of the built-in brushes, filed like the brush they copy.
+// The copies exist only on this page. Times are loose bounds that catch a library that draws everything at once.
+async function verifyLibraryAtScale(page, check) {
+  const view = await page.evaluate(() => localStorage.getItem('sj-brush-library-view'));
+  const mount = (count, options = {}) => page.evaluate(async ({ count, options }) => {
+    const { createBrushLibrary } = await import('/src/brush-picker-popup.js'), { createBrushPreviews } = await import('/src/brush-previews.js');
+    const { SJ_BRUSHES } = await import('/src/sj-brushes.js'), { brushKind } = await import('/src/brush-types.js');
+    if (!globalThis.sjScale) {
+      // Every sample is drawn by the preview worker, so its messages count the draws.
+      const post = Worker.prototype.postMessage, scale = globalThis.sjScale = { draws: 0, done: 0, post, heard: new WeakSet() };
+      Worker.prototype.postMessage = function (data, ...rest) {
+        if (data?.brush) { scale.draws++; if (!scale.heard.has(this)) { scale.heard.add(this); this.addEventListener('message', () => scale.done++); } }
+        return post.call(this, data, ...rest); };
+    }
+    document.querySelector('#scale-lib')?.remove();
+    const menu = document.createElement('div');
+    menu.id = 'scale-lib'; menu.className = 'menu brush-lib'; menu.style.cssText = 'left:10px;top:10px;z-index:99';
+    document.body.append(menu);
+    const copies = Array.from({ length: count }, (_, index) => { const brush = SJ_BRUSHES[index % SJ_BRUSHES.length], round = Math.floor(index / SJ_BRUSHES.length); return round ? { ...brush, id: `${brush.id}~${round}`, label: `${brush.label} ${round + 1}` } : brush; });
+    const library = createBrushLibrary({ menu, brushes: () => copies, currentId: () => 'ink-pen', penActive: () => false, kindOf: brush => brushKind({ id: brush.id.split('~')[0] }),
+      previews: createBrushPreviews({ color: () => '#808080', ...options }) });
+    sjScale.open = async () => { const start = performance.now(); library.open(); library.shown(); menu.offsetHeight; const laid = performance.now() - start;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return { laid: Math.round(laid), frame: Math.round(performance.now() - start) }; };
+    sjScale.state = () => { const list = menu.querySelector('#brush-lib-list'), at = list.getBoundingClientRect(), canvases = [...list.querySelectorAll('canvas')], ready = canvases.filter(canvas => canvas.dataset.ready);
+      const within = (set, margin) => set.filter(canvas => { const box = canvas.getBoundingClientRect(); return box.height > 0 && box.bottom > at.top - margin && box.top < at.bottom + margin; });
+      return { cards: menu.querySelectorAll('.brush-item').length, ready: ready.length, shown: within(canvases, 0).length, shownReady: within(ready, 0).length, far: ready.length - within(ready, 260).length, draws: sjScale.draws, busy: sjScale.draws - sjScale.done, scroll: Math.round(list.scrollTop),
+        bytes: canvases.reduce((sum, canvas) => sum + canvas.width * canvas.height * 4, 0), headings: [...list.querySelectorAll('.menu-heading')].map(h => h.textContent), all: Number(menu.querySelector('[data-brush-entry="all"] .brush-lib-count').textContent),
+        chips: [...menu.querySelectorAll('[data-brush-type]')].map(chip => Number(chip.querySelector('span').textContent)), wide: list.scrollWidth <= list.clientWidth }; };
+    sjScale.step = async distance => { const list = menu.querySelector('#brush-lib-list'), start = performance.now(); list.scrollTop += distance; menu.offsetHeight;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return Math.round(performance.now() - start); };
+    sjScale.size = async value => { const slider = menu.querySelector('#brush-preview-size'), start = performance.now(); slider.value = value; slider.dispatchEvent(new Event('input', { bubbles: true })); menu.offsetHeight; const laid = performance.now() - start;
+      slider.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return Math.round(laid); };
+    sjScale.entry = id => menu.querySelector(`[data-brush-entry="${id}"]`).click();
+    return sjScale.open();
+  }, { count, options });
+  const state = () => page.evaluate(() => sjScale.state());
+  // Waits until every preview on screen is drawn and the worker has gone quiet.
+  const settled = async () => { for (let last = -1, now = null; ;) { await page.waitForFunction(() => { const at = sjScale.state(); return at.shown > 0 && at.shownReady === at.shown && !at.busy; }, null, { timeout: 60000 });
+    await page.waitForTimeout(300); now = await state(); if (!now.busy && now.draws === last) return now; last = now.draws; } };
+  try {
+    const opened = await mount(1100), first = await settled();
+    check('with 1,100 entries the library opens at once, under family headings, and draws previews only for the brushes on or near the screen', first.cards === 1101 && first.all === 1101 && first.headings.length === 8 && opened.laid < 1000 && opened.frame < 1500 &&
+      first.shown >= 12 && first.shownReady === first.shown && first.far === 0 && first.ready < 150 && first.draws === first.ready && first.wide, { opened, first });
+    const steps = [];
+    for (let i = 0; i < 3; i++) { const before = await state(), frame = await page.evaluate(() => sjScale.step(560)), after = await settled(); steps.push({ frame, drew: after.draws - before.draws, ready: after.ready - before.ready, shown: after.shown, shownReady: after.shownReady }); }
+    const scrolled = await state();
+    check('scrolling 1,100 entries stays quick, draws the previews that come on screen and keeps the ones already drawn', steps.every(step => step.frame < 1000 && step.drew > 0 && step.drew === step.ready && step.shownReady === step.shown) && scrolled.far > 0 && scrolled.draws === scrolled.ready && scrolled.ready < 500, { steps, scrolled });
+    await page.evaluate(() => sjScale.entry('Paint'));
+    const family = await settled();
+    await page.evaluate(() => sjScale.entry('all')); await settled();
+    const between = await state();
+    await page.evaluate(() => sjScale.entry('Paint'));
+    const atOnce = await state(), again = await settled();
+    const reopened = await page.evaluate(() => sjScale.open()), atReopen = await state(), afterReopen = await settled();
+    check('a view shown again draws no preview a second time', family.chips.length > 2 && family.chips[0] === family.cards && family.chips.slice(1).reduce((sum, n) => sum + n, 0) === family.cards && family.shownReady === family.shown && atOnce.shownReady === atOnce.shown && again.draws === between.draws &&
+      reopened.laid < 1000 && atReopen.shownReady === atReopen.shown && afterReopen.draws === again.draws, { family: [family.cards, family.chips.length, family.shown], between: between.draws, again: again.draws, reopened, afterReopen: afterReopen.draws });
+    await page.evaluate(() => sjScale.entry('all')); await settled();
+    const resized = [await page.evaluate(() => sjScale.size(120)), await page.evaluate(() => sjScale.size(24)), await page.evaluate(() => sjScale.size(40))], afterResize = await settled();
+    check('the Preview size slider resizes 1,100 cards quickly', resized.every(ms => ms < 1000) && afterResize.cards === 1101 && afterResize.wide, resized);
+    // The largest previews with room for about thirty of them: the rest are let go, and the ones on screen stay.
+    const budget = 6 * 2 ** 20;
+    await mount(1100, { budget }); await page.evaluate(() => sjScale.size(120)); await settled();
+    const start = (await state()).draws;
+    for (let i = 0; i < 8; i++) { await page.evaluate(() => sjScale.step(620)); await settled(); }
+    const held = await state();
+    check('the previews stay inside their pixel budget, letting go of the ones seen longest ago', held.draws - start > 40 && held.bytes <= budget && held.bytes > budget / 2 && held.cards === 1101 && held.shownReady === held.shown && held.ready < held.draws - start, { drawn: held.draws - start, held });
+    await page.evaluate(() => sjScale.size(40));
+  } finally {
+    await page.evaluate(view => { if (globalThis.sjScale) { Worker.prototype.postMessage = sjScale.post; delete globalThis.sjScale; } document.querySelector('#scale-lib')?.remove();
+      if (view === null) localStorage.removeItem('sj-brush-library-view'); else localStorage.setItem('sj-brush-library-view', view); }, view);
   }
 }
