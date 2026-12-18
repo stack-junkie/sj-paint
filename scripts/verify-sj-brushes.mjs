@@ -4,7 +4,10 @@ import { verifyNaturalMedia } from './verify-natural-media.mjs';
 import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
 
 export async function verifySjBrushes(page, check) {
-  const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes') }));
+  // What the Brush library keeps: favorites, recent brushes and the entry last looked at.
+  const KEPT = ['sj-brush-favorites', 'sj-recent-brushes', 'sj-brush-library-view'];
+  const initial = await page.evaluate(kept => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state }, stored: localStorage.getItem('sj-brushes'), kept: kept.map(key => [key, localStorage.getItem(key)]) }), KEPT);
+  let sibling;
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   try {
     const unit = await page.evaluate(async () => {
@@ -114,38 +117,163 @@ export async function verifySjBrushes(page, check) {
     const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#sj-brush-options').hidden, name: document.querySelector('#sj-brush-name').textContent,
       wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
     check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 20 && chosen.label === 'SJ brushes', chosen);
+    const library = await page.evaluate(async () => { const { BRUSH_FAMILIES, LEGACY_SET, brushKind, brushType } = await import('/src/brush-types.js'), { SJ_BRUSHES } = await import('/src/sj-brushes.js');
+      return { families: BRUSH_FAMILIES, legacy: LEGACY_SET, ids: SJ_BRUSHES.map(b => b.id), kinds: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, brushKind(b)])), chalk: brushType('Chalk').guide }; });
+    const sorted = list => [...list].sort().join();
+    // What the open library shows. Brushes are listed by id and Pixel pen as tool:pixel-pen.
+    const seen = (target = page) => target.evaluate(() => { const all = selector => [...document.querySelectorAll(selector)], active = document.activeElement, data = active.dataset;
+      return { entry: document.querySelector('[data-brush-entry][aria-selected="true"]')?.dataset.brushEntry, type: document.querySelector('[data-brush-type][aria-checked="true"]')?.dataset.brushType || null,
+        labels: all('[data-brush-entry] .brush-lib-label').map(label => label.textContent.replace('★', '')), counts: Object.fromEntries(all('[data-brush-entry]').map(b => [b.dataset.brushEntry, Number(b.querySelector('.brush-lib-count').textContent)])),
+        chips: all('[data-brush-type]').map(chip => `${chip.firstChild.textContent}:${chip.querySelector('span').textContent}`), items: all('#brush-lib-list [data-command]').map(b => b.dataset.command.replace(/^sjbrush:/, '')),
+        headings: all('#brush-lib-list .menu-heading').map(h => h.textContent), note: document.querySelector('#brush-lib-list .brush-lib-note')?.textContent ?? '', info: all('#brush-lib-info > *').map(part => part.textContent), search: document.querySelector('#brush-search').value,
+        focus: active.id || data.command || (data.brushFav && `star:${data.brushFav}`) || (data.brushEntry && `entry:${data.brushEntry}`) || ('brushType' in data ? `type:${data.brushType}` : active.tagName), open: !document.querySelector('#menu').hidden }; });
+    const entry = async (id, target = page) => { await target.locator(`[data-brush-entry="${id}"]`).click(); await frame(); };
+    const kept = key => page.evaluate(key => localStorage.getItem(key), key);
     await page.locator('#sj-brush-pick').click(); await frame();
-    // The menu opens before the preview worker has painted every sample.
+    // The library opens before the preview worker has painted every sample.
     await page.waitForFunction(() => !document.querySelector('#brush-lib-list canvas:not([data-ready])'));
-    const menu = await page.evaluate(() => { const items = [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')];
-      return { items: items.length, radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
-        headings: [...document.querySelectorAll('#menu .menu-heading')].map(h => h.textContent), drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }),
-        fits: document.querySelector('#menu').getBoundingClientRect().bottom <= innerHeight }; });
-    check('the brush menu lists every brush by group with a drawn sample and marks the current one', menu.items === unit.count && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.headings.join() === unit.groups.join() && menu.drawn && menu.fits, menu);
-    // Search, groups, favorites and the Pixel pen entry.
+    const menu = await page.evaluate(() => { const m = document.querySelector('#menu'), items = [...m.querySelectorAll('[data-command^="sjbrush:"]')], box = m.getBoundingClientRect(), list = document.querySelector('#brush-lib-list').getBoundingClientRect(), current = m.querySelector('[aria-checked="true"]').getBoundingClientRect();
+      return { role: m.getAttribute('role'), label: m.getAttribute('aria-label'), popup: document.querySelector('#sj-brush-pick').getAttribute('aria-haspopup'), ids: items.map(b => b.dataset.command.slice(8)), radios: items.every(b => b.getAttribute('role') === 'menuitemradio'), checked: items.filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.dataset.command),
+        drawn: items.every(b => { const c = b.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }), stars: items.every(b => b.parentElement.querySelector(`[data-brush-fav="${b.dataset.command.slice(8)}"]`)),
+        fits: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, size: [box.width, box.height].join(), wanted: [Math.min(1000, innerWidth - 20), Math.min(700, innerHeight - 20)].join(), inView: current.top >= list.top && current.bottom <= list.bottom, named: [...m.querySelectorAll('.brush-name')].every(name => name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1),
+        columns: new Set([...m.querySelectorAll('.brush-item')].map(cell => Math.round(cell.getBoundingClientRect().left))).size }; });
+    const first = await seen();
+    check('the Brush library opens on All brushes with every brush once under family headings, a drawn sample and a star each, and the current brush marked, focused and in view', menu.role === 'dialog' && menu.label === 'Brush library' && menu.popup === 'dialog' && menu.ids.length === unit.count && sorted(menu.ids) === sorted(library.ids) && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.drawn && menu.stars &&
+      menu.fits && menu.size === menu.wanted && menu.inView && menu.named && menu.columns === 3 && first.entry === 'all' && first.search === '' && first.focus === 'sjbrush:ink-pen' && first.headings.join() === library.families.join() && first.chips.length === 0 && first.info[0] === 'Ink pen', { ...menu, ids: menu.ids.length, first: { ...first, items: first.items.length } });
+    check('the left list is All brushes, Favorites, Recent, Custom, the eight families and the Legacy set, each with its count', first.labels.join() === ['All brushes', 'Favorites', 'Recent', 'Custom', ...library.families, library.legacy].join() && first.counts.all === unit.count + 1 && first.counts.favorites === 0 && first.counts.custom === 0 &&
+      first.counts.legacy === unit.count && library.families.reduce((sum, family) => sum + first.counts[family], 0) === unit.count + 1, { labels: first.labels, counts: first.counts });
+    // Every family, then every type chip in it.
+    const filed = await page.evaluate(families => { const click = selector => document.querySelector(selector).click(), ids = () => [...document.querySelectorAll('#brush-lib-list [data-command^="sjbrush:"]')].map(b => b.dataset.command.slice(8));
+      return families.map(family => { click(`[data-brush-entry="${family}"]`); const whole = ids(), types = [...document.querySelectorAll('[data-brush-type]')].map(chip => chip.dataset.brushType).filter(Boolean);
+        return { family, whole, chips: types.map(type => { click(`[data-brush-type="${type}"]`); return { type, ids: ids(), count: Number(document.querySelector('[data-brush-type][aria-checked="true"] span').textContent), pen: document.querySelectorAll('#brush-lib-list [data-command="tool:pixel-pen"]').length }; }) }; }); }, library.families);
+    const misfiled = filed.flatMap(({ family, whole, chips }) => [...whole.filter(id => library.kinds[id].family !== family), ...chips.flatMap(chip => chip.ids.filter(id => library.kinds[id].type !== chip.type)),
+      ...(sorted(chips.flatMap(chip => chip.ids)) === sorted(whole) && chips.every(chip => chip.count === chip.ids.length + chip.pen) ? [] : [`${family} chips`])]);
+    check('every built-in brush is under exactly one family and one type chip, and none is missing', sorted(filed.flatMap(f => f.whole)) === sorted(library.ids) && misfiled.length === 0 && filed.reduce((sum, f) => sum + f.chips.reduce((pens, chip) => pens + chip.pen, 0), 0) === 1, { misfiled, families: filed.map(f => [f.family, f.whole.length, f.chips.length]) });
+    await entry('legacy');
+    const legacy = await seen();
+    check('Legacy SJ brushes holds every built-in brush under family headings', sorted(legacy.items) === sorted(library.ids) && legacy.headings.join() === library.families.join() && legacy.chips.length === 0, { items: legacy.items.length, headings: legacy.headings, chips: legacy.chips });
+    await entry('Surface and print'); await page.locator('[data-brush-type="Pixel brush"]').click(); await frame();
+    const pixelType = await seen();
+    await entry('all');
+    const penInAll = (await seen()).items.filter(item => item === 'tool:pixel-pen').length;
+    check('Pixel pen is listed with the pixel brushes under Surface and print and in All brushes', pixelType.items.join() === 'pixel,pixel-spray,pixel-rainbow,pixel-dashes,surface-bevel,surface-broken,tool:pixel-pen' && pixelType.chips.includes('Pixel brush:7') && penInAll === 1, { pixelType: pixelType.items, penInAll });
+    // Search, starting inside one family and one type.
+    await entry('Surface and print'); await page.locator('[data-brush-type="Pixel brush"]').click(); await frame();
+    await page.locator('#brush-search').fill('haze'); await frame();
+    const searched = await seen();
     await page.locator('#brush-search').fill('static'); await frame();
     await page.keyboard.press('Home');
     check('Home edits the search query without leaving it', await page.evaluate(() => document.activeElement.id === 'brush-search' && document.activeElement.selectionStart === 0));
     await page.keyboard.press('ArrowDown');
     check('Down goes to the first matching brush', await page.evaluate(() => document.activeElement.dataset.command === 'sjbrush:tv-static'));
-    const searched = await page.evaluate(() => [...document.querySelectorAll('#menu [data-command^="sjbrush:"]')].map(b => b.dataset.command.slice(8)).join());
-    await page.locator('#brush-search').fill(''); await page.locator('#brush-category').selectOption('Pixel'); await frame();
-    const pixelGroup = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), category: document.querySelector('#brush-category').value, open: !document.querySelector('#menu').hidden }));
-    check('searching and choosing a group narrow the brush library, and Pixel pen is listed under Pixel', searched === 'tv-static,color-static' && pixelGroup.items === 'sjbrush:pixel,sjbrush:pixel-spray,sjbrush:pixel-rainbow,sjbrush:pixel-dashes,tool:pixel-pen' && pixelGroup.category === 'Pixel' && pixelGroup.open, { searched, pixelGroup });
+    await page.locator('#brush-search').fill('pixel pen'); await frame();
+    const penSearch = await seen();
+    await page.locator('#brush-search').fill(''); await frame();
+    const cleared = await seen();
+    check('a search looks across all families from any entry, shows chips for the types it found, and clearing it goes back', searched.entry === 'all' && searched.items.join() === 'smoke,fog' && searched.chips.join() === 'All types:2,Smoke:2' && searched.headings.join() === 'Motifs and place' && searched.counts.all === 2 && searched.counts['Motifs and place'] === 2 && searched.counts['Surface and print'] === 0 && searched.counts.legacy === 2 &&
+      penSearch.items.includes('tool:pixel-pen') && cleared.entry === 'Surface and print' && cleared.type === 'Pixel brush' && cleared.items.length === 7, { searched: { ...searched, labels: undefined }, penSearch: penSearch.items, cleared: [cleared.entry, cleared.type] });
+    await page.locator('#brush-search').fill('pastel'); await entry('Dry media');
+    const narrowed = await seen();
+    await page.locator('#brush-search').fill(''); await frame();
+    const stayed = await seen();
+    check('choosing an entry during a search narrows the results to it, and clearing the search stays there', narrowed.entry === 'Dry media' && narrowed.search === 'pastel' && narrowed.items.join() === 'pastel-oil,pastel,pastel-soft,pastel-hard' && narrowed.chips.join() === 'All types:4,Oil pastel:1,Soft pastel:3' &&
+      narrowed.counts.all === 4 && stayed.entry === 'Dry media' && stayed.items.length === 9, { narrowed: [narrowed.entry, narrowed.items, narrowed.chips], stayed: [stayed.entry, stayed.items.length] });
+    await page.locator('#brush-search').fill('zzzz'); await frame();
+    const nothing = await seen();
+    await page.locator('#brush-search').fill(''); await frame();
+    check('a search that finds nothing says so', nothing.items.length === 0 && nothing.note === 'No brush matches.' && nothing.chips.length === 0 && nothing.counts.all === 0, { ...nothing, labels: undefined });
+    // The info line.
+    await entry('Dry media');
+    await page.locator('[data-command="sjbrush:chalk"]').hover(); await frame();
+    const pointed = await page.evaluate(() => { const box = document.querySelector('#brush-lib-info'), guide = box.querySelector('.brush-lib-guide'); return { parts: [...box.children].map(part => part.textContent), title: guide.title, height: box.offsetHeight, oneLine: guide.offsetHeight < 24 }; });
+    await page.locator('#brush-search').hover(); await frame();
+    const unpointed = (await seen()).info;
+    await page.locator('[data-command="sjbrush:charcoal"]').focus(); await frame();
+    const focusedInfo = (await seen()).info;
+    await page.locator('[data-brush-entry="Dry media"]').focus(); await frame();
+    check('pointing at or focusing a brush shows its family, type and guide on one line, and the current brush shows otherwise', pointed.parts.join('|') === `Chalk|Dry media › Chalk|${library.chalk}` && pointed.title === library.chalk && pointed.height === 34 && pointed.oneLine && unpointed.slice(0, 2).join('|') === 'Ink pen|Line › Ink pen' &&
+      focusedInfo.slice(0, 2).join('|') === 'Charcoal|Dry media › Charcoal' && (await seen()).info[0] === 'Ink pen', { pointed, unpointed, focusedInfo });
+    // Keyboard: search, the left list, the chips, the grid, and back round.
+    await entry('all'); await page.locator('#brush-search').focus();
+    const press = async (key, times = 1) => { for (let i = 0; i < times; i++) await page.keyboard.press(key); return (await seen()).focus; };
+    const cellBox = () => page.evaluate(() => { const box = document.activeElement.closest('.brush-item').getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)]; });
+    const route = [await press('Tab'), await press('ArrowDown', 4)];
+    const lineEntry = (await seen()).entry;
+    route.push(await press('Tab'), await press('ArrowRight'));
+    const chipped = await seen();
+    route.push(await press('ArrowLeft'), await press('Tab'));
+    const from = await cellBox();
+    route.push(await press('ArrowLeft'));
+    const left = await cellBox();
+    route.push(await press('ArrowUp'));
+    const up = await cellBox();
+    route.push(await press('ArrowDown'), await press('Tab'), await press('Tab'), await press('Shift+Tab'));
+    check('Tab goes from the search to the left list, the chips, the grid and the star, then round again, and the arrow keys move inside each part', route.join() === 'entry:all,entry:Line,type:,type:Mechanical pencil,type:,sjbrush:ink-pen,sjbrush:dotted,sjbrush:wash-split,sjbrush:dotted,star:dotted,brush-search,star:dotted' &&
+      lineEntry === 'Line' && chipped.type === 'Mechanical pencil' && chipped.items.join() === 'mechanical-pencil' && left[1] === from[1] && left[0] < from[0] && up[0] === left[0] && up[1] < left[1], { route, lineEntry, chipped: [chipped.type, chipped.items], from, left, up });
+    await page.keyboard.press('z'); await frame();
+    const typed = await seen();
+    await page.locator('#brush-search').fill(''); await frame();
+    check('typing while the grid has focus goes to the search box', typed.focus === 'brush-search' && typed.search === 'z' && typed.entry === 'all' && (await seen()).entry === 'Line', { ...typed, labels: undefined, counts: undefined });
+    await entry('all'); await page.locator('#brush-search').focus();
+    const walked = [await press('ArrowDown')];
+    for (let i = 1; i < first.items.length; i++) walked.push(await press('ArrowRight'));
+    const ends = [await press('ArrowRight'), await press('Home'), await press('End')];
+    const out = [await press('Home'), await press('ArrowUp')];
+    const command = item => item.startsWith('tool:') ? item : `sjbrush:${item}`;
+    check('the arrow keys reach every brush in the grid, Home and End its ends, and Up from the top row the search', walked.join() === first.items.map(command).join() && ends.join() === [first.items.at(-1), first.items[0], first.items.at(-1)].map(command).join() && out.join() === `${command(first.items[0])},brush-search`, { walked: walked.length, ends, out });
+    // Favorites.
+    await entry('Surface and print');
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
-    await page.locator('[data-brush-group="Favorites"]').click(); await frame();
-    check('Favorites clears the category and keeps the three shortcuts visible', await page.locator('#brush-category').inputValue() === 'All' && await page.locator('[data-brush-group]').count() === 3);
-    const starred = await page.evaluate(() => ({ items: [...document.querySelectorAll('#menu [data-command]')].map(b => b.dataset.command).join(), heading: document.querySelector('#menu .menu-heading').textContent, stored: localStorage.getItem('sj-brush-favorites'),
-      pressed: document.querySelector('[data-brush-fav="pixel-spray"]').getAttribute('aria-pressed') }));
-    await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
-    check('removing the final favorite keeps keyboard focus in the picker', await page.evaluate(() => document.activeElement.dataset.brushGroup === 'Favorites'));
-    const unstarred = await page.evaluate(() => ({ note: document.querySelector('#menu .brush-lib-note')?.textContent, stored: localStorage.getItem('sj-brush-favorites') }));
-    check('a starred brush is kept under Favorites and can be unstarred', starred.items === 'sjbrush:pixel-spray' && starred.heading === 'Favorites' && starred.stored === '["pixel-spray"]' && starred.pressed === 'true' && /star/i.test(unstarred.note || '') && unstarred.stored === '[]', { starred, unstarred });
-    await page.locator('#brush-category').selectOption('Pixel'); await page.locator('#menu [data-command="tool:pixel-pen"]').click(); await frame();
+    const starredOne = await page.evaluate(() => ({ focus: document.activeElement.dataset.brushFav, pressed: document.activeElement.getAttribute('aria-pressed'), label: document.activeElement.getAttribute('aria-label'), stored: localStorage.getItem('sj-brush-favorites'), count: document.querySelector('[data-brush-entry="favorites"] .brush-lib-count').textContent }));
+    await page.locator('[data-brush-fav="pixel"]').click(); await frame();
+    await entry('favorites');
+    const starred = await seen();
+    check('starring a brush keeps focus on its star, stores it and lists it under Favorites', starredOne.focus === 'pixel-spray' && starredOne.pressed === 'true' && starredOne.label === 'Remove Pixel spray from favorites' && starredOne.stored === '["pixel-spray"]' && starredOne.count === '1' &&
+      starred.items.join() === 'pixel-spray,pixel' && starred.counts.favorites === 2 && starred.chips.length === 0 && starred.headings.length === 0 && await kept('sj-brush-favorites') === '["pixel-spray","pixel"]', { starredOne, starred: starred.items });
+    // Pixel pen, the place the library reopens on, and Enter in the search.
+    await entry('Surface and print'); await page.locator('[data-brush-type="Pixel brush"]').click(); await frame();
+    await page.locator('#menu [data-command="tool:pixel-pen"]').click(); await frame();
     const pen = await page.evaluate(() => ({ tool: paintApp.state.tool, closed: document.querySelector('#menu').hidden }));
     check('choosing Pixel pen in the brush library switches to the Pixel pen tool', pen.tool === 'pixel-pen' && pen.closed, pen);
     await page.locator('#sj-bar [data-tool="sj-brush"]').click(); await page.locator('#sj-brush-pick').click(); await frame();
-    await page.locator('#menu [data-command="sjbrush:fineliner"]').click(); await frame();
+    const reopenedOn = await seen();
+    check('the library reopens on the entry and type last looked at, with an empty search', reopenedOn.entry === 'Surface and print' && reopenedOn.type === 'Pixel brush' && reopenedOn.search === '' && reopenedOn.focus === 'brush-search' && await kept('sj-brush-library-view') === '{"entry":"Surface and print","type":"Pixel brush"}', { ...reopenedOn, labels: undefined, counts: undefined });
+    await page.locator('#brush-search').fill('fineliner'); await page.keyboard.press('Enter'); await frame();
+    const entered = await page.evaluate(() => ({ brush: paintApp.state.sjBrush, closed: document.querySelector('#menu').hidden, recent: JSON.parse(localStorage.getItem('sj-recent-brushes')) }));
+    check('Enter in the search picks the first result, and the brush joins Recent', entered.brush === 'fineliner' && entered.closed && entered.recent[0] === 'fineliner', entered);
+    // A restart: a second copy of the app reads what the first one stored. It also checks the smallest window.
+    sibling = await page.context().newPage();
+    await sibling.goto(page.url());
+    await sibling.waitForFunction(() => globalThis.paintApp && document.querySelector('#sj-bar [data-tool="sj-brush"]'));
+    await sibling.locator('#sj-bar [data-tool="sj-brush"]').click(); await sibling.locator('#sj-brush-pick').click();
+    const restarted = await seen(sibling);
+    await entry('favorites', sibling);
+    const restartedFavorites = (await seen(sibling)).items;
+    await entry('recent', sibling);
+    const restartedRecent = await seen(sibling);
+    check('favorites, recent brushes and the place last looked at survive a restart', restarted.entry === 'Surface and print' && restarted.type === 'Pixel brush' && restarted.counts.favorites === 2 && restartedFavorites.join() === 'pixel-spray,pixel' && restartedRecent.items[0] === 'fineliner' && restartedRecent.counts.recent === restartedRecent.items.length,
+      { restarted: [restarted.entry, restarted.type], restartedFavorites, restartedRecent: restartedRecent.items });
+    await sibling.keyboard.press('Escape');
+    const small = [];
+    for (const colorScheme of ['dark', 'light']) {
+      await sibling.emulateMedia({ colorScheme }); await sibling.setViewportSize({ width: 800, height: 600 });
+      await sibling.locator('#sj-brush-pick').click(); await entry('Paint', sibling);
+      small.push(await sibling.evaluate(() => { const box = selector => document.querySelector(selector).getBoundingClientRect(), m = box('#menu'), inside = selector => { const b = box(selector); return b.width > 0 && b.height > 0 && b.left >= m.left && b.right <= m.right && b.top >= m.top && b.bottom <= m.bottom; };
+        const cells = [...document.querySelectorAll('#brush-lib-list .brush-item')].map(cell => cell.getBoundingClientRect()), names = [...document.querySelectorAll('#brush-lib-list .brush-name')], nav = document.querySelector('#brush-lib-nav');
+        return { fits: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, size: [m.width, m.height].join(), parts: ['#brush-search', '#brush-lib-nav', '#brush-lib-chips', '#brush-lib-list', '#brush-lib-info'].every(inside), list: Math.round(box('#brush-lib-list').height),
+          columns: new Set(cells.map(cell => Math.round(cell.left))).size, entries: nav.scrollHeight <= nav.clientHeight, named: names.every(name => name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1), background: getComputedStyle(document.querySelector('#menu')).backgroundColor }; }));
+      await sibling.keyboard.press('Escape');
+    }
+    await sibling.close(); sibling = null;
+    check('the Brush library fits an 800 by 600 window in the dark and light themes', small.every(s => s.fits && s.size === '780,580' && s.parts && s.list >= 250 && s.columns === 2 && s.entries && s.named) && small[0].background !== small[1].background, small);
+    // Unstarring inside Favorites.
+    await page.locator('#sj-brush-pick').click(); await entry('favorites');
+    await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
+    const neighbour = await seen();
+    await page.locator('[data-brush-fav="pixel"]').click(); await frame();
+    const unstarred = await seen();
+    check('unstarring in Favorites moves focus to the next star, and removing the final favorite keeps keyboard focus in the picker', neighbour.focus === 'star:pixel' && neighbour.items.join() === 'pixel' && unstarred.focus === 'entry:favorites' && /star/i.test(unstarred.note) && unstarred.counts.favorites === 0 && await kept('sj-brush-favorites') === '[]', { neighbour: [neighbour.focus, neighbour.items], unstarred: [unstarred.focus, unstarred.note] });
+    await entry('all'); await page.keyboard.press('Escape'); await frame();
     const box = await page.locator('#overlay').boundingBox();
     await page.mouse.move(box.x + 30, box.y + 60); await page.mouse.down(); await page.mouse.move(box.x + 100, box.y + 60, { steps: 8 }); await page.mouse.move(box.x + 170, box.y + 60, { steps: 8 }); await page.mouse.up(); await frame();
     const drawn = await page.evaluate(() => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'); return { name: document.querySelector('#sj-brush-name').textContent, on: [...c.getImageData(100, 60, 1, 1).data], off: [...c.getImageData(100, 20, 1, 1).data], undo: paintApp.doc._undo.length }; });
@@ -187,13 +315,33 @@ export async function verifySjBrushes(page, check) {
     const saved = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, stored: JSON.parse(localStorage.getItem('sj-brushes')) }));
     check('saving adds a custom brush, selects it and stores it', saved.current === 'custom-1' && saved.name === 'My stars' && saved.stored.length === 1 && saved.stored[0].tip === 'star' && saved.stored[0].secondTip === 'diamond' && saved.stored[0].spacing === 120 && saved.stored[0].group === 'Custom', saved);
     await page.locator('#sj-brush-pick').click(); await frame();
-    const listed = await page.evaluate(() => ({ items: document.querySelectorAll('#menu [data-command^="sjbrush:"]').length, last: [...document.querySelectorAll('#menu .menu-heading')].at(-1).textContent }));
-    await page.keyboard.press('Escape'); await frame();
+    const withCustom = await seen();
+    await entry('custom');
+    await page.locator('[data-command="sjbrush:custom-1"]').focus(); await frame();
+    const listed = await seen();
+    const listedMark = await page.evaluate(() => document.querySelector('[data-command="sjbrush:custom-1"]').getAttribute('aria-checked'));
+    await entry('all'); await page.locator('#menu [data-command="sjbrush:ink-pen"]').click(); await frame();
+    await page.locator('#sj-brush-pick').click(); await entry('custom');
+    await page.locator('#menu [data-command="sjbrush:custom-1"]').click(); await frame();
+    const picked = await page.evaluate(() => ({ current: paintApp.state.sjBrush, name: document.querySelector('#sj-brush-name').textContent, closed: document.querySelector('#menu').hidden }));
+    check('a custom brush is listed under Custom and at the top of All brushes, shows Custom on the info line and can be picked', withCustom.headings[0] === 'Custom' && withCustom.items[0] === 'custom-1' && withCustom.counts.custom === 1 && withCustom.counts.all === unit.count + 2 && listed.items.join() === 'custom-1' && listedMark === 'true' &&
+      listed.info.slice(0, 2).join('|') === 'My stars|Custom' && /brush editor/.test(listed.info[2]) && picked.current === 'custom-1' && picked.name === 'My stars' && picked.closed, { withCustom: [withCustom.headings[0], withCustom.items[0], withCustom.counts], listed: [listed.items, listed.info], picked });
     await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
     const reopened = await page.evaluate(() => ({ second: document.querySelector('#dialog select[name="secondTip"]').value, name: document.querySelector('#dialog input[name="label"]').value, remove: document.querySelector('#dialog-alternate')?.textContent }));
+    await page.locator('#dialog input[name="label"]').fill('My stars 2'); await page.locator('#dialog button[type="submit"]').click(); await frame();
+    const edited = await page.evaluate(() => JSON.parse(localStorage.getItem('sj-brushes')).map(b => [b.id, b.label, b.tip].join()));
+    await page.locator('#sj-brush-pick').click(); await frame();
+    const relisted = await page.evaluate(() => ({ entry: document.querySelector('[data-brush-entry][aria-selected="true"]').dataset.brushEntry, names: [...document.querySelectorAll('#brush-lib-list .brush-name')].map(name => name.textContent).join() }));
+    await page.keyboard.press('Escape'); await frame();
+    check('a custom brush can be edited from the brush editor and keeps its place under Custom', reopened.name === 'My stars' && reopened.second === 'diamond' && reopened.remove === 'Delete brush' && edited.join('|') === 'custom-1,My stars 2,star' && relisted.entry === 'custom' && relisted.names === 'My stars 2', { reopened, edited, relisted });
+    await page.locator('[data-action="sj-brush-edit"]').click(); await frame();
     await page.locator('#dialog-alternate').click(); await frame();
     const removed = await page.evaluate(() => ({ current: paintApp.state.sjBrush, stored: localStorage.getItem('sj-brushes') }));
-    check('a custom brush appears in the menu and can be deleted from the editor', listed.items === unit.count + 1 && listed.last === 'Custom' && reopened.name === 'My stars' && reopened.second === 'diamond' && reopened.remove === 'Delete brush' && removed.current === 'ink-pen' && removed.stored === '[]', { listed, reopened, removed });
+    await page.locator('#sj-brush-pick').click(); await frame();
+    const emptied = await seen();
+    // Later checks pick brushes from All brushes.
+    await entry('all'); await page.keyboard.press('Escape'); await frame();
+    check('a custom brush can be deleted from the editor, and an empty Custom says where custom brushes come from', removed.current === 'ink-pen' && removed.stored === '[]' && emptied.entry === 'custom' && emptied.counts.custom === 0 && emptied.items.length === 0 && /Edit brush/.test(emptied.note), { removed, emptied: [emptied.entry, emptied.note] });
     const surfaces = await page.evaluate(async () => {
       const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke } = await import('/src/sj-brushes.js');
       const paint = settings => {
@@ -213,8 +361,9 @@ export async function verifySjBrushes(page, check) {
     check('every texture removes part of a stroke in its own pattern', surfaces.kinds >= 30 && surfaces.distinct === surfaces.kinds && surfaces.thinner, surfaces);
     check('the Clouds group has at least ten brushes that paint, and a cloud puff is soft', surfaces.clouds >= 10 && surfaces.cloudsPaint && surfaces.soft, surfaces);
   } finally {
+    await sibling?.close();
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
-    await page.evaluate(async initial => { localStorage.removeItem('sj-brush-favorites'); if (initial.stored === null) localStorage.removeItem('sj-brushes'); else localStorage.setItem('sj-brushes', initial.stored);
+    await page.evaluate(async initial => { for (const [key, value] of [['sj-brushes', initial.stored], ...initial.kept]) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
       await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();

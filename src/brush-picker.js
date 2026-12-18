@@ -1,0 +1,135 @@
+// What the Brush library shows: its entries, counts, type chips and brushes.
+// Nothing here touches the page, so it also runs in Node.
+import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET, brushKind, brushType } from './brush-types.js';
+import { searchBrushes } from './sj-brushes.js';
+
+/** Options for the recent brushes kept with recent-list.js. */
+export const RECENT_BRUSHES = { accept: id => typeof id === 'string' ? id : null, max: 16 };
+
+/** Pixel pen is its own tool. The library lists it beside the pixel brushes. */
+export const PIXEL_PEN = { id: 'pixel-pen', label: 'Pixel pen', tool: 'pixel-pen' };
+const PEN_KIND = { family: 'Surface and print', type: 'Pixel brush' };
+
+/** The left list, top to bottom. A family's id is its name. */
+export const LIBRARY_ENTRIES = [
+  { id: 'all', label: 'All brushes', group: 'top' },
+  { id: 'favorites', label: 'Favorites', group: 'top' },
+  { id: 'recent', label: 'Recent', group: 'top' },
+  { id: 'custom', label: 'Custom', group: 'top' },
+  ...BRUSH_FAMILIES.map(family => ({ id: family, label: family, group: 'family' })),
+  { id: 'legacy', label: LEGACY_SET, group: 'set' },
+];
+const ENTRY = new Map(LIBRARY_ENTRIES.map(entry => [entry.id, entry]));
+const isFamily = id => ENTRY.get(id)?.group === 'family';
+// These entries are long, so their brushes sit under family headings.
+const HEADED = new Set(['all', 'legacy']);
+
+const TYPE_ORDER = new Map(BRUSH_TYPES.map((type, index) => [type.name, BRUSH_FAMILIES.indexOf(type.family) * 1000 + index]));
+const kindOf = item => item.tool ? PEN_KIND : brushKind(item);
+// Custom brushes have no type and come first.
+const order = item => TYPE_ORDER.get(kindOf(item)?.type) ?? -1;
+
+const words = text => String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+const PEN_WORDS = (() => {
+  const type = brushType(PEN_KIND.type);
+  return `${PIXEL_PEN.label} pixel ${type.name} ${type.alias} ${type.words} ${type.family}`.toLowerCase();
+})();
+const penMatches = text => words(text).every(word => PEN_WORDS.includes(word));
+
+function emptyNote(entry, searching) {
+  if (searching) return entry === 'all' ? 'No brush matches.' : `Nothing in ${ENTRY.get(entry).label} matches.`;
+  if (entry === 'favorites') return 'Use the star on a brush to keep it here.';
+  if (entry === 'recent') return 'Brushes you pick are listed here.';
+  if (entry === 'custom') return 'No custom brushes yet. Use Edit brush, beside the brush name, to change a brush and save it as your own.';
+  return 'No brushes here.';
+}
+
+/**
+ * The library for one entry, type chip and search text.
+ * `entry` and `type` come back corrected when they do not fit.
+ * `sections` are the brushes to draw, `chips` the type chips, `entries` the left list with counts.
+ */
+export function libraryView({ brushes, favorites = [], recent = [], entry = 'all', type = null, text = '' }) {
+  if (!ENTRY.has(entry)) entry = 'all';
+  const searching = words(text).length > 0;
+  const found = new Set(searchBrushes(brushes, text));
+  const byId = new Map(brushes.map(brush => [brush.id, brush]));
+  const listed = ids => ids.map(id => byId.get(id)).filter(brush => found.has(brush));
+  const filed = [...brushes.filter(brush => found.has(brush)), ...(penMatches(text) ? [PIXEL_PEN] : [])]
+    .map((item, index) => [order(item), index, item]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , item]) => item);
+  const lists = {
+    all: filed,
+    favorites: listed(favorites),
+    recent: listed(recent),
+    custom: filed.filter(item => !kindOf(item)),
+    legacy: filed.filter(item => brushKind(item)),
+  };
+  for (const family of BRUSH_FAMILIES) lists[family] = filed.filter(item => kindOf(item)?.family === family);
+  const entries = LIBRARY_ENTRIES.map(item => ({ ...item, count: lists[item.id].length }));
+
+  const list = lists[entry];
+  let chips = [];
+  if (isFamily(entry) || searching) {
+    const counts = new Map();
+    for (const item of list) { const kind = kindOf(item); if (kind) counts.set(kind.type, (counts.get(kind.type) || 0) + 1); }
+    const types = [...counts.keys()].sort((a, b) => TYPE_ORDER.get(a) - TYPE_ORDER.get(b));
+    if (types.length) chips = [{ type: null, label: 'All types', count: list.length }, ...types.map(name => ({ type: name, label: name, count: counts.get(name) }))];
+  }
+  if (!chips.some(chip => chip.type === type)) type = null;
+  const items = type ? list.filter(item => kindOf(item)?.type === type) : list;
+
+  let sections = [];
+  if (HEADED.has(entry)) {
+    for (const item of items) {
+      const heading = kindOf(item)?.family ?? 'Custom';
+      if (sections.at(-1)?.heading !== heading) sections.push({ heading, items: [] });
+      sections.at(-1).items.push(item);
+    }
+  } else if (items.length) sections = [{ heading: null, items }];
+  return { entry, type, entries, chips, sections, items, note: items.length ? '' : emptyNote(entry, searching) };
+}
+
+/** What the info line says about a brush or Pixel pen. A custom brush has the family Custom and no type. */
+export function brushInfo(item) {
+  const kind = kindOf(item);
+  if (!kind) return { name: item.label, family: 'Custom', type: null, guide: 'Made in the brush editor. Edit brush changes or deletes it.' };
+  return { name: item.label, family: kind.family, type: kind.type, guide: brushType(kind.type).guide };
+}
+
+const VIEW_KEY = 'sj-brush-library-view';
+function validView(view) {
+  const entry = ENTRY.has(view?.entry) ? view.entry : 'all';
+  return { entry, type: isFamily(entry) && brushType(view?.type)?.family === entry ? view.type : null };
+}
+/** The entry and type last looked at. A type is kept only under its own family. */
+export function loadLibraryView(storage = localStorage) {
+  try { return validView(JSON.parse(storage.getItem(VIEW_KEY))); } catch { return validView(); }
+}
+export function saveLibraryView(view, storage = localStorage) {
+  try { storage.setItem(VIEW_KEY, JSON.stringify(validView(view))); } catch {}
+}
+
+/**
+ * The cell an arrow key, Home or End moves to, or null when there is none.
+ * `boxes` are the left and top of each cell in reading order.
+ */
+export function nextCell(boxes, index, key) {
+  const here = boxes[index];
+  if (!here) return null;
+  const last = boxes.length - 1;
+  if (key === 'Home') return 0;
+  if (key === 'End') return last;
+  if (key === 'ArrowLeft') return index > 0 ? index - 1 : null;
+  if (key === 'ArrowRight') return index < last ? index + 1 : null;
+  if (key !== 'ArrowDown' && key !== 'ArrowUp') return null;
+  const step = key === 'ArrowDown' ? 1 : -1;
+  let best = null, row = null;
+  for (let i = index + step; i >= 0 && i <= last; i += step) {
+    const box = boxes[i];
+    if (Math.abs(box.top - here.top) < 1) continue;
+    row ??= box.top;
+    if (Math.abs(box.top - row) >= 1) break;
+    if (best === null || Math.abs(box.left - here.left) < Math.abs(boxes[best].left - here.left)) best = i;
+  }
+  return best;
+}
