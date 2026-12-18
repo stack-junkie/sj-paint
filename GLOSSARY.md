@@ -77,7 +77,7 @@ The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
 
 **Custom shortcut**:
-A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other.
+A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other. With While held on, the tool is in use only until the key or button is let go.
 _Avoid_: hotkey, key binding
 
 **Layer mask**:

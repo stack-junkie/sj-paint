@@ -133,7 +133,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Custom shortcuts**
 
-Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
+Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Turn on **While held** to use the tool only until you let go. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
 
 **Drawing defaults and recent colors**
 

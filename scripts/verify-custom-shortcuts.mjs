@@ -149,6 +149,45 @@ export async function verifyCustomShortcuts(parent, check) {
     check('shortcuts do not run in the Text tool', await tool() === 'text' && await editor.inputValue() === 'qq', await tool());
     await page.keyboard.press('Escape');
 
+    // While held.
+    const save = list => page.evaluate(([name, rows]) => localStorage.setItem(name, JSON.stringify(rows)), [STORAGE_KEY, list]);
+    await save([{ shortcut: 'Q', target: 'tool:picker' }, { shortcut: 'Ctrl', target: 'tool:picker' }, { shortcut: 'MouseBack', target: 'sjbrush:soft-round', hold: true }, { shortcut: 'W', target: 'tool:select', hold: true }]);
+    await page.reload(); await ready(); await open();
+    check('While held is off unless it was chosen', (await dialog.locator('.shortcut-hold').evaluateAll(boxes => boxes.map(box => box.checked))).join() === 'false,false,true,true');
+    await row(0).locator('.shortcut-hold').check(); await row(1).locator('.shortcut-hold').check(); await submit();
+    await page.reload(); await ready(); await useTool('pencil');
+    const at = await page.locator('#overlay').boundingBox(), hx = at.x + 200, hy = at.y + 120;
+    const down = async keys => { await page.keyboard.down(keys); return tool(); }, up = async keys => { await page.keyboard.up(keys); return tool(); };
+    check('a held key switches tools and letting go brings the tool back', await down('q') === 'picker' && await down('q') === 'picker' && await up('q') === 'pencil', await tool());
+    await page.evaluate(() => { paintApp.state.primary = '#123456'; });
+    await page.keyboard.down('Control'); await page.mouse.click(hx, hy); const picked = await page.evaluate(() => paintApp.state.primary);
+    check('the Color picker works while Ctrl is held and letting go brings the tool back', picked !== '#123456' && await tool() === 'picker' && await up('Control') === 'pencil', picked);
+    await useTool('select'); await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx + 40, hy + 30); await page.mouse.up();
+    const selected = () => page.evaluate(() => Boolean(paintApp.doc.selection)), had = await selected();
+    await page.keyboard.down('Control'); await page.keyboard.press('i'); await page.keyboard.up('Control');
+    check('Ctrl used in a command keeps the selection and the tool', had && await selected() && await tool() === 'select', await tool());
+    await page.keyboard.press('Control+z');
+    await useTool('pencil'); await page.keyboard.down('w'); await page.locator('.toolbar [data-tool="eraser"]').click();
+    check('a tool chosen during a hold stays', await up('w') === 'eraser', await tool());
+    // The first stroke after a start is the one Chromium drops the pointer capture of.
+    await page.reload(); await ready(); await useTool('pencil'); const size = await page.evaluate(() => paintApp.state.size);
+    const side = (type, held) => protocol.send('Input.dispatchMouseEvent', { type, button: 'back', buttons: held, x: hx, y: hy, clickCount: 1 });
+    const left = (type, held, x, y) => protocol.send('Input.dispatchMouseEvent', { type, button: type === 'mouseMoved' ? 'none' : 'left', buttons: held, x, y, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    const blank = await drawing();
+    await page.mouse.move(hx, hy); await side('mousePressed', 8); const duringHold = await tool();
+    await left('mousePressed', 9, hx, hy); await left('mouseMoved', 9, hx + 30, hy + 20); await left('mouseMoved', 9, hx + 60, hy + 25); await left('mouseReleased', 8, hx + 60, hy + 25);
+    const drawn = await drawing();
+    check('a brush held on mouse Back paints with the left button', duringHold === 'sj-brush:soft-round' && drawn.undo === blank.undo + 1 && drawn.pixels !== blank.pixels, duringHold);
+    await side('mouseReleased', 0);
+    check('letting go of mouse Back brings the tool and its size back', await tool() === 'pencil' && await page.evaluate(() => paintApp.state.size) === size, await tool());
+    await side('mousePressed', 8); await left('mousePressed', 9, hx, hy + 60); await left('mouseMoved', 9, hx + 30, hy + 80);
+    await side('mouseReleased', 1); const stillDrawing = await tool();
+    await left('mouseMoved', 1, hx + 60, hy + 80); await left('mouseReleased', 0, hx + 60, hy + 80);
+    check('letting go during a stroke finishes the stroke first', stillDrawing === 'sj-brush:soft-round' && await tool() === 'pencil' && (await drawing()).undo === drawn.undo + 1, [stillDrawing, await tool()]);
+    await page.keyboard.down('q'); await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    check('leaving the window ends a hold', await tool() === 'pencil', await tool());
+    await page.keyboard.up('q');
+
     // A brush that is gone.
     await page.evaluate(name => localStorage.setItem(name, JSON.stringify([{ shortcut: 'J', target: 'sjbrush:custom-1' }, { shortcut: 'K', target: 'tool:eraser' }])), STORAGE_KEY);
     await page.reload(); await ready(); await useTool('pencil');

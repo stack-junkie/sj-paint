@@ -1,5 +1,5 @@
 #dialog:has(.shortcut-rows) {
-  width: min(560px, 94vw);
+  width: min(640px, 94vw);
 }
 #dialog:has(.shortcut-rows) form {
   display: flex;
@@ -24,9 +24,21 @@
 }
 .shortcut-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 200px auto;
+  grid-template-columns: minmax(0, 1fr) 190px auto auto;
+  align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+}
+#dialog .shortcut-row label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+#dialog .shortcut-hold {
+  margin: 0;
 }
 .shortcut-key, #shortcut-add {
   border: 1px solid var(--border);

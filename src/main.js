@@ -27,7 +27,7 @@ import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSj
 import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
-import { keyShortcut, modifierTap, mouseShortcut, shortcutTarget, loadShortcuts, saveShortcuts } from './custom-shortcuts.js';
+import { findShortcut, keyShortcut, modifierShortcut, modifierTap, mouseShortcut, loadShortcuts, saveShortcuts } from './custom-shortcuts.js';
 import { editShortcuts, shortcutTargets } from './shortcut-dialog.js';
 import { showEffect } from './effect-dialog.js';
 import { startRecovery, showRecovery } from './recovery.js';
@@ -285,11 +285,32 @@ function updateCursor(){
 const loadFonts=bindFontPicker($('#font'));
 // Activating the tool changes routing and focus. Explicit tool choices also
 // settle the prior document edit; accepted Object select must keep its mask.
-function activateTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();closeMenu();overlay.focus({preventScroll:true});changed();}
-function chooseTool(tool){if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand')doc.deselect();activateTool(tool);}
-function chooseSjBrush(id){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
+function setTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();}
+function activateTool(tool){setTool(tool);closeMenu();overlay.focus({preventScroll:true});changed();}
+function chooseTool(tool){held=null;if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand')doc.deselect();activateTool(tool);}
+function chooseSjBrush(id){held=null;if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
 // A target is the command string of a tool or brush: `tool:<id>` or `sjbrush:<id>`.
 function chooseTarget(target){if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));}
+// A tool in use only while a key or mouse button is down. Taking it up leaves the selection, the open draft and the focus alone,
+// because the same key can turn out to be part of a command such as Ctrl+C. The first press on the picture settles the draft.
+let held=null;
+function holdTarget(target,press){
+  endHold();if(activePointerId!==null)return;
+  const previous={tool:state.tool,brush:state.brush,sjBrush:state.sjBrush};
+  if(target==='tool:text')void loadFonts();
+  if(target.startsWith('sjbrush:'))state.sjBrush=target.slice(8);
+  setTool(target.startsWith('tool:')?target.slice(5):'sj-brush');
+  held={...press,previous,used:false,ending:false};changed();
+}
+/** Go back to the tool from before the hold, after the stroke that is being drawn. */
+function endHold(){
+  if(!held)return;
+  if(activePointerId!==null){held.ending=true;return;}
+  // Text that was started stays open, with its tool.
+  const {previous,used}=held;held=null;if(textEditor)return;
+  if(used&&(curve||polygon.length))finishPending();
+  state.sjBrush=previous.sjBrush;setTool(previous.tool);state.brush=previous.brush;changed();
+}
 function point(e){const r=overlay.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
@@ -345,7 +366,8 @@ document.addEventListener('pointerup',e=>{if(e.button===1&&e.pointerId===middleP
 const beginPointer=safe(e=>{
   if(e.button>2||activePointerId!==null||canvasResize.candidate)return;
   if(e.currentTarget===selectionRotation)e.preventDefault();
-  const p=point(e),secondary=e.button===2,pan=e.button===1||e.altKey;
+  const p=point(e),secondary=e.button===2,pan=e.button===1||e.altKey&&!held;
+  if(held&&!held.used&&!pan){held.used=true;finishPending();}
   const pendingHit=pendingShape&&!pan?hitPendingShape(pendingShape,p,state.zoom):null;
   if(pendingShape&&!pan&&!pendingHit)finishPending();
   activePointerId=e.pointerId;closeMenu();overlay.setPointerCapture(e.pointerId);
@@ -433,7 +455,12 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(d.kind==='selection-transform')doc.commit();
   drag=null;changed();
 }));
-for(const type of ['pointercancel','lostpointercapture'])overlay.addEventListener(type,e=>{if(e.pointerId===activePointerId)cancelPointerInteraction();});
+for(const type of ['pointercancel','lostpointercapture'])overlay.addEventListener(type,e=>{
+  if(e.pointerId!==activePointerId)return;
+  // Chromium can drop the capture of a press made while a side button was already down. The stroke goes on for as long as its button does.
+  if(type==='lostpointercapture'&&held?.button!==undefined&&e.buttons&7){overlay.setPointerCapture(e.pointerId);return;}
+  cancelPointerInteraction();
+});
 window.addEventListener('blur',()=>{if(activePointerId!==null)cancelPointerInteraction();});
 overlay.addEventListener('dblclick',()=>{if(state.tool==='polygon')finishPending();});
 function paintDrawingDraft(c){
@@ -1268,25 +1295,46 @@ document.addEventListener('click',safe(async e=>{
 document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color],[data-recent]');if(t){e.preventDefault();const focus=takeTextFocus(t);state.secondary=t.dataset.color||t.dataset.recent;preferences.remember(state.secondary);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);}});
 // Custom shortcuts switch to a tool or brush. A saved shortcut can name a custom brush that was deleted since.
 const targetExists=target=>target.startsWith('tool:')?Object.values(preferences.toolGroups).some(items=>items.some(item=>'tool:'+item.id===target)):sjBrushes().some(b=>'sjbrush:'+b.id===target);
-function useShortcut(shortcut){
-  const target=shortcutTarget(customShortcuts,shortcut,targetExists);if(!target)return false;
-  closeMenu();chooseTarget(target);return true;
+/** Run a shortcut. `press` says what a hold waits for: { key } or { button }, and `modifier` for Ctrl or Shift alone. */
+function useShortcut(shortcut,press,repeat=false){
+  const row=findShortcut(customShortcuts,shortcut,targetExists);if(!row)return false;
+  if(!row.hold){closeMenu();chooseTarget(row.target);}else if(!repeat)holdTarget(row.target,press);
+  return true;
 }
+const canUseShortcut=()=>!document.querySelector('dialog[open]')&&!textEditor&&!typing(document.activeElement);
+const keyId=e=>e.code||String(e.key).toLowerCase();
 // The mouse Back and Forward buttons only run shortcuts. During a stroke the canvas holds back mouse events, so a press arrives as a pointermove.
 for(const type of ['pointermove','mousedown','mouseup','auxclick'])document.addEventListener(type,e=>{if(e.button===3||e.button===4)e.preventDefault();},true);
 // A slider, checkbox or list keeps its keys but has no use for these buttons, so only fields that take text hold them back.
 const typing=element=>element?.matches('textarea,input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=button])');
 for(const type of ['pointerdown','pointermove'])document.addEventListener(type,safe(e=>{
-  if(!(e.button===3&&e.buttons&8||e.button===4&&e.buttons&16)||document.querySelector('dialog[open]')||textEditor||typing(document.activeElement))return;
-  useShortcut(mouseShortcut(e));
+  if(!(e.button===3&&e.buttons&8||e.button===4&&e.buttons&16)||!canUseShortcut())return;
+  useShortcut(mouseShortcut(e),{button:e.button});
 }));
+// While a side button is down the browser reports other buttons as pointermove. Pass them on as the presses and releases they are.
+const BUTTON_BITS=[1,4,2,8,16];
+window.addEventListener('pointermove',e=>{
+  if(held?.button===undefined||![0,1,2].includes(e.button))return;
+  e.stopImmediatePropagation();
+  e.target.dispatchEvent(new PointerEvent(e.buttons&BUTTON_BITS[e.button]?'pointerdown':'pointerup',e));
+},true);
+for(const type of ['pointermove','pointerup','mouseup'])window.addEventListener(type,e=>{if(e.isTrusted&&held?.button!==undefined&&!(e.buttons&BUTTON_BITS[held.button]))endHold();});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,()=>{if(held?.ending)endHold();});
+window.addEventListener('blur',endHold);
 // Ctrl or Shift pressed by itself. One held for a stroke, a scroll, a click or another key is not a tap.
 const modifier=modifierTap(500);
-window.addEventListener('keydown',e=>{modifier.down(e);if(activePointerId!==null||e.isComposing)modifier.cancel();},true);
+window.addEventListener('keydown',e=>{
+  modifier.down(e);if(activePointerId!==null||e.isComposing)modifier.cancel();
+  if(held?.key===keyId(e)){e.preventDefault();return;}
+  if(held?.modifier)endHold();
+  const shortcut=e.repeat||e.isComposing||!canUseShortcut()?null:modifierShortcut(e);
+  if(shortcut&&findShortcut(customShortcuts,shortcut,targetExists)?.hold)useShortcut(shortcut,{key:keyId(e),modifier:true});
+},true);
+window.addEventListener('keyup',e=>{if(held?.key===keyId(e))endHold();},true);
 for(const type of ['pointerdown','wheel','blur'])window.addEventListener(type,()=>modifier.cancel(),{capture:true,passive:true});
 document.addEventListener('keyup',safe(e=>{
   const shortcut=modifier.up(e);
-  if(shortcut&&activePointerId===null&&!document.querySelector('dialog[open]')&&!textEditor&&!typing(document.activeElement))useShortcut(shortcut);
+  if(shortcut&&activePointerId===null&&canUseShortcut()&&!findShortcut(customShortcuts,shortcut,targetExists)?.hold)useShortcut(shortcut);
 }));
 document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
@@ -1311,7 +1359,7 @@ document.addEventListener('keydown',safe(async e=>{
   if(textEditor&&e.target===textEditor.el&&e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&['b','i','u'].includes(key)){e.preventDefault();actions[{b:'bold',i:'italic',u:'underline'}[key]]();return;}
   if(edit&&!(mod&&key==='s'))return;let action;
   // Space in an open menu chooses the focused entry, also when Space is a custom shortcut.
-  if(!edit&&!(key===' '&&e.target.closest('#menu'))&&useShortcut(keyShortcut(e))){e.preventDefault();return;}
+  if(!edit&&!(key===' '&&e.target.closest('#menu'))&&useShortcut(keyShortcut(e),{key:keyId(e)},e.repeat)){e.preventDefault();return;}
   if(e.altKey||(e.ctrlKey&&e.metaKey))return;
   if(key==='f2'&&!mod&&!e.shiftKey&&e.target.closest('#layer-list [data-layer]')){e.preventDefault();await renameLayer(e.target.closest('[data-layer]').dataset.layer);return;}
   if(e.ctrlKey&&key===' '&&!e.shiftKey&&!e.altKey&&(e.target===overlay||e.target===selectionRotation)&&(doc.selection||pendingShape)){

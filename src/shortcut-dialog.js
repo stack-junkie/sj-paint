@@ -14,7 +14,7 @@ export function shortcutTargets(toolGroups, brushes) {
   ].filter(([, items]) => items.length);
 }
 
-const HINT = 'Click a shortcut, then press a key or the Back or Forward button on your mouse. Ctrl, Alt and Shift can be added.';
+const HINT = 'Click a shortcut, then press a key or the Back or Forward button on your mouse. Ctrl, Alt and Shift can be added. With While held on, letting go brings back the tool you had.';
 
 /** Show the popup. Gives the new list of shortcuts, or null when it was canceled. */
 export async function editShortcuts({ dialog, esc, icon, element, shortcuts, targets }) {
@@ -38,6 +38,7 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
     key.textContent = index === armed ? 'Press a key or mouse button' : row.shortcut ? shortcutLabel(row.shortcut) : 'Not set';
     key.classList.toggle('armed', index === armed);
     key.setAttribute('aria-label', `Shortcut for ${name(row)}: ${key.textContent}`);
+    at(index, '.shortcut-hold').setAttribute('aria-label', `Use ${name(row)} only while held`);
     at(index, '.shortcut-remove').setAttribute('aria-label', `Remove the shortcut for ${name(row)}`);
     // A shortcut needs a target before it can be saved.
     at(index, 'select').required = Boolean(row.shortcut);
@@ -47,9 +48,9 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
       const missing = row.target && !labels.has(row.target);
       const first = !row.target ? '<option value="">Choose a tool or brush</option>' : missing ? `<option value="${esc(row.target)}">Missing tool or brush</option>` : '';
       return `<div class="shortcut-row" data-row="${index}"><select aria-label="Tool or brush">${first}${options}</select>` +
-        `<button type="button" class="shortcut-key"></button><button type="button" class="shortcut-remove" title="Remove shortcut">${icon('trash', 15)}</button></div>`;
+        `<button type="button" class="shortcut-key"></button><label title="Use this tool only while the key or button is down"><input type="checkbox" class="shortcut-hold">While held</label><button type="button" class="shortcut-remove" title="Remove shortcut">${icon('trash', 15)}</button></div>`;
     }).join('');
-    rows.forEach((row, index) => { at(index, 'select').value = row.target; refresh(index); });
+    rows.forEach((row, index) => { at(index, 'select').value = row.target; at(index, '.shortcut-hold').checked = row.hold === true; refresh(index); });
   }
   function arm(index) { disarm(); armed = index; note.textContent = ''; refresh(index); at(index, '.shortcut-key').focus(); }
   function disarm() { const index = armed; armed = -1; refresh(index); }
@@ -70,7 +71,8 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
   };
   list.onchange = event => {
     const index = Number(event.target.closest('.shortcut-row').dataset.row);
-    rows[index].target = event.target.value; refresh(index);
+    if (event.target.matches('.shortcut-hold')) rows[index].hold = event.target.checked;
+    else { rows[index].target = event.target.value; refresh(index); }
   };
   form.querySelector('#shortcut-add').onclick = () => {
     rows.push({ shortcut: '', target: '' }); armed = -1; note.textContent = ''; draw();

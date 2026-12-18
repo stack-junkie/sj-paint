@@ -1,6 +1,7 @@
 // Custom shortcuts: which key or mouse button switches to a tool or brush.
 // A shortcut is a string such as "B", "Ctrl+Shift+K" or "Alt+MouseBack": modifiers in that order, then one key or mouse button.
 // A target is a command string: `tool:<id>` or `sjbrush:<id>`.
+// A row with `hold` uses its target only while the key or button is down.
 export const SHORTCUTS_KEY = 'sj-custom-shortcuts';
 export const DEFAULT_SHORTCUTS = Object.freeze([
   ['B', 'tool:fill'], ['T', 'tool:text'], ['I', 'tool:picker'], ['Z', 'tool:zoom'],
@@ -38,17 +39,22 @@ export function mouseShortcut(event) {
   return withModifiers(event, MOUSE_BUTTONS[event.button] ?? '');
 }
 
+/** "Ctrl" or "Shift" when the event presses that key with no other modifier down, or null. */
+export function modifierShortcut(event) {
+  const other = event.metaKey || event.altKey || (event.key === 'Shift' ? event.ctrlKey : event.shiftKey);
+  return !other && Object.hasOwn(TAPS, event.key ?? '') ? TAPS[event.key] : null;
+}
+
 /**
  * Finds Ctrl or Shift pressed and released by itself. Any other key or button in between makes it an ordinary modifier, and so does holding it longer than `limit` ms.
  * Pass every key press to `down`, every release to `up`, and call `cancel` when something else uses the modifier. `up` gives the shortcut or null.
  */
 export function modifierTap(limit = Infinity) {
   let key = null, since = 0;
-  const other = event => event.metaKey || event.altKey || (event.key === 'Shift' ? event.ctrlKey : event.shiftKey);
   return {
     down(event) {
       if (event.repeat && event.key === key) return;
-      key = Object.hasOwn(TAPS, event.key ?? '') && !event.repeat && !other(event) ? event.key : null;
+      key = !event.repeat && modifierShortcut(event) ? event.key : null;
       since = event.timeStamp;
     },
     up(event) {
@@ -63,18 +69,20 @@ export function modifierTap(limit = Infinity) {
 /** The shortcut as shown to the user, for example "Ctrl+Mouse Back". */
 export const shortcutLabel = shortcut => shortcut.replace(/([a-z])([A-Z])/g, '$1 $2');
 
-/** The target of a shortcut in the list, or null. `exists(target)` says whether the tool or brush is still there. */
-export function shortcutTarget(list, shortcut, exists) {
+/** The row of a shortcut in the list, or null. `exists(target)` says whether the tool or brush is still there. */
+export function findShortcut(list, shortcut, exists) {
   const row = shortcut ? list.find(item => item.shortcut === shortcut) : null;
-  return row && exists(row.target) ? row.target : null;
+  return row && exists(row.target) ? row : null;
 }
+
+const plain = ({ shortcut, target, hold }) => ({ shortcut, target, ...(hold === true ? { hold } : {}) });
 
 /** A saved list in its valid form. Anything that is not a list of well formed rows, each with its own shortcut, gives the defaults. */
 export function normalizeShortcuts(saved) {
   if (!Array.isArray(saved)) return defaults();
   const valid = saved.every(row => row && validShortcut(row.shortcut) && validTarget(row.target));
   if (!valid || new Set(saved.map(row => row.shortcut)).size !== saved.length) return defaults();
-  return saved.map(({ shortcut, target }) => ({ shortcut, target }));
+  return saved.map(plain);
 }
 
 /** The rows after row `index` takes `shortcut`. A row that had it is left with none. */
@@ -84,12 +92,12 @@ export function assignShortcut(rows, index, shortcut) {
 
 /** The rows of the popup that make a shortcut: those with both a shortcut and a target. */
 export function completeShortcuts(rows) {
-  return rows.filter(row => row.shortcut && row.target).map(({ shortcut, target }) => ({ shortcut, target }));
+  return rows.filter(row => row.shortcut && row.target).map(plain);
 }
 
 /** What to keep in storage for a list. Null means nothing: a list equal to the defaults is not stored, so later changes to the defaults still reach this user. */
 export function shortcutsToStore(list) {
-  const text = rows => JSON.stringify(rows.map(row => [row.shortcut, row.target]).sort());
+  const text = rows => JSON.stringify(rows.map(row => [row.shortcut, row.target, row.hold === true]).sort());
   return text(list) === text(DEFAULT_SHORTCUTS) ? null : list;
 }
 

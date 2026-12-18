@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SHORTCUTS, SHORTCUTS_KEY, keyShortcut, modifierTap, mouseShortcut, shortcutLabel, shortcutTarget, normalizeShortcuts,
+  DEFAULT_SHORTCUTS, SHORTCUTS_KEY, findShortcut, keyShortcut, modifierShortcut, modifierTap, mouseShortcut, shortcutLabel, normalizeShortcuts,
   assignShortcut, completeShortcuts, shortcutsToStore, loadShortcuts, saveShortcuts
 } from '../src/custom-shortcuts.js';
 
 const key = (value, modifiers = {}) => ({ key: value, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers });
 const button = (value, modifiers = {}) => ({ button: value, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers });
 const everything = () => true;
+const shortcutTarget = (...args) => findShortcut(...args)?.target ?? null;
 const defaults = () => DEFAULT_SHORTCUTS.map(row => ({ ...row }));
 function memory(initial) {
   const items = new Map(initial === undefined ? [] : [[SHORTCUTS_KEY, initial]]);
@@ -161,4 +162,23 @@ test('saving the defaults again leaves nothing stored, and a refused write is re
   assert.equal(storage.items.has(SHORTCUTS_KEY), false);
   assert.equal(SHORTCUTS_KEY, 'sj-custom-shortcuts');
   assert.equal(saveShortcuts([], { setItem() { throw new Error('full'); }, removeItem() {} }), false);
+});
+
+test('While held is kept with its shortcut and makes a list differ from the defaults', () => {
+  const list = [{ shortcut: 'Ctrl', target: 'tool:picker', hold: true }, { shortcut: 'K', target: 'tool:fill' }];
+  assert.deepEqual(normalizeShortcuts(list), list);
+  assert.deepEqual(completeShortcuts(list), list);
+  assert.equal(findShortcut(list, 'Ctrl', everything).hold, true);
+  assert.deepEqual(normalizeShortcuts([{ shortcut: 'K', target: 'tool:fill', hold: 'yes' }]), [{ shortcut: 'K', target: 'tool:fill' }]);
+  assert.deepEqual(completeShortcuts([{ shortcut: 'K', target: 'tool:fill', hold: false }]), [{ shortcut: 'K', target: 'tool:fill' }]);
+  const held = defaults().map(row => row.shortcut === 'I' ? { ...row, hold: true } : row);
+  assert.deepEqual(shortcutsToStore(held), held);
+});
+
+test('a modifier is a shortcut by itself only with no other modifier down', () => {
+  assert.equal(modifierShortcut(key('Control', { ctrlKey: true })), 'Ctrl');
+  assert.equal(modifierShortcut(key('Shift', { shiftKey: true })), 'Shift');
+  assert.equal(modifierShortcut(key('Shift', { ctrlKey: true, shiftKey: true })), null);
+  assert.equal(modifierShortcut(key('Alt', { altKey: true })), null);
+  assert.equal(modifierShortcut(key('k')), null);
 });
