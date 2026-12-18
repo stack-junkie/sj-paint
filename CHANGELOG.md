@@ -2,6 +2,17 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.26.0] - Unreleased
+
+- The Brush library is a larger window sorted by what a brush does. Eight families are listed on the left: Line, Dry media, Paint, Spray and light, Surface and print, Motifs and place, Revise, and Construct and move. A family shows its brush types as chips, such as Graphite or Halftone, and a chip narrows the brushes to that type. The 34 old groups are gone from the list, and their names still work in search.
+- Custom brushes have their own entry near the top of the list, beside Favorites and Recent. Recent keeps the last 16 brushes.
+- Legacy SJ brushes lists every brush made before the library was sorted. Each one is also under its family and type.
+- Search finds brushes by type, family and everyday words such as monoline, lineart, haze, screentone and water colour.
+- A Preview size slider makes the brush previews larger. At larger sizes the name sits above the stroke so the stroke gets the full width. The app remembers the size.
+- Browse types shows a tile for every brush type, grouped by family. A type with no brush yet is marked "none yet".
+- Pointing at a brush shows its family, its type and what that type is for.
+- The library reopens on the family and type last looked at. Previews are drawn as they scroll into view, so opening stays quick as the library grows.
+
 ## [0.25.1] - Unreleased
 
 - The sample stroke in the brush editor stays in view while you scroll through the settings.
