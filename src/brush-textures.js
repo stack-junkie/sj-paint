@@ -243,10 +243,13 @@ const TEXTURES = {
 };
 export const TEXTURE_OPTIONS = Object.entries(TEXTURES).map(([id, { label }]) => [id, label]);
 export const PATTERN_OPTIONS = Object.entries(TEXTURES).filter(([, { pattern }]) => pattern).map(([id, { label }]) => [id, label]);
-/** Designs that only look right when every stroke keeps them in line. The others are surfaces, which can lie anywhere. */
+/** Designs with a direction of their own, which a stamp must not turn over. The others are surfaces, which can lie any way round. */
 const REGULAR = new Set(['canvas', 'halftone', 'brick', 'denim', 'koi', 'herring', 'basket', 'knit', 'lace', 'quilt', 'hatch', 'news', 'ordered', 'cluster', 'bands', 'bevel', 'broken', 'checker']);
-/** Whether a texture lies in a new place each time it is used. A regular design never does, and no texture does that is fixed on the picture. */
-export const changesPlace = (kind, lock) => lock !== 'picture' && !REGULAR.has(kind);
+/**
+ * Whether a texture lies in a new place each time it is used. With a new place each pass every texture does, and a regular
+ * design is moved whole, so it keeps its shape. Fixed on the picture none does. Otherwise only a surface does.
+ */
+export const changesPlace = (kind, lock) => lock === 'pass' || lock !== 'picture' && !REGULAR.has(kind);
 const ready = {};
 /** The level and cut of one texture at a scale. */
 export const textureFor = (kind, scale) => ready[`${kind}:${scale < .5}`] ??= TEXTURES[kind].make(scale < .5 ? exact : blended);

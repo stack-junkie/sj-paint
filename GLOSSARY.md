@@ -33,15 +33,15 @@ One of the **SJ brushes** that works out how paint, water, bristles, particles o
 _Avoid_: simulation brush, realistic brush
 
 **Sprig**:
-One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. The **SJ brushes** in the Sprigs group build a stroke out of them.
+One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. Sprig brushes build a stroke out of them.
 _Avoid_: stamp, motif
 
 **Pass**:
-One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. Organic textures such as paper, cracks and stone lie in a new place on each pass, so a gap stays only where every pass left it.
+One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. A texture lies in a new place on each pass, so a gap stays only where every pass left it. A texture set to Fixed on picture stays where it is.
 _Avoid_: layer, coat
 
 **Regular design**:
-A brush texture with a repeating pattern that has to stay lined up, such as brick, canvas weave, halftone or a dither. It stays in the same place on every **Pass**. The other textures are organic.
+A brush texture with a repeating pattern, such as brick, canvas weave, halftone or a dither. A new **Pass** moves it whole, so it keeps its shape, and a stamp never turns it over. The other textures are organic.
 _Avoid_: pattern texture, tiled texture
 
 **Crunch recorder**:
@@ -53,8 +53,24 @@ The **SJ Paint tool** that makes the whole picture 2x or 4x larger with a local 
 _Avoid_: enhance, super resolution
 
 **Brush library**:
-The picker for **SJ brushes**. It lists every SJ brush by group, with search and favorites.
+The picker for **SJ brushes**. It lists every SJ brush by **Brush family** and **Brush type**, with search, favorites, recent brushes and **Custom brushes**.
 _Avoid_: brush menu, brush list
+
+**Brush family**:
+One of the eight top-level kinds of mark in the **Brush library**: Line, Dry media, Paint, Spray and light, Surface and print, Motifs and place, Revise, Construct and move. Every built-in SJ brush has one family.
+_Avoid_: group, category
+
+**Brush type**:
+A kind of brush inside a **Brush family**, such as Graphite, Ballpoint or Halftone. Every built-in SJ brush has one type. A type has alternate names that search also finds.
+_Avoid_: tag, subgroup
+
+**Brush set**:
+A named batch of SJ brushes that joined the library together. A brush belongs to one set and is also found under its **Brush family** and **Brush type**. The first set is Legacy SJ brushes: the brushes made before the library was sorted into families.
+_Avoid_: pack, collection
+
+**Custom brush**:
+An SJ brush made in the brush editor. It has no **Brush family** or **Brush type** and is listed under Custom in the **Brush library**.
+_Avoid_: user brush, saved brush
 
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.

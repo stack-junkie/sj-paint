@@ -1,6 +1,7 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
-import { previewBrushes } from './brush-previews.js';
+import { createBrushPreviews } from './brush-previews.js';
+import { createBrushLibrary } from './brush-picker-popup.js';
 import appLogo from '../assets/sj-paint.png';
 import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js';
 import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
@@ -27,7 +28,6 @@ import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
 import { showEffect } from './effect-dialog.js';
-import { loadRecent, withRecent, saveRecent } from './recent-list.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
@@ -36,10 +36,9 @@ import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
-import { selectionTip, SJ_BRUSHES, SJ_BRUSH_GROUPS, DEFAULT_SJ_BRUSH, loadBrushFavorites, saveBrushFavorites, searchBrushes, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { createSprigCursor } from './sprig-cursor.js';
 import { placeApplies, settingApplies } from './natural-media.js';
-import { changesPlace } from './brush-textures.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
@@ -562,6 +561,8 @@ $('#zoom-input').addEventListener('change',e=>applyTypedZoom(e.target));$('#zoom
 $('#zoom-input').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyTypedZoom(e.target);e.target.select();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();e.target.value=zoomLabel();overlay.focus({preventScroll:true});}});
 function changeSize(value){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.size=Math.round(Math.max(1,Math.min(500,Number(value)||1)));if(state.tool==='eraser')state.eraserSize=state.size;$('#size').value=$('#size-number').value=state.size;updatePendingStyle();}
 $('#size').addEventListener('input',e=>{changeSize(e.target.value);showBrushPreview();});$('#size-number').addEventListener('change',e=>{changeSize(e.target.value);showBrushPreview();});
+// A notch of the mouse wheel over Size or Opacity is one step, which dragging a long slider cannot hit.
+for(const id of ['size','opacity'])$(`#${id}-control`).addEventListener('wheel',e=>{if(e.ctrlKey||!e.deltaY)return;e.preventDefault();const slider=$(`#${id}`),next=Math.max(+slider.min,Math.min(+slider.max,+slider.value+(e.deltaY<0?1:-1)));if(next===+slider.value)return;slider.value=next;slider.dispatchEvent(new Event('input',{bubbles:true}));},{passive:false});
 $('#opacity').addEventListener('input',e=>{state[state.tool==='eraser'?'eraserOpacity':'opacity']=+e.target.value/100;$('#opacity-value').value=e.target.value+'%';updatePendingStyle();showBrushPreview();});$('#tolerance').addEventListener('input',e=>{state.tolerance=+e.target.value;$('#tolerance-value').value=e.target.value+'%';});
 
 $('#font').addEventListener('change',e=>{state.font=e.target.value;styleText();restoreTextFocus(takeTextFocus(e.target));});$('#font-size').addEventListener('change',e=>{state.fontSize=Math.max(6,Math.min(500,+e.target.value||24));e.target.value=state.fontSize;styleText();});$('#text-background').addEventListener('change',e=>{state.textBackground=e.target.checked;styleText();restoreTextFocus(takeTextFocus(e.target));});
@@ -1125,18 +1126,15 @@ async function openBrushEditor(mask=null){
   const pending=dialog('Edit brush',`<p class="fx-target">${start.mask?'This brush uses the selection as its tip. ':''}Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
   const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
   const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),mask:start.mask,id:start.id,label:form.elements.label.value.trim()||start.label});
-  const usualPlace=()=>changesPlace(form.elements.texture.value,'pass')?'pass':'picture';let usual=usualPlace();
   // A setting that changes nothing for the chosen effect, or for a brush made from a selection, stays out of the way.
   const showSettings=()=>{for(const f of BRUSH_FIELDS)form.elements[f.name].closest('label').hidden=!settingApplies(f.name,form.elements.effect.value)||Boolean(start.mask)&&['tip','secondTip','sequence'].includes(f.name);
-    for(const option of form.elements.textureLock.options)option.hidden=option.disabled=!placeApplies(option.value,form.elements.effect.value)||option.value==='pass'&&usualPlace()!=='pass';
-    if(form.elements.textureLock.selectedOptions[0]?.disabled)form.elements.textureLock.value=usualPlace();};
+    for(const option of form.elements.textureLock.options)option.hidden=option.disabled=!placeApplies(option.value,form.elements.effect.value);
+    if(form.elements.textureLock.selectedOptions[0]?.disabled)form.elements.textureLock.value='pass';};
   const draw=()=>{showSettings();const c=sample.getContext('2d');c.clearRect(0,0,sample.width,sample.height);drawBrushSample(c,read(),{color:ink,size:Math.max(12,Math.min(40,state.size))});};
   draw();
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;
-    // Another kind of texture gets its own usual position, unless it moves with the stroke.
-    if(t.name==='texture'&&usualPlace()!==usual&&['pass','picture'].includes(form.elements.textureLock.value))form.elements.textureLock.value=usualPlace();
-    usual=usualPlace();draw();});form.addEventListener('change',draw);
-  $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}usual=usualPlace();draw();};
+    draw();});form.addEventListener('change',draw);
+  $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
   const result=await pending;
   if(!result)return;
   if(result.alternate===true){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=DEFAULT_SJ_BRUSH;}
@@ -1176,31 +1174,9 @@ async function executeAction(name,event){
   if(!pendingCommands.has(name)){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();}
   return actions[name]?.(event);
 }
-// The brush library: every SJ brush by group, with search and favorites. Pixel pen is listed under Pixel because it paints pixels, but it stays its own tool.
-const RECENT_BRUSHES={accept:id=>typeof id==='string'?id:null,max:8};
-let recentBrushes=loadRecent('sj-recent-brushes',RECENT_BRUSHES);
-function rememberBrush(id){
-  recentBrushes=withRecent(recentBrushes,id,RECENT_BRUSHES);
-  saveRecent('sj-recent-brushes',recentBrushes);
-}
-let brushFavorites=loadBrushFavorites(),brushFilter={text:'',group:'All'};
-function updateBrushLibrary(){
-  const m=$('#menu'),list=$('#brush-lib-list'),all=sjBrushes(),{text,group}=brushFilter,wanted=g=>group==='All'||group===g;
-  const item=b=>{const fav=brushFavorites.includes(b.id);return `<div class="brush-item" role="none"><button type="button" role="menuitemradio" data-command="sjbrush:${b.id}" aria-checked="${state.sjBrush===b.id}"><span>${icon('check',14)}${esc(b.label)}</span><canvas class="brush-preview" width="120" height="40" aria-hidden="true"></canvas></button><button type="button" class="brush-fav" data-brush-fav="${b.id}" aria-pressed="${fav}" title="${fav?'Remove from favorites':'Add to favorites'}" aria-label="${fav?'Remove':'Add'} ${esc(b.label)} ${fav?'from':'to'} favorites">${fav?'★':'☆'}</button></div>`;};
-  const pixelPen=`<div class="brush-item" role="none"><button type="button" role="menuitemradio" data-command="tool:pixel-pen" aria-checked="${state.tool==='pixel-pen'}"><span>${icon('check',14)}Pixel pen</span><span class="brush-tool-note">${icon('pixel-pen',16)}Its own tool</span></button></div>`;
-  const sections=[];
-  if(wanted('Favorites')){const favorites=searchBrushes(brushFavorites.map(id=>all.find(b=>b.id===id)).filter(Boolean),text);if(favorites.length)sections.push(['Favorites',favorites.map(item).join('')]);else if(group==='Favorites')sections.push(['Favorites',`<p class="brush-lib-note">${brushFavorites.length?'No favorite matches.':'Use the star beside a brush to keep it here.'}</p>`]);}
-  if(group==='Recent'){
-    const recent=searchBrushes(recentBrushes.map(id=>all.find(b=>b.id===id)).filter(Boolean),text);
-    sections.push(['Recent',recent.map(item).join('')||'<p class="brush-lib-note">No recent brushes.</p>']);
-  }
-  const found=searchBrushes(all,text),penFound=searchBrushes([{label:'Pixel pen',group:'Pixel'}],text).length;
-  for(const g of [...SJ_BRUSH_GROUPS,'Custom'])if(wanted(g)){const html=found.filter(b=>b.group===g).map(item).join('')+(g==='Pixel'&&penFound?pixelPen:'');if(html)sections.push([g,html]);}
-  list.innerHTML=sections.length?sections.map(([title,html])=>`<div class="menu-heading" role="presentation">${title}</div><div class="brush-lib-items">${html}</div>`).join(''):'<p class="brush-lib-note">No brush matches.</p>';
-  for(const chip of m.querySelectorAll('[data-brush-group]'))chip.setAttribute('aria-pressed',String(chip.dataset.brushGroup===group));
-  $('#brush-category').value=group==='Favorites'||group==='Recent'?'All':group;
-  previewBrushes(list,all,toHex(getComputedStyle(m).color));
-}
+// The Brush library popup. Pixel pen is listed with the pixel brushes but stays its own tool.
+const brushLibrary=createBrushLibrary({menu:$('#menu'),brushes:sjBrushes,currentId:()=>state.sjBrush,penActive:()=>state.tool==='pixel-pen',
+  previews:createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color)})});
 for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
   strip.addEventListener('wheel', e => {
     if (e.ctrlKey || e.shiftKey || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
@@ -1209,14 +1185,6 @@ for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
     strip.scrollLeft += e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
   }, { passive: false });
 }
-$('#menu').addEventListener('input',e=>{
-  if(e.target.id==='brush-search')brushFilter.text=e.target.value;
-  else if(e.target.id==='brush-category')brushFilter.group=e.target.value;
-  else return;
-  updateBrushLibrary();
-  $('#brush-lib-list').scrollTop=0;
-});
-$('#menu').addEventListener('keydown',e=>{if(e.target.id==='brush-search'&&e.key==='Enter'){e.preventDefault();$('#brush-lib-list [data-command]')?.click();}});
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
   const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!changesPaint(b)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
@@ -1233,11 +1201,7 @@ function showMenu(name,anchor){
     const disabled=command==='delete-selection'&&!doc.selection;
     return `<button type="button" role="${role}" data-command="${command}"${command.startsWith('outline:sj-')?' class="sj-outline"':''}${checked!==null?` aria-checked="${checked}"`:''}${disabled?' disabled':''}><span>${checked!==null?icon('check',14):''}${glyph?`<span class="menu-glyph">${icon(glyph,16)}</span>`:''}${esc(title)}</span>${shapeStyle?'<canvas class="shape-style-preview" width="80" height="40" aria-hidden="true"></canvas>':name==='brushes'||sjBrush?'<canvas class="brush-preview" width="120" height="40" aria-hidden="true"></canvas>':`<kbd>${shortcut||''}</kbd>`}</button>`;
   }).join('');
-  if(name==='sj-brushes'){
-    brushFilter={text:'',group:'All'};
-    m.innerHTML=`<div class="brush-lib-head"><input type="search" id="brush-search" placeholder="Search brushes" aria-label="Search brushes" autocomplete="off" spellcheck="false"><div class="brush-lib-groups" role="group" aria-label="Brush groups">${['All','Favorites','Recent'].map(g=>`<button type="button" data-brush-group="${g}">${g}</button>`).join('')}</div><select id="brush-category" aria-label="Brush category"><option value="All">Category</option>${[...SJ_BRUSH_GROUPS,'Custom'].map(g=>`<option>${esc(g)}</option>`).join('')}</select></div><div class="brush-lib-list" id="brush-lib-list"></div>`;
-    updateBrushLibrary();
-  }
+  if(name==='sj-brushes')brushLibrary.open();
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
     const tool=preview.parentElement.dataset.command.slice(5),context=preview.getContext('2d');
     const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
@@ -1252,17 +1216,17 @@ function showMenu(name,anchor){
       context.beginPath();context.moveTo(14,31);context.lineTo(66,9);context.stroke();
     }else drawShape(context,'rectangle',14,8,66,32,{stroke:color,fill:color,lineWidth:5,outline:name==='outline'?style:'none',fillStyle:name==='fillStyle'?style:'none'});
   }
-  m.setAttribute('role', name==='sj'?'dialog':'menu');
-  if(name==='sj')m.setAttribute('aria-label','SJ Paint tools');else m.removeAttribute('aria-label');
+  m.setAttribute('role', name==='sj'||name==='sj-brushes'?'dialog':'menu');
+  if(name==='sj')m.setAttribute('aria-label','SJ Paint tools');else if(name==='sj-brushes')m.setAttribute('aria-label','Brush library');else m.removeAttribute('aria-label');
   const search=name==='sj'?installDiscovery(m):null;
   const r=anchor.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(10,Math.min(r.left,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(r.bottom+4,innerHeight-m.offsetHeight-10))+'px';
-  const first = search ?? (name==='sj-brushes' ? m.querySelector('[aria-checked="true"]') || m.querySelector('#brush-search') : m.querySelector('button:not(:disabled)'));
+  const first = search ?? (name==='sj-brushes' ? brushLibrary.shown() : m.querySelector('button:not(:disabled)'));
   first?.focus({preventScroll:true});
   first?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function closeMenu(){const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
 $('#menu').setAttribute('role','menu');
-for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup',opener.dataset.menu==='sj'?'dialog':'menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
+for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup',['sj','sj-brushes'].includes(opener.dataset.menu)?'dialog':'menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
 document.addEventListener('focusin',e=>{if(!$('#menu').hidden&&!$('#menu').contains(e.target)&&e.target!==menuAnchor)closeMenu();});
 document.addEventListener('click',safe(async e=>{
@@ -1270,9 +1234,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
-  if(t.dataset.brushGroup){brushFilter.group=t.dataset.brushGroup;updateBrushLibrary();$('#brush-lib-list').scrollTop=0;return;}
-  if(t.dataset.brushFav){const id=t.dataset.brushFav;brushFavorites=brushFavorites.includes(id)?brushFavorites.filter(f=>f!==id):[...brushFavorites,id];saveBrushFavorites(brushFavorites);updateBrushLibrary();($(`#brush-lib-list [data-brush-fav="${id}"]`) || $('[data-brush-group="Favorites"]'))?.focus();return;}
-  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);rememberBrush(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
+  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);brushLibrary.remember(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
@@ -1297,11 +1259,8 @@ document.addEventListener('keydown',safe(async e=>{
     e.preventDefault();if(doc.selection){closeMenu();await executeAction('delete-selection',e);}return;
   }
   if(e.target.closest('.sj-search') && e.key!=='Escape')return;
-  if(e.target.id==='brush-search' && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
-    if(e.key==='ArrowDown'){e.preventDefault();$('#brush-lib-list [data-command]')?.focus();}
-    return;
-  }
-  if(e.target.id!=='brush-category'&&!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+  if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='sj-brushes'){if(brushLibrary.keydown(e))return;}
+  else if(!$('#menu').hidden&&$('#menu').contains(e.target)&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
     e.preventDefault();const buttons=[...$('#menu').querySelectorAll('button:not(:disabled):not([hidden]):not(.sj-search button)')];const index=buttons.indexOf(document.activeElement);
     buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus();return;
   }

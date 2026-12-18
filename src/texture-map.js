@@ -295,7 +295,7 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
     const { dx, dy, inverse, from, to, into, home } = path, py = y + .5, wy = py - path.y, turned = passing && shared && !following;
     // Without a change along the way there is no need to work out when the circle reached a pixel.
     const moving = following || inverse > 0 && abs(to.strength - from.strength) > .01, strength = to.strength, gain = strength - from.strength;
-    const { x: fromX, y: fromY, travel, cos: fromCos, sin: fromSin } = from, goX = to.x - fromX, goY = to.y - fromY, far = to.travel - travel, turnCos = to.cos - fromCos, turnSin = to.sin - fromSin;
+    const { fromX, fromY, travel, cos: fromCos, sin: fromSin } = from, goX = to.fromX - fromX, goY = to.fromY - fromY, far = to.travel - travel, turnCos = to.cos - fromCos, turnSin = to.sin - fromSin;
     const { x: placeX, y: placeY } = places.at(place), moveU = ua * placeX + ub * placeY, moveV = va * placeX + vb * placeY;
     for (let x = start; x < end;) {
       const chunk = chunkAt(floor(y / CHUNK) * columns + floor(x / CHUNK)), layer = layerOf(chunk, place), { gone } = layer, { pixels } = chunk, shift = (y - chunk.y) * CHUNK - chunk.x, edge = min(end, chunk.x + CHUNK);
@@ -447,7 +447,7 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
     const from = swept ?? dab, turn = following ? dab.heading - from.heading : 0, bend = Math.atan2(sin(turn), cos(turn)), steps = max(1, ceil(abs(bend) / .2));
     const at = part => {
       const mix = name => from[name] + (dab[name] - from[name]) * part, heading = following ? from.heading + bend * part : 0;
-      return { x: mix('x'), y: mix('y'), reach: mix('reach'), strength: mix('strength'), travel: following ? mix('travel') : 0, cos: cos(heading), sin: sin(heading) };
+      return { x: mix('x'), y: mix('y'), reach: mix('reach'), strength: mix('strength'), travel: following ? mix('travel') : 0, fromX: following ? mix('fromX') : 0, fromY: following ? mix('fromY') : 0, cos: cos(heading), sin: sin(heading) };
     };
     for (let i = 0; i < steps; i++) cover(at(i / steps), at((i + 1) / steps));
     swept = dab;
@@ -455,7 +455,8 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
   /**
    * Texture everything a circle reaches on its way to the next dab. A dab is { x, y, reach, inner, outer, strength }: nothing is
    * painted further than `reach` from its middle, and its paint is whole up to `inner` and gone at `outer`. A texture that
-   * follows the stroke also needs { travel, heading }: the distance painted so far and the direction in radians.
+   * follows the stroke also needs { fromX, fromY, travel, heading }: the point its lines are measured from, how far that point
+   * has gone, and the direction in radians. The lines stay whole when the point only moves in that direction.
    */
   function sweep(dab) {
     if (passing) advance(dab);

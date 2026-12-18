@@ -48,9 +48,12 @@ export async function verifyBrushTextures(page, check) {
       places[texture] = { likeness: likeness(Float32Array.from([...first, ...second]), 300, 0, 200), same: first.every((v, i) => v === again[i]), shares: [removed(first), removed(second)] };
     }
     for (const texture of regular) {
-      const settings = { ...flat, texture, grain: 50 }, once = alpha(painted(settings, [scrubbed(1)])), often = alpha(painted(settings, [scrubbed(1), scrubbed(1), scrubbed(3)]));
+      const settings = { ...flat, texture, grain: 50, textureLock: 'picture' }, once = alpha(painted(settings, [scrubbed(1)])), often = alpha(painted(settings, [scrubbed(1), scrubbed(1), scrubbed(3)]));
       steady[texture] = once.filter((v, i) => Math.floor(i / 400) > 85 && Math.floor(i / 400) < 155 && i % 400 > 70 && i % 400 < 330 && v !== often[i]).length;
     }
+    // How much of its paint the texture of every built-in brush takes away, after one stroke and after five over the same place.
+    const lacking = {}, middle = (settings, strokes) => { const v = alpha(painted(settings, Array.from({ length: strokes }, () => scrubbed(1)))).filter((_, i) => i % 400 >= 100 && i % 400 < 300 && i / 400 >= 100 && i / 400 < 140); return v.reduce((a, b) => a + b, 0) / v.length; };
+    for (const settings of SJ_BRUSHES) if (settings.grain > 0 && settings.effect !== 'lift') lacking[settings.id] = [1, 5].map(strokes => 1 - middle(settings, strokes) / middle({ ...settings, grain: 0 }, strokes));
     // One pass shows the surface a single huge stamp of the same stroke would show, whatever the path looks like.
     const bend = (from, to, n, at) => Array.from({ length: n + 1 }, (_, i) => [...at(from + (to - from) * i / n), .5]);
     const single = { straight: line([60, 150], [340, 150], 30), corner: [...line([80, 60], [280, 60], 20), ...line([280, 60], [280, 250], 20).slice(1)],
@@ -73,7 +76,7 @@ export async function verifyBrushTextures(page, check) {
     // Rubbing one spot with strokes shorter than the brush is wide also fills it.
     const rub = bend(0, 1, 400, t => [200 + 34 * Math.sin(t * 100), 120]), rubbed = {}; for (const texture of ['dots', 'cloud', 'crackle']) rubbed[texture] = [bare(painted({ ...flat, texture, grain: 50 }, [[[200, 120, .5]]]), [185, 100, 215, 140]), bare(painted({ ...flat, texture, grain: 50 }, [rub]), [185, 100, 215, 140])];
     const media = {}; for (const id of ['pastel-soft', 'pastel-oil', 'gouache-streaked', 'water-granular', 'sponge-sea', 'cotton', 'streaky-brush']) media[id] = [[scrubbed(1)], Array.from({ length: 8 }, () => scrubbed(1)), [scrubbed(8)]].map(lists => { const v = alpha(painted(brush(id), lists)).filter((_, i) => i % 400 > 100 && i % 400 < 300 && i / 400 > 100 && i / 400 < 140), m = v.reduce((a, b) => a + b, 0) / v.length; return { bare: v.filter(a => a < 64).length / v.length, uneven: Math.sqrt(v.reduce((sum, a) => sum + (a - m) ** 2, 0) / v.length) / m }; });
-    const pinnedMedia = ['brick', 'canvas'].map(texture => { const c = [1, 2].map(seed => { const s = surface(400, 240); draw(s, { ...brush('pastel-soft'), shades: 0, texture, textureScale: 100 }, line([60, 120], [340, 120], 24), { seed, size: 80 }); return alpha(s); }); return likeness(Float32Array.from([...c[0], ...c[1]]), 400, 0, 240); });
+    const pinnedMedia = ['brick', 'canvas'].map(texture => { const c = [1, 2].map(seed => { const s = surface(400, 240); draw(s, { ...brush('pastel-soft'), shades: 0, texture, textureScale: 100, textureLock: 'picture' }, line([60, 120], [340, 120], 24), { seed, size: 80 }); return alpha(s); }); return likeness(Float32Array.from([...c[0], ...c[1]]), 400, 0, 240); });
 
     // Paths that cross themselves, reported by few or many pointer events, and their mirrored copies.
     const zigzag = [[60, 50], [130, 60], [60, 75], [135, 90], [60, 105], [130, 120], [70, 150]], between = moves => zigzag.slice(1).flatMap((to, i) => line(zigzag[i], to, moves).slice(i ? 1 : 0)), repasses = {};
@@ -144,6 +147,15 @@ export async function verifyBrushTextures(page, check) {
     const mirrored = streaks(follow, [60, 150], [140, 130], { mirrors: symmetryMatrices('vertical', 300, 300), size: 60 }); let uneven = 0;
     for (let y = 0; y < 300; y++) for (let x = 0; x < 150; x++) if (Math.abs(mirrored[y * 300 + x] - mirrored[y * 300 + 299 - x]) > 48) uneven++;
 
+    // The same line drawn smooth and with a pointer that shakes by 2 pixels: how much more the paint changes across each than along it.
+    const wobble = n => { const v = Math.sin(n * 127.1) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+    const shaky = Object.fromEntries(['streaky-brush', 'wood-grain', 'ink-drag', 'mark-knife'].map(id => [id, [0, 2].map(shake => {
+      const c = surface(600, 300), stroke = createSjStroke(c, brush(id), { color: '#000000', size: 80, seed: 5 });
+      for (let i = 0; i <= 192; i++) stroke.move(60 + i * 2.5 + wobble(i) * shake, 150 + wobble(i + 500) * shake, .5); stroke.end();
+      const data = c.getImageData(0, 0, 600, 300).data, at = (x, y) => data[(y * 600 + x) * 4 + 3]; let along = 0, across = 0;
+      for (let y = 125; y < 175; y++) for (let x = 150; x < 450; x++) { along += Math.abs(at(x, y) - at(x + 4, y)); across += Math.abs(at(x, y) - at(x, y + 4)); }
+      return across / along; })]));
+
     // A texture that moves with the tip must not repeat inside one large stamp.
     const stamp = surface(400, 400); draw(stamp, { ...flat, grain: 50, texture: 'crackle', textureLock: 'tip' }, [[200, 200, .5]], { size: 380 });
     const tip = likeness(alpha(stamp).filter((_, i) => i % 400 >= 20 && i % 400 < 380 && i / 400 >= 20 && i / 400 < 380), 360, 128, 0);
@@ -180,6 +192,8 @@ export async function verifyBrushTextures(page, check) {
     return { repeats, wear, grid, events, fills, steady, places, seams, meets, rubbed, media, pinnedMedia, repasses, copies, work, leans, detailed, dried, lost, alike, handling, rampStep, rampGain, runs, uneven, tip, missed, unmatched,
       old: [old.texture, old.grain, old.textureScale, old.textureAngle, old.textureLock],
       locks: { none: normalizeBrush({}).textureLock, organic: organic.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), regular: regular.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), pinned: normalizeBrush({ texture: 'cloud', textureLock: 'picture' }).textureLock, kept: normalizeBrush({ texture: 'brick', textureLock: 'stroke' }).textureLock, twice: normalizeBrush(normalizeBrush({ texture: 'cloud', textureLock: 'picture' })).textureLock },
+      shaky,
+      lacking,
       following: ['streaky-brush', 'wood-grain', 'wispy-cloud', 'ink-drag', 'mark-knife'].map(id => brush(id).textureLock),
       everyTexture: BRUSH_TEXTURES.map(([texture]) => [texture, removed(sheet({ texture, grain: 50 }))]) };
   });
@@ -188,7 +202,8 @@ export async function verifyBrushTextures(page, check) {
   check('a textured stroke looks the same however many pointer events report it', Object.values(result.events).every(v => v < .02), result.events);
   check('an organic texture sits in a new place on every stroke and repeats for the same seed', Object.values(result.places).every(p => Math.abs(p.likeness) < .35 && p.same && Math.abs(p.shares[0] - p.shares[1]) < .12), result.places);
   check('going over a place again, in new strokes or the same one, fills the gaps of an organic texture', Object.values(result.fills).every(([one, strokes, scrubbed]) => one > .1 && strokes < one * .2 && scrubbed < one * .35), result.fills);
-  check('regular designs stay lined up across strokes and passes', Object.values(result.steady).length === 18 && Object.values(result.steady).every(v => v === 0) && result.pinnedMedia.every(v => v > .9), { steady: result.steady, media: result.pinnedMedia });
+  check('every built-in brush with a texture fills in where it is painted over again', Object.keys(result.lacking).length > 60 && Object.values(result.lacking).every(([one, five]) => one < .05 || five < one * .5), result.lacking);
+  check('a texture fixed on the picture stays lined up across strokes and passes', Object.values(result.steady).length === 18 && Object.values(result.steady).every(v => v === 0) && result.pinnedMedia.every(v => v > .9), { steady: result.steady, media: result.pinnedMedia });
   check('one pass is one surface without seams or filled gaps, on any path and spacing', Object.values(result.seams).every(v => v < .005), result.seams);
   check('passes meet without a step in the texture', Object.values(result.meets).every(v => v < 40), result.meets);
   check('rubbing one spot fills its gaps', Object.values(result.rubbed).every(([one, many]) => one > .1 && many < one * .35), result.rubbed);
@@ -200,10 +215,11 @@ export async function verifyBrushTextures(page, check) {
   check('the details of a stamp stay on it when its texture moves with the tip', Object.values(result.detailed).every(v => v < .06), result.detailed);
   check('a pass that leaves no paint does not fill the texture', Object.values(result.dried).every(([more, shown]) => more < .01 && shown < .001), result.dried);
   check('a texture that moves with the tip cuts each stamp alone and differently', result.lost === 0 && Math.abs(result.alike) < .5, { lost: result.lost, alike: result.alike });
-  check('saved brushes get a new place each pass for organic textures and stay fixed for regular designs', result.locks.none === 'pass' && result.locks.organic.every(v => v === 'pass') && result.locks.regular.every(v => v === 'picture') && result.locks.pinned === 'picture' && result.locks.twice === 'picture' && result.locks.kept === 'stroke', result.locks);
+  check('saved brushes get a new place each pass unless they are fixed on the picture', result.locks.none === 'pass' && result.locks.organic.every(v => v === 'pass') && result.locks.regular.every(v => v === 'pass') && result.locks.pinned === 'picture' && result.locks.twice === 'picture' && result.locks.kept === 'stroke', result.locks);
   check('pressing harder or moving slower fills in more of a texture', Object.entries(result.handling).every(([texture, h]) => { const least = texture === 'brick' ? .003 : .03; return h.light < h.neutral - least && h.neutral < h.hard - least && h.fast < h.neutral - least && h.neutral < h.slow - least; }), result.handling);
   check('a change of pen pressure fades into the texture', result.rampGain > .15 && result.rampStep < result.rampGain * .45, { step: result.rampStep, gain: result.rampGain });
   check('a texture that follows the stroke runs along it in any direction, from the first dab', result.runs.across > 1.8 && result.runs.down > 1.8 && result.runs.start > 1.5 && result.runs.pinned < 1 && Math.abs(result.runs.down / result.runs.across - 1) < .4, result.runs);
+  check('a shaky line keeps the streaks of a following texture along its path', Object.values(result.shaky).every(([smooth, shaken]) => smooth > 3 && shaken > smooth * .5), result.shaky);
   check('mirrored copies of a following texture match', result.uneven <= 40, result.uneven);
   check('a texture that moves with the tip does not repeat inside one stamp', result.tip < .5, result.tip);
   check('streak brushes follow the stroke, and saved texture settings load unchanged', result.following.every(v => v === 'stroke') && result.old.join() === 'crackle,40,250,30,tip', { old: result.old, following: result.following });
