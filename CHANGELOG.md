@@ -2,7 +2,7 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.26.0] - Unreleased
+## [0.26.0] - 2026-12-18
 
 - The Brush library is a larger window sorted by what a brush does. Eight families are listed on the left: Line, Dry media, Paint, Spray and light, Surface and print, Motifs and place, Revise, and Construct and move. A family shows its brush types as chips, such as Graphite or Halftone, and a chip narrows the brushes to that type. The 34 old groups are gone from the list, and their names still work in search.
 - Custom brushes have their own entry near the top of the list, beside Favorites and Recent. Recent keeps the last 16 brushes.
@@ -13,32 +13,32 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Pointing at a brush shows its family, its type and what that type is for.
 - The library reopens on the family and type last looked at. Previews are drawn as they scroll into view, so opening stays quick as the library grows.
 
-## [0.25.1] - Unreleased
+## [0.25.1] - Included in 0.26.0
 
 - The sample stroke in the brush editor stays in view while you scroll through the settings.
 
-## [0.25.0] - Unreleased
+## [0.25.0] - Included in 0.26.0
 
 - Turning the mouse wheel over the Size or Opacity slider changes it by 1 per notch, which makes small sizes easy to set.
 
-## [0.24.0] - Unreleased
+## [0.24.0] - Included in 0.26.0
 
 - Halftone, Comic dots, bricks, weaves, checks and the other regular designs fill in as you paint over them, like the organic textures. Each pass moves the design to a new place and keeps its shape. They used to stay on one fixed grid.
 - New place each pass is the default texture position for every texture. Fixed on picture still keeps a design lined up, and custom brushes saved with it keep it.
 
-## [0.23.1] - Unreleased
+## [0.23.1] - Included in 0.26.0
 
 - Streaky brush, Wood grain, Ink drag, Knife and other brushes whose texture follows the stroke keep long streaks along a shaky line. The streaks used to break into zigzags.
 - A tip that turns with the stroke, such as Knife, no longer twists with every small wobble of the pointer, so the edge of the stroke stays even.
 
-## [0.23.0] - Unreleased
+## [0.23.0] - Included in 0.26.0
 
 - File has Check for updates, and About has a button for the same check. Both say when the app is up to date, when a newer version exists and when the check failed.
 - The app checks again every 4 hours while it is open. Only the check at startup can open a dialog. Settings turns all automatic checks off.
 - An Update available button stays at the right end of the menu bar while a newer version is known. Remind me later closes only the dialog, and a manual check shows a skipped version again.
 - On the installed Windows version, Update and restart downloads and verifies the setup program, asks about unsaved drawings, installs the update and opens the new version. Canceling any step leaves the app and the drawing as they were. The portable version and Linux keep the verified download.
 
-## [0.22.0] - Unreleased
+## [0.22.0] - Included in 0.26.0
 
 - Gaps in organic brush textures such as paper, clouds, cracks, stone and wood fill in as you paint over them. Every stroke, and every time a stroke goes back over itself, puts the texture in a new place. Bricks, weaves, halftone and other regular designs stay lined up.
 - In the brush editor, the texture position New place each pass is the default for organic textures. Fixed on picture keeps the texture still, as before. Custom brushes with an organic texture that was fixed on the picture now use the new default.
