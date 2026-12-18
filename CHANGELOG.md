@@ -4,7 +4,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.27.0] - Unreleased
 
-- Custom shortcuts: choose the key, key combination or mouse Back or Forward button that switches to a tool or brush. Open SJ Paint tools > Custom shortcuts…, add as many as you like, and use Reset to defaults to go back. Any tool, shape, Paint brush or SJ brush can have one, including custom brushes.
+- Custom shortcuts: choose the key, key combination or mouse Back or Forward button that switches to a tool or brush. Open SJ Paint tools > Custom shortcuts…, add as many as you like, and use Reset to defaults to go back. Any tool, shape, Paint brush or SJ brush can have one, including custom brushes. Ctrl or Shift pressed by itself also works, for mouse software that makes a side button press one of them.
 - The built-in tool keys B, T, I, Z, P, E and S are the starting list, and each one can be changed or removed. A custom shortcut wins over a built-in command that uses the same keys.
 
 ## [0.26.0] - 2026-12-18

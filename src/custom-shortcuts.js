@@ -10,8 +10,8 @@ const defaults = () => DEFAULT_SHORTCUTS.map(row => ({ ...row }));
 
 // Left and right click paint and the middle button pans, so only these two buttons can be assigned.
 const MOUSE_BUTTONS = { 3: 'MouseBack', 4: 'MouseForward' };
-// Escape, Enter and Tab keep their jobs. A modifier or lock key alone is not a shortcut, and these `key` values name no key.
-const NOT_ASSIGNABLE = new Set(['Escape', 'Enter', 'Tab', 'Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS', 'Hyper', 'Super', 'Fn', 'FnLock',
+// Escape, Enter and Tab keep their jobs. Ctrl or Shift alone is a shortcut only as a tap, see modifierTap. Other modifier and lock keys alone are not shortcuts, and these `key` values name no key.
+const NOT_ASSIGNABLE = new Set(['Escape', 'Enter', 'Tab', 'Control', 'Ctrl', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS', 'Hyper', 'Super', 'Fn', 'FnLock',
   'Symbol', 'SymbolLock', 'CapsLock', 'NumLock', 'ScrollLock', 'Dead', 'Unidentified', 'Process']);
 const single = text => [...text].length === 1;
 // Letters are stored in upper case. A letter whose upper case belongs to another letter or is longer, such as ı or ß, stays as typed.
@@ -21,7 +21,9 @@ const validToken = token => single(token) ? /\S/.test(token) && token === letter
   : /^[A-Z][A-Za-z0-9]+$/.test(token) && !NOT_ASSIGNABLE.has(token) && (!token.startsWith('Mouse') || Object.values(MOUSE_BUTTONS).includes(token));
 const withModifiers = (event, token) => event.metaKey || !validToken(token) ? null
   : (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + token;
-const validShortcut = shortcut => typeof shortcut === 'string' && validToken(/^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(.*)$/s.exec(shortcut)[1]);
+// Mouse software can set a side button to press one of these by itself.
+const TAPS = { Control: 'Ctrl', Shift: 'Shift' };
+const validShortcut = shortcut => Object.values(TAPS).includes(shortcut) || typeof shortcut === 'string' && validToken(/^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(.*)$/s.exec(shortcut)[1]);
 const validTarget = target => typeof target === 'string' && /^(?:tool|sjbrush):./.test(target);
 
 /** The shortcut a key press stands for, or null when the key cannot be one. Takes the fields of a keyboard event. */
@@ -34,6 +36,28 @@ export function keyShortcut(event) {
 /** The shortcut a mouse button press stands for, or null for the left, right and middle buttons. Takes the fields of a mouse event. */
 export function mouseShortcut(event) {
   return withModifiers(event, MOUSE_BUTTONS[event.button] ?? '');
+}
+
+/**
+ * Finds Ctrl or Shift pressed and released by itself. Any other key or button in between makes it an ordinary modifier, and so does holding it longer than `limit` ms.
+ * Pass every key press to `down`, every release to `up`, and call `cancel` when something else uses the modifier. `up` gives the shortcut or null.
+ */
+export function modifierTap(limit = Infinity) {
+  let key = null, since = 0;
+  const other = event => event.metaKey || event.altKey || (event.key === 'Shift' ? event.ctrlKey : event.shiftKey);
+  return {
+    down(event) {
+      if (event.repeat && event.key === key) return;
+      key = Object.hasOwn(TAPS, event.key ?? '') && !event.repeat && !other(event) ? event.key : null;
+      since = event.timeStamp;
+    },
+    up(event) {
+      const tapped = key !== null && event.key === key && event.timeStamp - since <= limit;
+      key = null;
+      return tapped ? TAPS[event.key] : null;
+    },
+    cancel() { key = null; }
+  };
 }
 
 /** The shortcut as shown to the user, for example "Ctrl+Mouse Back". */

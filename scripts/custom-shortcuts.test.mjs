@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SHORTCUTS, SHORTCUTS_KEY, keyShortcut, mouseShortcut, shortcutLabel, shortcutTarget, normalizeShortcuts,
+  DEFAULT_SHORTCUTS, SHORTCUTS_KEY, keyShortcut, modifierTap, mouseShortcut, shortcutLabel, shortcutTarget, normalizeShortcuts,
   assignShortcut, completeShortcuts, shortcutsToStore, loadShortcuts, saveShortcuts
 } from '../src/custom-shortcuts.js';
 
@@ -55,6 +55,22 @@ test('Escape, Enter, Tab, a bare modifier and keys with no value cannot be a sho
   assert.equal(keyShortcut(key('k', { metaKey: true })), null);
 });
 
+test('Ctrl or Shift pressed by itself is a shortcut, and one used with something else is not', () => {
+  const at = (value, timeStamp, modifiers) => ({ ...key(value, modifiers), timeStamp });
+  const tap = modifierTap(500);
+  tap.down(at('Control', 0, { ctrlKey: true })); assert.equal(tap.up(at('Control', 90)), 'Ctrl');
+  assert.equal(tap.up(at('Control', 95)), null);
+  tap.down(at('Shift', 100, { shiftKey: true })); assert.equal(tap.up(at('Shift', 180)), 'Shift');
+  tap.down(at('Control', 200, { ctrlKey: true })); tap.down(at('z', 220, { ctrlKey: true })); tap.up(at('z', 240, { ctrlKey: true })); assert.equal(tap.up(at('Control', 260)), null);
+  tap.down(at('Control', 300, { ctrlKey: true })); tap.down(at('Shift', 310, { ctrlKey: true, shiftKey: true })); assert.equal(tap.up(at('Shift', 330, { ctrlKey: true })), null); assert.equal(tap.up(at('Control', 340)), null);
+  tap.down(at('Shift', 400, { shiftKey: true })); tap.cancel(); assert.equal(tap.up(at('Shift', 420)), null);
+  tap.down(at('Shift', 500, { shiftKey: true })); tap.down({ ...at('Shift', 900, { shiftKey: true }), repeat: true }); assert.equal(tap.up(at('Shift', 1200)), null);
+  tap.down(at('Alt', 1300, { altKey: true })); assert.equal(tap.up(at('Alt', 1350)), null);
+  const saved = [{ shortcut: 'Ctrl', target: 'tool:picker' }, { shortcut: 'Shift', target: 'sjbrush:ink' }];
+  assert.deepEqual(normalizeShortcuts(saved), saved);
+  for (const shortcut of ['Alt', 'Control', 'Ctrl+Shift', 'Ctrl+Ctrl']) assert.deepEqual(normalizeShortcuts([{ shortcut, target: 'tool:picker' }]), defaults(), shortcut);
+});
+
 test('only the mouse Back and Forward buttons can be a shortcut', () => {
   assert.equal(mouseShortcut(button(3)), 'MouseBack');
   assert.equal(mouseShortcut(button(4)), 'MouseForward');
@@ -96,7 +112,7 @@ test('an unreadable or invalid saved list falls back to the defaults', () => {
     [{ shortcut: 'K' }], [{ target: 'tool:picker' }], [{ shortcut: 5, target: 'tool:picker' }], [{ shortcut: 'K', target: 5 }],
     [row, { shortcut: 'k', target: 'tool:fill' }], [row, { shortcut: 'Shift+Ctrl+K', target: 'tool:fill' }],
     [row, { shortcut: 'Escape', target: 'tool:fill' }], [row, { shortcut: 'Ctrl+Enter', target: 'tool:fill' }],
-    [row, { shortcut: 'Tab', target: 'tool:fill' }], [row, { shortcut: 'Shift', target: 'tool:fill' }],
+    [row, { shortcut: 'Tab', target: 'tool:fill' }], [row, { shortcut: 'Alt', target: 'tool:fill' }],
     [row, { shortcut: 'Ctrl+', target: 'tool:fill' }], [row, { shortcut: '', target: 'tool:fill' }],
     [row, { shortcut: 'Meta+K', target: 'tool:fill' }], [row, { shortcut: 'MouseLeft', target: 'tool:fill' }],
     [row, { shortcut: 'J', target: 'fill' }], [row, { shortcut: 'J', target: 'tool:' }], [row, { shortcut: 'J', target: 'save' }],

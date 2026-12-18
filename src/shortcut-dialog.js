@@ -1,7 +1,7 @@
 // The Custom shortcuts popup. custom-shortcuts.js holds the rules; this draws the list and captures a key or mouse button for a row.
 import './shortcut-dialog.css';
 import { BRUSH_FAMILIES, brushKind } from './brush-types.js';
-import { DEFAULT_SHORTCUTS, assignShortcut, completeShortcuts, keyShortcut, mouseShortcut, shortcutLabel } from './custom-shortcuts.js';
+import { DEFAULT_SHORTCUTS, assignShortcut, completeShortcuts, keyShortcut, modifierTap, mouseShortcut, shortcutLabel } from './custom-shortcuts.js';
 
 /** Every tool and brush a shortcut can switch to: [group label, [[target, label], ...]]. `toolGroups` holds lists of { id, label }. */
 export function shortcutTargets(toolGroups, brushes) {
@@ -83,8 +83,10 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
   // While a row waits for its shortcut, keys and mouse buttons belong to it and not to the dialog.
   // The dialog element is shared with every other popup, so these listeners end with this one.
   const listening = new AbortController(), listen = (type, handler) => element.addEventListener(type, handler, { capture: true, signal: listening.signal });
+  const tap = modifierTap();
   listen('keydown', event => {
     if (armed < 0 || event.isComposing) return;
+    tap.down(event);
     if (event.key === 'Tab') { disarm(); return; }
     event.preventDefault(); event.stopPropagation();
     if (event.repeat) return;
@@ -93,7 +95,12 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
     if (shortcut) capture(shortcut);
     else if (event.key === 'Enter') note.textContent = 'Escape, Enter and Tab cannot be shortcuts.';
   });
+  listen('keyup', event => {
+    const shortcut = tap.up(event);
+    if (armed >= 0 && shortcut) capture(shortcut);
+  });
   listen('mousedown', event => {
+    tap.cancel();
     if (armed < 0) return;
     const shortcut = mouseShortcut(event);
     if (shortcut) capture(shortcut);

@@ -83,6 +83,9 @@ export async function verifyCustomShortcuts(parent, check) {
     const box = await key(brushRow).boundingBox();
     await sideButton('back', box.x + 10, box.y + 10);
     check('the mouse Back button can be captured', await key(brushRow).textContent() === 'Mouse Back', await key(brushRow).textContent());
+    const ctrlRow = await add('tool:line', 'Control');
+    check('Ctrl pressed by itself can be captured', await key(ctrlRow).textContent() === 'Ctrl', await key(ctrlRow).textContent());
+    await add('tool:polygon', 'Shift');
     await add('tool:rectangle', 'Alt+r'); await add('tool:oval', 'Control+g');
     await submit();
     await page.reload(); await ready();
@@ -94,6 +97,17 @@ export async function verifyCustomShortcuts(parent, check) {
     const grid = await page.evaluate(() => paintApp.state.grid);
     check('a custom shortcut wins over the built-in command with the same keys', await press('Control+g') === 'oval' &&
       await page.evaluate(() => paintApp.state.grid) === grid, await tool());
+
+    await useTool('pencil');
+    check('Ctrl and Shift pressed by themselves switch tools', await press('Control') === 'line' && await press('Shift') === 'polygon', await tool());
+    await useTool('pencil');
+    check('Ctrl and Shift used with another key do not', await press('Control+z') === 'pencil' && await press('Shift+F6') === 'pencil', await tool());
+    const spot = await page.locator('#overlay').boundingBox();
+    await page.keyboard.down('Control'); await page.mouse.move(spot.x + 50, spot.y + 50); await page.mouse.wheel(0, 10); await page.keyboard.up('Control');
+    check('Ctrl held to zoom does not switch tools', await tool() === 'pencil', await tool());
+    await page.mouse.move(spot.x + 50, spot.y + 50); await page.mouse.down(); await page.keyboard.down('Shift'); await page.mouse.move(spot.x + 90, spot.y + 60); await page.keyboard.up('Shift'); await page.mouse.up();
+    check('Shift held during a stroke does not switch tools', await tool() === 'pencil', await tool());
+    await page.keyboard.press('Control+z');
 
     // The Back button over the picture.
     await page.evaluate(() => {

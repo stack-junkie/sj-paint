@@ -27,7 +27,7 @@ import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSj
 import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
-import { keyShortcut, mouseShortcut, shortcutTarget, loadShortcuts, saveShortcuts } from './custom-shortcuts.js';
+import { keyShortcut, modifierTap, mouseShortcut, shortcutTarget, loadShortcuts, saveShortcuts } from './custom-shortcuts.js';
 import { editShortcuts, shortcutTargets } from './shortcut-dialog.js';
 import { showEffect } from './effect-dialog.js';
 import { startRecovery, showRecovery } from './recovery.js';
@@ -1279,6 +1279,14 @@ const typing=element=>element?.matches('textarea,input:not([type=range],[type=ch
 for(const type of ['pointerdown','pointermove'])document.addEventListener(type,safe(e=>{
   if(!(e.button===3&&e.buttons&8||e.button===4&&e.buttons&16)||document.querySelector('dialog[open]')||textEditor||typing(document.activeElement))return;
   useShortcut(mouseShortcut(e));
+}));
+// Ctrl or Shift pressed by itself. One held for a stroke, a scroll, a click or another key is not a tap.
+const modifier=modifierTap(500);
+window.addEventListener('keydown',e=>{modifier.down(e);if(activePointerId!==null||e.isComposing)modifier.cancel();},true);
+for(const type of ['pointerdown','wheel','blur'])window.addEventListener(type,()=>modifier.cancel(),{capture:true,passive:true});
+document.addEventListener('keyup',safe(e=>{
+  const shortcut=modifier.up(e);
+  if(shortcut&&activePointerId===null&&!document.querySelector('dialog[open]')&&!textEditor&&!typing(document.activeElement))useShortcut(shortcut);
 }));
 document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
