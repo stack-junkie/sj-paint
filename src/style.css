@@ -218,7 +218,7 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu .brush-lib-chips button>span{display:inline;color:var(--muted)}
 .menu .brush-lib-chips button[aria-checked=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .menu .brush-lib-chips button[aria-checked=true]>span{color:inherit;opacity:.75}
-.brush-lib-list{position:relative;flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;scrollbar-gutter:stable;padding:0 12px 12px}
+.brush-lib-list{position:relative;flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;scrollbar-gutter:stable;scroll-padding-top:36px;padding:0 12px 12px}
 .brush-lib-list .menu-heading{position:sticky;top:0;z-index:1;padding:8px 2px 6px;background:var(--panel)}
 .brush-lib-list>.brush-lib-items:first-child{margin-top:8px}
 /* The Preview size slider sets --brush-card, --brush-width and --brush-height on the list, and the stacked class from 48 high. */

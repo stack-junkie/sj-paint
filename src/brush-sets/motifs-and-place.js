@@ -81,7 +81,6 @@ export default [
 
   ['Ribbon', 'ribbon-looping-strands', 'Looping strands', { effect: 'particles', motion: 'spring', trails: 2, trail: 100, force: 30, tipSize: 14, scatter: 90, flow: 95, shades: 30, pressure: 0 }],
   ['Ribbon', 'ribbon-satin-twist', 'Twisting satin ribbon', { tip: 'square', aspect: 5, angle: 28, spacing: 2, flow: 12, pressure: 0 }],
-  ['Ribbon', 'ribbon-glossy-tube', 'Glossy tube', { tip: 'tube', turn: 'follow', spacing: 5, pressure: 0 }],
   ['Ribbon', 'ribbon-snowflake-lace', 'Snowflake lace', { tip: 'snowflake', secondTip: 'ring', turn: 'follow', spacing: 52, pressure: 0 }],
   ['Ribbon', 'ribbon-scalloped-lace', 'Scalloped lace edge', { tip: 'moon', secondTip: 'ring', turn: 'follow', angle: 90, spacing: 44, pressure: 0 }],
   ['Ribbon', 'ribbon-eyelet-trim', 'Eyelet lace trim', { tip: 'flower', secondTip: 'ring', tipSize: 70, turn: 'follow', spacing: 62, pressure: 0 }],

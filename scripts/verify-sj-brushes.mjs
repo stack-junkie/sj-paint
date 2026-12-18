@@ -337,7 +337,7 @@ export async function verifySjBrushes(page, check) {
     check('Back to types returns to the tiles where they were left, with focus on the tile that was opened', upTo === 'brush-lib-back' && returned.tiles.length === 105 && returned.focus === 'Soft pastel' && returned.inView && returned.top === tilesAt && returned.slider && !returned.back && await kept('sj-brush-library-view') === '{"entry":"types","type":null}', { upTo, focus: returned.focus, top: [tilesAt, returned.top] });
     await page.locator('[data-brush-tile="Pixel brush"]').focus(); await page.keyboard.press('Space'); await frame();
     const inPixelType = await seen(), pixelHead = await typeHead();
-    check('Space opens a tile too, and Pixel pen is listed with the Pixel brush type', inPixelType.items.join() === [...typeIds('Pixel brush'), 'tool:pixel-pen'].join() && pixelHead.text[0] === 'Pixel brush' && pixelHead.text[2] === '7 brushes', { items: inPixelType.items, text: pixelHead.text });
+    check('Space opens a tile too, and Pixel pen is listed with the Pixel brush type', inPixelType.items.join() === [...typeIds('Pixel brush'), 'tool:pixel-pen'].join() && pixelHead.text[0] === 'Pixel brush' && pixelHead.text[2] === `${typeCount('Pixel brush')} brushes`, { items: inPixelType.items, text: pixelHead.text });
     await page.locator('#brush-lib-back').click(); await frame();
     const beforeSearch = await tiles();
     await page.keyboard.type('chalk'); await frame();
