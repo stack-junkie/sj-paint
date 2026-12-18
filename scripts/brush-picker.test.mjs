@@ -281,6 +281,13 @@ test('A tile has the number of brushes of its type and the first of them as its 
   assert.equal(tile(shown, 'Chalk').guide, brushType('Chalk').guide);
 });
 
+test('A tile shows the first brush of its type that is not a Legacy brush, when there is one', () => {
+  const added = { id: 'new-chalk', label: 'New chalk' }, kindOf = brush => brush.id === 'new-chalk' ? { family: 'Dry media', type: 'Chalk', set: null } : brushKind(brush);
+  const shown = libraryView({ brushes: [...SJ_BRUSHES, added], entry: 'types', kindOf });
+  assert.equal(tile(shown, 'Chalk').sample.id, 'new-chalk');
+  assert.equal(tile(shown, 'Charcoal').sample.id, 'charcoal');
+});
+
 test('A type with no brush has an empty tile, and the chips of a family leave it out', () => {
   const shown = view({ entry: 'types' });
   assert.deepEqual(tiles(shown).filter(t => !t.count).map(t => t.name).slice(0, 6), ['Ballpoint', 'Flexible nib', 'Fountain pen', 'Rigger', 'Outline', 'Colored pencil']);

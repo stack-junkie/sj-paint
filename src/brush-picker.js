@@ -107,9 +107,9 @@ function typesView(brushes, kindOf, picked) {
     return { type: picked, chips: [], sections: [{ heading: null, items }], items, note: '', tiles: null, detail: { name, family, alias, guide, count: items.length } };
   }
   const tiles = BRUSH_FAMILIES.map(family => ({ heading: family, tiles: BRUSH_TYPES.filter(type => type.family === family).map(({ name, alias, guide }) => {
-    const held = byType.get(name);
-    // Pixel pen is counted with its type and never stands for it.
-    return { name, family, alias, guide, count: held.length, sample: held.find(item => !item.tool) ?? null };
+    // Pixel pen is counted with its type and never stands for it. A Legacy brush does only when the type has no other.
+    const held = byType.get(name), drawn = held.filter(item => !item.tool);
+    return { name, family, alias, guide, count: held.length, sample: drawn.find(item => kindOf(item).set !== LEGACY_SET) ?? drawn[0] ?? null };
   }) }));
   return { type: null, chips: [], sections: [], items: [], note: '', tiles, detail: null };
 }

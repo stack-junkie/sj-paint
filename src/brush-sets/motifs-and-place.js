@@ -87,6 +87,7 @@ export default [
   ['Ribbon', 'ribbon-ruffled-frill', 'Ruffled frill', { tip: 'moon', turn: 'follow', spacing: 26, sizeVary: 12, flow: 45, pressure: 0 }],
   ['Ribbon', 'ribbon-daisy-lace', 'Daisy chain lace', { tip: 'wildflower', turn: 'follow', spacing: 82, pressure: 0 }],
 
+  ['Stamp', 'stamp-star-shower', 'Star shower', { tip: 'star', tipSize: 60, turn: 'random', spacing: 45, count: 3, scatter: 200, sizeVary: 90, flowVary: 30, pressure: 0 }],
   ['Stamp', 'stamp-soft-bubbles', 'Soft bubbles', { hardness: 60, spacing: 45, scatter: 55, sizeVary: 55, flow: 14, flowVary: 40, hueVary: 12, pressure: 0 }],
   ['Stamp', 'stamp-star-trail', 'Overlapping star trail', { tip: 'star', turn: 'follow', spacing: 42, flow: 40, pressure: 0 }],
   ['Stamp', 'stamp-paper-slivers', 'Paper slivers', { tip: 'diamond', aspect: 28, tipSize: 35, turn: 'random', spacing: 26, count: 3, scatter: 180, sizeVary: 40, flowVary: 40, pressure: 0 }],
@@ -98,7 +99,6 @@ export default [
   ['Stamp', 'stamp-flow-darts', 'Flow darts', { tip: 'blade', turn: 'follow', angle: 90, spacing: 60, count: 2, scatter: 130, sizeVary: 45, flowVary: 35, pressure: 0 }],
   ['Stamp', 'stamp-arrow-trail', 'Arrow trail', { tip: 'blade', secondTip: 'triangle', turn: 'follow', angle: 90, spacing: 72, pressure: 0 }],
   ['Stamp', 'stamp-scribble-tangle', 'Scribble tangle', { tip: 'ring', aspect: 40, turn: 'random', spacing: 22, count: 2, scatter: 60, sizeVary: 60, pressure: 0 }],
-  ['Stamp', 'stamp-star-shower', 'Star shower', { tip: 'star', tipSize: 60, turn: 'random', spacing: 45, count: 3, scatter: 200, sizeVary: 90, flowVary: 30, pressure: 0 }],
   ['Stamp', 'stamp-concentric-rings', 'Concentric rings', { tip: 'ring', spacing: 115, count: 3, sizeVary: 75, pressure: 0 }],
   ['Stamp', 'stamp-tumbling-squares', 'Tumbling squares', { tip: 'square', tipSize: 75, turn: 'random', spacing: 40, sizeVary: 55, flow: 28, pressure: 0 }],
   ['Stamp', 'stamp-scattered-blocks', 'Scattered blocks', { tip: 'square', aspect: 50, turn: 'follow', angleVary: 25, tipSize: 70, spacing: 40, count: 2, scatter: 75, sizeVary: 45, flowVary: 45, pressure: 40 }],

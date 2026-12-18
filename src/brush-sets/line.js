@@ -87,8 +87,8 @@ export default [
   ['Rigger', 'rigger-brush', 'Rigger brush', { hardness: 85, tipSize: 40, spacing: 4, flow: 22, pressure: 80, taper: 4 }],
   ['Rigger', 'rigger-fine', 'Fine rigger', { effect: 'bristles', turn: 'follow', angle: 90, tipSize: 16, bristles: 12, load: 100, pickup: 0, shades: 0, pressure: 70, taper: 6 }],
 
-  ['Broken line', 'dash-long', 'Long dashes', { tipSize: 30, spacing: 4, pressure: 0, dash: 4 }],
   ['Broken line', 'dash-slanted', 'Slanted dashes', { tip: 'square', aspect: 18, angle: 135, spacing: 70, pressure: 0 }],
+  ['Broken line', 'dash-long', 'Long dashes', { tipSize: 30, spacing: 4, pressure: 0, dash: 4 }],
   ['Broken line', 'dots-doodle', 'Doodle dots', { tipSize: 80, spacing: 160, scatter: 15, sizeVary: 40, pressure: 0 }],
   ['Broken line', 'dots-rows', 'Rows of dots', { tip: 'bristle', turn: 'follow', spacing: 30, sizeVary: 10, pressure: 40 }],
 
