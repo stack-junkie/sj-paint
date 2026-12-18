@@ -199,7 +199,8 @@ export function saveBrushFavorites(ids, storage = localStorage) {
 function searchText(brush) {
   const kind = brushKind(brush);
   const type = kind && brushType(kind.type);
-  const filing = kind ? `${kind.type} ${type.alias} ${type.words} ${kind.family} ${kind.set}` : 'custom';
+  // The set is found by "legacy" alone. Its full name would make "brushes" match every brush.
+  const filing = kind ? `${kind.type} ${type.alias} ${type.words} ${kind.family} legacy` : 'custom';
   return `${brush.label} ${brush.group} ${collections[brush.group] || ''} ${sprigWords(brush.tip)} ${filing}`.toLowerCase();
 }
 /** Brushes whose name, group, subject, type or family contains every word of the search text. */

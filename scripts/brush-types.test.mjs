@@ -67,3 +67,10 @@ test('A custom brush is found by the word custom', () => {
   assert.deepEqual(searchBrushes([mine], 'custom'), [mine]);
   assert.deepEqual(searchBrushes([mine], 'graphite'), []);
 });
+
+test('The set is found by the word legacy, and its name does not widen other searches', () => {
+  assert.equal(searchBrushes(SJ_BRUSHES, 'legacy').length, SJ_BRUSHES.length);
+  assert.equal(searchBrushes(SJ_BRUSHES, 'brushes').length, 0);
+  assert.ok(ids(searchBrushes(SJ_BRUSHES, 'brush pen')).includes('brush-pen'));
+  assert.ok(!ids(searchBrushes(SJ_BRUSHES, 'brush pen')).includes('ink-pen'));
+});
