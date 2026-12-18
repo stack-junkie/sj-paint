@@ -65,7 +65,7 @@ A kind of brush inside a **Brush family**, such as Graphite, Ballpoint or Halfto
 _Avoid_: tag, subgroup
 
 **Brush set**:
-A named batch of SJ brushes that joined the library together. A brush belongs to one set and is also found under its **Brush family** and **Brush type**. The first set is Legacy SJ brushes: the brushes made before the library was sorted into families.
+A named batch of SJ brushes with its own page in the **Brush library**. Its brushes are also found under their **Brush family** and **Brush type**. The only set is Legacy SJ brushes: the brushes made before the library was sorted into families. Newer brushes belong to no set.
 _Avoid_: pack, collection
 
 **Custom brush**:
