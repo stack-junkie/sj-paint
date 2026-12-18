@@ -121,6 +121,16 @@ export async function verifyAdditionalShortcuts(page, check) {
       if (surface === 'modal') await page.locator('#dialog-cancel').click();
       await page.keyboard.press('Escape');
     }
+    // A notch of the wheel over Size or Opacity is one step, and the ends hold.
+    await fixture(); await page.locator('#size-number').fill('12'); await page.locator('#size-number').press('Enter');
+    const notch = async (id, delta, times = 1) => { await page.locator(`#${id}`).hover(); for (let i = 0; i < times; i++) await page.mouse.wheel(0, delta); await frame(); };
+    const read = () => page.evaluate(() => ({ size: paintApp.state.size, slider: +document.querySelector('#size').value, number: +document.querySelector('#size-number').value,
+      opacity: Math.round(paintApp.state.opacity * 100), shown: document.querySelector('#opacity-value').value, scroll: document.querySelector('#viewport').scrollTop, zoom: paintApp.state.zoom }));
+    const before = await read(); await notch('size', -100); const up = await read(); await notch('size', 100, 2); const down = await read(); await notch('size-number', -100); const box = await read();
+    await notch('size', 100, 30); const floor = await read();
+    await notch('opacity', 100, 3); const faded = await read(); await notch('opacity', -100, 10); const full = await read();
+    check('the mouse wheel steps Size and Opacity by one and stops at the ends', up.size === 13 && up.slider === 13 && up.number === 13 && down.size === 11 && box.size === 12 && floor.size === 1 &&
+      faded.opacity === before.opacity - 3 && faded.shown === `${before.opacity - 3}%` && full.opacity === 100 && full.scroll === before.scroll && full.zoom === before.zoom, { before, up, down, box, floor, faded, full });
   } finally {
     if (await page.locator('#dialog').evaluate(dialog => dialog.open)) await page.locator('#dialog-cancel').click();
     await page.locator('#overlay').focus(); await page.keyboard.press('Escape'); await page.mouse.up();

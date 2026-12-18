@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.25.0] - Unreleased
+
+- Turning the mouse wheel over the Size or Opacity slider changes it by 1 per notch, which makes small sizes easy to set.
+
 ## [0.24.0] - Unreleased
 
 - Halftone, Comic dots, bricks, weaves, checks and the other regular designs fill in as you paint over them, like the organic textures. Each pass moves the design to a new place and keeps its shape. They used to stay on one fixed grid.
