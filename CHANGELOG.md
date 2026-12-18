@@ -4,8 +4,9 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 
 ## [0.27.0] - Unreleased
 
-- 660 new SJ brushes, for 879 in all: 107 in Line, 63 in Dry media, 193 in Paint, 61 in Spray and light, 77 in Surface and print, 82 in Motifs and place, 61 in Revise and 16 in Construct and move. They are rebuilt from a catalog of 887 brushes in Krita, MyPaint, Infinite Painter, Clip Studio Paint, GIMP and Harmony. Catalog brushes that paint the same share one brush.
+- 662 new SJ brushes, for 881 in all: 109 in Line, 63 in Dry media, 192 in Paint, 61 in Spray and light, 77 in Surface and print, 83 in Motifs and place, 61 in Revise and 16 in Construct and move. They are rebuilt from a catalog of 887 brushes in Krita, MyPaint, Infinite Painter, Clip Studio Paint, GIMP and Harmony. Catalog brushes that paint the same share one brush.
 - The new brushes include graphite grades from 4H to 8B, G nib and fountain pens, charcoal, chalk, watercolor washes, oils and acrylics that run dry, hair, grass, clouds, lace, screentones, blending stumps and kneaded erasers.
+- The shape Outline menu lists SJ brushes by family and draws each sample as it comes on screen.
 - Printed patterns have smooth edges when they are scaled or turned: halftone dots, diagonal bands, crosshatch, newsprint, quilt diamonds, herringbone, koi scales, cable knit, basket weave and brick. Brushes made before this version use them too. Herringbone and Basket weave paint a little lighter at some strengths.
 - A tile in Browse types shows one of the new brushes of its type. A type with no brush yet is still marked "none yet": Sharpen, Clone, Normal map, Path memory and Shape builder.
 - Cards in the Brush library keep room for the whole brush name at every preview size.

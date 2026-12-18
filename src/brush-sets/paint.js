@@ -61,7 +61,7 @@ export default [
   ['Impasto', 'thick-slab', 'Impasto slab', { effect: 'thick', turn: 'follow', angle: 90, aspect: 40, relief: 100, bristles: 6, load: 95, pickup: 5, shades: 100, hueVary: 6, pressure: 60 }],
   ['Impasto', 'thick-detail', 'Impasto detail', { effect: 'thick', turn: 'follow', angle: 90, tipSize: 50, relief: 90, bristles: 12, load: 90, pickup: 5, shades: 30, pressure: 80, taper: 1 }],
   ['Impasto', 'thick-dry-canvas', 'Thick dry paint on canvas', { effect: 'thick', turn: 'follow', angle: 90, relief: 60, bristles: 40, load: 50, pickup: 5, shades: 60, flow: 60, grain: 26, texture: 'weave', textureScale: 35, pressure: 30 }],
-  ['Impasto', 'thick-clay-roller', 'Clay roller', { effect: 'thick', turn: 'follow', angle: 90, relief: 100, bristles: 5, load: 100, pickup: 0, shades: 10, pressure: 0 }],
+  ['Impasto', 'thick-clay-roller', 'Thick smooth roller', { effect: 'thick', turn: 'follow', angle: 90, relief: 100, bristles: 5, load: 100, pickup: 0, shades: 10, pressure: 0 }],
 
   ['Palette knife', 'knife-flat-slab', 'Flat knife slab', { effect: 'thick', turn: 'follow', angle: 90, aspect: 5, relief: 45, bristles: 160, load: 48, pickup: 0, shades: 20, pressure: 0 }],
   ['Palette knife', 'knife-smear', 'Knife smear', { effect: 'thick', turn: 'follow', angle: 90, aspect: 5, relief: 10, bristles: 10, load: 0, pickup: 100, shades: 0, flow: 90, pressure: 10 }],
@@ -98,7 +98,7 @@ export default [
 
   ['Roller', 'roller-dry', 'Dry roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 20, spacing: 4, flow: 12, grain: 50, texture: 'stone', textureScale: 30, pressure: 0 }],
   ['Roller', 'paint-roller', 'Paint roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 60, spacing: 9, flow: 24, grain: 45, texture: 'cork', textureScale: 80, textureLock: 'tip', pressure: 0 }],
-  ['Roller', 'roller-stucco', 'Stucco roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 25, spacing: 6, flow: 22, grain: 40, texture: 'plaster', textureScale: 60, textureLock: 'tip', pressure: 0 }],
+  ['Roller', 'roller-stucco', 'Mottled roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 25, spacing: 6, flow: 22, grain: 40, texture: 'plaster', textureScale: 60, textureLock: 'tip', pressure: 0 }],
 
   ['Sponge', 'sponge-open-pore', 'Open pore sponge', { turn: 'random', hardness: 30, spacing: 26, flow: 30, grain: 50, texture: 'pits', textureScale: 80, textureLock: 'tip', pressure: 0 }],
   ['Sponge', 'sponge-dense', 'Dense sponge', { turn: 'random', hardness: 60, spacing: 20, flow: 45, grain: 45, texture: 'cork', textureScale: 80, textureLock: 'tip', pressure: 0 }],
@@ -181,7 +181,6 @@ export default [
   ['Flat brush', 'flat-watery', 'Watery flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 15, bristles: 40, load: 100, pickup: 30, shades: 40, flow: 18, pressure: 30 }],
   ['Flat brush', 'flat-swelling', 'Swelling flat bar', { tip: 'square', turn: 'follow', angle: 90, aspect: 17, spacing: 3, flow: 16, pressure: 100, taper: 1 }],
   ['Flat brush', 'flat-swelling-wet', 'Swelling wet flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 20, bristles: 160, load: 90, pickup: 18, shades: 4, pressure: 100, taper: 2 }],
-  ['Flat brush', 'flat-square-block', 'Upright square block', { tip: 'square', spacing: 5, pressure: 0 }],
   ['Flat brush', 'flat-translucent', 'Translucent flat block', { tip: 'square', turn: 'follow', angle: 90, aspect: 31, spacing: 4, flow: 8, pressure: 0 }],
   ['Flat brush', 'flat-ragged', 'Ragged flat block', { tip: 'square', turn: 'follow', angle: 90, angleVary: 20, aspect: 31, spacing: 5, sizeVary: 22, flow: 14, pressure: 50 }],
   ['Flat brush', 'flat-soft-edge', 'Soft edged flat', { turn: 'follow', angle: 90, aspect: 26, hardness: 45, spacing: 4, flow: 22, pressure: 60 }],

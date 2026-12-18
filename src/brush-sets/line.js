@@ -34,13 +34,14 @@ export default [
   ['Graphite', 'graphite-block', 'Graphite block shade', { tip: 'square', turn: 'follow', spacing: 5, flow: 5, grain: 62, texture: 'tooth', textureScale: 160, textureLock: 'tip', pressure: 10 }],
   ['Graphite', 'graphite-figure', 'Figure drawing pencil', { hardness: 40, spacing: 4, flow: 30, grain: 64, texture: 'tooth', textureScale: 60, textureLock: 'tip', pressure: 100, taper: 8 }],
   ['Graphite', 'graphite-coarse', 'Coarse pencil', { hardness: 60, tipSize: 75, spacing: 6, flow: 45, grain: 72, texture: 'tooth', textureScale: 190, textureLock: 'tip', pressure: 50 }],
-  ['Graphite', 'graphite-concept', 'Concept pencil', { hardness: 80, tipSize: 45, spacing: 3, flow: 18, grain: 30, textureLock: 'tip', pressure: 100, taper: 5 }],
+  ['Graphite', 'graphite-concept', 'Tapering pencil', { hardness: 80, tipSize: 45, spacing: 3, flow: 18, grain: 30, textureLock: 'tip', pressure: 100, taper: 5 }],
   ['Graphite', 'graphite-worn', 'Worn pencil', { hardness: 60, tipSize: 60, spacing: 10, sizeVary: 25, flow: 45, flowVary: 80, grain: 55, texture: 'tooth', textureScale: 80, textureLock: 'tip', pressure: 10 }],
   ['Graphite', 'graphite-fine-drawing', 'Fine drawing pencil', { hardness: 70, tipSize: 22, spacing: 3, flow: 20, grain: 40, texture: 'tooth', textureScale: 60, textureLock: 'tip', pressure: 90, taper: 3 }],
   ['Graphite', 'graphite-rough-shade', 'Rough shading pencil', { hardness: 30, spacing: 5, flow: 20, grain: 68, texture: 'stone', textureScale: 70, textureLock: 'tip', pressure: 40 }],
   ['Graphite', 'graphite-fur', 'Fur shading pencil', { hardness: 40, tipSize: 80, spacing: 5, flow: 22, grain: 70, texture: 'fiber', textureAngle: 45, textureScale: 40, textureLock: 'tip', pressure: 50 }],
   ['Graphite', 'graphite-bold-hatch', 'Bold hatching pencil', { tip: 'square', aspect: 11, angle: 135, angleVary: 4, spacing: 13, scatter: 8, sizeVary: 25, flow: 85, flowVary: 35, grain: 30, texture: 'tooth', textureScale: 60, textureLock: 'tip', pressure: 40 }],
   ['Graphite', 'graphite-linen', 'Pencil on linen paper', { hardness: 55, tipSize: 55, spacing: 5, flow: 12, grain: 50, texture: 'weave', textureScale: 45, pressure: 70 }],
+  ['Graphite', 'graphite-ribbed', 'Ribbed pencil line', { tip: 'square', hardness: 70, turn: 'follow', tipSize: 40, spacing: 34, flow: 42, flowVary: 20, grain: 25, texture: 'tooth', textureScale: 50, textureLock: 'tip', pressure: 45 }],
 
   ['Ballpoint', 'ballpoint-fine', 'Ballpoint pen', { tipSize: 20, hardness: 60, spacing: 3, flow: 16, pressure: 20 }],
   ['Ballpoint', 'ballpoint-skipping', 'Skipping ballpoint', { tipSize: 22, hardness: 70, spacing: 4, flow: 60, grain: 55, texture: 'cork', textureScale: 50, textureLock: 'tip', pressure: 20 }],
@@ -52,7 +53,7 @@ export default [
   ['Flexible nib', 'nib-turnip', 'Turnip nib pen', { tipSize: 50, hardness: 90, spacing: 3, pressure: 70 }],
   ['Flexible nib', 'nib-g', 'G nib pen', { tipSize: 55, spacing: 3, pressure: 100, speed: 20, taper: 3 }],
   ['Flexible nib', 'nib-g-scratchy', 'Scratchy G nib', { tipSize: 50, spacing: 3, pressure: 100, taper: 1, grain: 18, texture: 'fiber', textureScale: 28, textureLock: 'stroke' }],
-  ['Flexible nib', 'nib-tapered-inker', 'Tapered inker', { tipSize: 45, spacing: 3, pressure: 40, taper: 12 }],
+  ['Flexible nib', 'nib-tapered-inker', 'Long taper nib', { tipSize: 45, spacing: 3, pressure: 40, taper: 12 }],
   ['Flexible nib', 'nib-manga-bold', 'Bold manga nib', { tipSize: 80, spacing: 4, grain: 70, texture: 'tooth', textureScale: 60, textureLock: 'tip', pressure: 100, taper: 2 }],
 
   ['Brush pen', 'brushpen-swelling', 'Swelling brush pen', { hardness: 90, spacing: 3, pressure: 100 }],
@@ -67,6 +68,7 @@ export default [
   ['Rough ink', 'ink-dry', 'Dry inker', { tipSize: 70, spacing: 4, grain: 38, texture: 'fiber', textureScale: 70, textureLock: 'stroke', pressure: 50, taper: 2 }],
   ['Rough ink', 'ink-torn', 'Torn ink', { tipSize: 80, spacing: 6, grain: 58, texture: 'plaster', textureScale: 60, textureLock: 'tip', pressure: 40 }],
   ['Rough ink', 'ink-dry-brush', 'Dry ink brush', { tip: 'bristle', turn: 'follow', spacing: 4, sizeVary: 25, flow: 90, grain: 60, texture: 'tooth', textureScale: 90, textureLock: 'tip', pressure: 60 }],
+  ['Rough ink', 'ink-split-edge', 'Split edge ink', { effect: 'bristles', turn: 'follow', angle: 90, tipSize: 45, bristles: 14, load: 100, pickup: 0, shades: 25, flow: 85, grain: 25, texture: 'fiber', textureLock: 'stroke', pressure: 80, taper: 4 }],
 
   ['Ink wash', 'wash-sumi', 'Sumi brush', { effect: 'bristles', turn: 'follow', angle: 90, bristles: 50, load: 55, pickup: 0, shades: 80, flow: 70, pressure: 80, taper: 2 }],
   ['Ink wash', 'wash-pooled', 'Pooled ink wash', { effect: 'watercolor', texture: 'tooth', flow: 50, pooling: 85, bleed: 8, grain: 15, pressure: 70 }],
@@ -89,7 +91,7 @@ export default [
 
   ['Broken line', 'dash-slanted', 'Slanted dashes', { tip: 'square', aspect: 18, angle: 135, spacing: 70, pressure: 0 }],
   ['Broken line', 'dash-long', 'Long dashes', { tipSize: 30, spacing: 4, pressure: 0, dash: 4 }],
-  ['Broken line', 'dots-doodle', 'Doodle dots', { tipSize: 80, spacing: 160, scatter: 15, sizeVary: 40, pressure: 0 }],
+  ['Broken line', 'dots-doodle', 'Loose dots', { tipSize: 80, spacing: 160, scatter: 15, sizeVary: 40, pressure: 0 }],
   ['Broken line', 'dots-rows', 'Rows of dots', { tip: 'bristle', turn: 'follow', spacing: 30, sizeVary: 10, pressure: 40 }],
 
   ['Outline', 'outline-two-color', 'Two-color outline pen', { tip: 'tube', turn: 'follow', spacing: 5, pressure: 0 }],

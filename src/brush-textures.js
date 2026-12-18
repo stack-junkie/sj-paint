@@ -130,7 +130,7 @@ const cut = (shape, octaves = [[32, 32], [8, 8], [4, 4]]) => () => {
 };
 
 /**
- * Print has clean edges at any scale and angle, so these patterns work out where the edges run and give a pixel on an edge the
+ * Print has clean edges when it is scaled or turned, so these patterns work out where the edges run and give a pixel on an edge the
  * share of it that the edge leaves. `wide` is how much of the pattern one picture pixel spans. Most hold their distance to the
  * middle of the nearest gap, and the strength sets how far the gap reaches to both sides.
  */

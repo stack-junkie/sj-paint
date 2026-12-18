@@ -34,7 +34,7 @@ export default [
   ['Splatter', 'splatter-flung', 'Flung droplets', { tip: 'drop', tipSize: 40, angle: 90, angleVary: 12, turn: 'follow', spacing: 16, count: 3, scatter: 140, sizeVary: 100, pressure: 0, speed: 30 }],
   ['Splatter', 'splatter-blood', 'Blood spatter', { tip: 'splat', tipSize: 66, aspect: 50, angleVary: 35, turn: 'follow', spacing: 18, count: 3, scatter: 140, sizeVary: 100, pressure: 20 }],
   ['Splatter', 'splatter-water', 'Water droplets', { tip: 'wet', tipSize: 34, spacing: 40, count: 3, scatter: 170, sizeVary: 100, flow: 70, flowVary: 35, pressure: 0 }],
-  ['Splatter', 'splatter-backsplash', 'Backsplash', { tip: 'splat', tipSize: 34, turn: 'random', spacing: 30, count: 6, scatter: 300, sizeVary: 100, flowVary: 30, pressure: 0 }],
+  ['Splatter', 'splatter-backsplash', 'Wide splash', { tip: 'splat', tipSize: 34, turn: 'random', spacing: 30, count: 6, scatter: 300, sizeVary: 100, flowVary: 30, pressure: 0 }],
   ['Spray', 'spray-soft-dots', 'Soft dot spray', { tipSize: 24, hardness: 20, spacing: 16, count: 4, scatter: 190, sizeVary: 80, flow: 70, flowVary: 80, pressure: 0 }],
   ['Spray', 'spray-can-cloud', 'Spray can cloud', { tipSize: 10, hardness: 30, spacing: 4, count: 12, scatter: 150, sizeVary: 60, flow: 35, flowVary: 50, pressure: 0 }],
   ['Spray', 'spray-freckle', 'Freckled spray', { tipSize: 15, hardness: 85, spacing: 6, count: 6, scatter: 140, sizeVary: 100, flow: 65, flowVary: 95, pressure: 60 }],

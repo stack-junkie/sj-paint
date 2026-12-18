@@ -57,7 +57,7 @@ export default [
 
   ['Canvas', 'canvas-rub', 'Canvas rubbing', { hardness: 10, texture: 'canvas', textureLock: 'picture', grain: 76, spacing: 8, flow: 16, pressure: 0 }],
   ['Canvas', 'canvas-dabs', 'Broken canvas dabs', { tip: 'square', aspect: 28, turn: 'follow', angleVary: 25, tipSize: 70, spacing: 18, scatter: 70, sizeVary: 35, hueVary: 10, flow: 75, flowVary: 30, texture: 'fiber', textureScale: 60, textureLock: 'tip', grain: 35, pressure: 30 }],
-  ['Canvas', 'canvas-newspaper-transfer', 'Newspaper transfer', { tip: 'square', angleVary: 20, spacing: 30, scatter: 30, sizeVary: 20, flow: 40, flowVary: 80, texture: 'news', textureLock: 'picture', grain: 45, pressure: 0 }],
+  ['Canvas', 'canvas-newspaper-transfer', 'Newsprint scraps', { tip: 'square', angleVary: 20, spacing: 30, scatter: 30, sizeVary: 20, flow: 40, flowVary: 80, texture: 'news', textureLock: 'picture', grain: 45, pressure: 0 }],
 
   ['Noise', 'noise-curly', 'Curly noise', { tip: 'moon', turn: 'random', tipSize: 38, spacing: 6, count: 2, scatter: 65, sizeVary: 60, flow: 32, flowVary: 60, texture: 'cloud', textureScale: 30, textureLock: 'tip', grain: 28, pressure: 0 }],
   ['Noise', 'noise-random', 'Random noise', { tip: 'splat', turn: 'random', spacing: 18, scatter: 45, flow: 60, flowVary: 50, texture: 'tooth', textureScale: 70, textureLock: 'tip', grain: 72, pressure: 0 }],

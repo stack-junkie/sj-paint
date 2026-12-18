@@ -35,6 +35,7 @@ export default [
 
   ['Flower', 'flower-hydrangea', 'Hydrangea clusters', { tip: 'flower', tipSize: 34, turn: 'random', spacing: 14, count: 3, scatter: 75, sizeVary: 40, flow: 75, flowVary: 60, hueVary: 12, pressure: 0 }],
   ['Flower', 'flower-rambling-roses', 'Rambling roses', { tip: 'sprig-rose', turn: 'follow', spacing: 26, scatter: 50, angleVary: 40, sizeVary: 45, taper: 3, pressure: 0 }],
+  ['Flower', 'flower-stencil-row', 'Flower stencil row', { tip: 'flower', secondTip: 'leaf', turn: 'follow', spacing: 85, flow: 85, grain: 35, texture: 'tooth', textureLock: 'tip', pressure: 0 }],
 
   ['Foliage', 'foliage-twiggy-undergrowth', 'Twiggy undergrowth', { tip: 'fern', tipSize: 80, turn: 'random', spacing: 22, count: 2, scatter: 60, sizeVary: 40, pressure: 0 }],
   ['Foliage', 'foliage-brushwood-fuzz', 'Brushwood fuzz', { tip: 'blade', tipSize: 32, turn: 'random', spacing: 8, count: 6, scatter: 85, sizeVary: 45, flowVary: 35, pressure: 0 }],
@@ -64,7 +65,7 @@ export default [
   ['Smoke', 'smoke-curling-wisps', 'Curling smoke wisps', { effect: 'particles', motion: 'flow', trails: 24, trail: 100, force: 45, tipSize: 30, scatter: 30, flow: 7, shades: 40, sizeVary: 70, pressure: 0 }],
 
   ['Flame', 'flame-burning-tongues', 'Burning flame tongues', { tip: 'drop', hardness: 55, angleVary: 16, spacing: 28, count: 2, scatter: 28, sizeVary: 75, flow: 60, hueVary: 24, glow: 30, pressure: 0 }],
-  ['Flame', 'flame-ribbon', 'Flame ribbon', { hardness: 30, aspect: 26, turn: 'follow', angleVary: 22, spacing: 10, count: 3, scatter: 48, sizeVary: 65, flow: 40, hueVary: 26, glow: 40, pressure: 60, taper: 2 }],
+  ['Flame', 'flame-ribbon', 'Streaming flame', { hardness: 30, aspect: 26, turn: 'follow', angleVary: 22, spacing: 10, count: 3, scatter: 48, sizeVary: 65, flow: 40, hueVary: 26, glow: 40, pressure: 60, taper: 2 }],
 
   ['Water surface', 'water-calm-shimmer', 'Calm water shimmer', { hardness: 30, aspect: 7, spacing: 11, count: 3, scatter: 100, sizeVary: 55, flow: 45, flowVary: 40, pressure: 0 }],
   ['Water surface', 'water-wave-glints', 'Wave glints', { hardness: 90, aspect: 6, spacing: 12, count: 4, scatter: 70, sizeVary: 75, pressure: 0 }],
