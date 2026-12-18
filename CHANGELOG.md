@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.25.1] - Unreleased
+
+- The sample stroke in the brush editor stays in view while you scroll through the settings.
+
 ## [0.25.0] - Unreleased
 
 - Turning the mouse wheel over the Size or Opacity slider changes it by 1 per notch, which makes small sizes easy to set.

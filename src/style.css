@@ -246,3 +246,5 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .about-update .accent{border-color:var(--accent)}
 .settings-update{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px}
 .settings-update button{border:1px solid var(--border);padding:4px 12px}
+/* The brush sample stays in view while the settings scroll under it. */
+#dialog .fx-preview:has(#brush-sample){position:sticky;top:-10px;z-index:1;background:var(--panel);padding:10px 0 8px;margin:-10px 0 6px}
