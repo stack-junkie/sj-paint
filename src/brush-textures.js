@@ -3,12 +3,12 @@ import { makeSurface } from './brushes.js';
 import { clamp, smooth } from './math.js';
 import { hash } from './value-noise.js';
 
-const { abs, cos, exp, floor, hypot, max, min, sin, sqrt, PI } = Math;
+const { abs, cos, exp, floor, hypot, max, min, sin, sqrt, PI, SQRT2 } = Math;
 /** 1 above zero and 0 below, without a branch the processor would have to guess at for every pixel. */
 const over = value => min(1, max(0, value * 1e12));
 const mod = (value, n) => ((value % n) + n) % n;
 /** Distance from the middle of a cell of width n, -n/2 to n/2. */
-const cell = (value, n) => mod(value, n) - n / 2;
+const cell = (value, n) => value - floor(value / n) * n - n / 2;
 
 /**
  * Textures work on batches, because calls per pixel would make the browser allocate every number. A texture is two
@@ -111,15 +111,15 @@ function cellBorder(size, seed) {
 }
 
 /**
- * A texture that keeps a grid. `level(x, y)` describes one 32 by 32 block of it as [base, wear, limit]. A pixel loses its
- * paint where base + wear times its own random number, or the limit, is under the strength.
+ * A texture that keeps a grid. `level(x, y)` describes one 32 by 32 block of it as [base, wear]. A pixel loses its paint
+ * where base + wear times its own random number is under the strength. Every pixel stays whole, as in pixel art.
  */
 const grid = level => () => {
-  const blocks = [0, 1, 2].map(part => Float64Array.from({ length: 1024 }, (_, i) => level(i % 32, floor(i / 32))[part] ?? (part === 2 ? 1e6 : 0))), [base, wear, limit] = blocks;
+  const [base, wear] = [0, 1].map(part => Float64Array.from({ length: 1024 }, (_, i) => level(i % 32, floor(i / 32))[part] ?? 0));
   return hard(({ u, v, level }, count) => {
     for (let i = 0; i < count; i++) {
       const x = floor(u[i]), y = floor(v[i]), at = (y & 31) << 5 | x & 31;
-      level[i] = min(limit[at], base[at] + wear[at] * hash(x, y, 7));
+      level[i] = base[at] + wear[at] * hash(x, y, 7);
     }
   });
 };
@@ -127,6 +127,29 @@ const grid = level => () => {
 const cut = (shape, octaves = [[32, 32], [8, 8], [4, 4]]) => () => {
   const field = noise(octaves, 31);
   return hard(({ u, v, level }, count) => { const values = field(u, v, count); for (let i = 0; i < count; i++) level[i] = shape(values[i], hash(floor(u[i]), floor(v[i]), 7), u[i], v[i]); });
+};
+
+/**
+ * Print has clean edges at any scale and angle, so these patterns work out where the edges run and give a pixel on an edge the
+ * share of it that the edge leaves. `wide` is how much of the pattern one picture pixel spans. Most hold their distance to the
+ * middle of the nearest gap, and the strength sets how far the gap reaches to both sides.
+ */
+const sized = entry => ({ ...entry, sized: true });
+/** The share of a pixel `wide` across inside a gap that reaches `half` to both sides of its middle, for a pixel `away` from there. */
+const inGap = (away, half, wide) => max(0, min(min(wide, 2 * half), half + wide / 2 - away)) / wide;
+/** The same for gaps that repeat every `period`, which may be so fine that the pixel also reaches the next one. */
+const inGaps = (away, half, wide, period) => { const reach = min(half, period / 2), far = reach + wide / 2; return (max(0, min(min(wide, 2 * reach), far - away)) + max(0, far - period + away)) / wide; };
+/** One set of gaps. `away` gives the distance in a pattern with `stretch` units to the pixel. The gaps reach `gain` at full strength. */
+const gaps = (period, gain, stretch, away) => (slow, scale) => {
+  const wide = min(period, stretch / scale);
+  return { fields: 1, level({ u, v, level }, count) { for (let i = 0; i < count; i++) level[i] = away(u[i], v[i]); },
+    cut({ share, level, removed }, count) { for (let i = 0; i < count; i++) removed[i] = inGaps(level[i], share[i] * gain, wide, period); } };
+};
+/** Two sets of diagonal gaps that cross. `join` puts together what both take from a pixel. */
+const crossed = (gain, join) => (slow, scale) => {
+  const wide = min(16, SQRT2 / scale);
+  return { fields: 2, level({ u, v, level, other }, count) { for (let i = 0; i < count; i++) { level[i] = abs(cell(u[i] + v[i] - 1, 16)); other[i] = abs(cell(u[i] - v[i], 16)); } },
+    cut({ share, level, other, removed }, count) { for (let i = 0; i < count; i++) { const half = share[i] * gain; removed[i] = join(inGaps(level[i], half, wide, 16), inGaps(other[i], half, wide, 16)); } } };
 };
 const ORDERED = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], CLUSTER = [12, 5, 6, 13, 4, 0, 1, 7, 11, 3, 2, 8, 15, 10, 9, 14];
 
@@ -149,7 +172,12 @@ const TEXTURES = {
       level.set(field(u, bent, count));
     });
   }),
-  halftone: texture('Halftone dots', grid((x, y) => [(1 - hypot(x % 8 - 3.5, y % 8 - 3.5) / 5.2) / .8])),
+  // Round dots of ink in cells of 8 by 8. They run together at low strengths.
+  halftone: sized(texture('Halftone dots', (slow, scale) => {
+    const sharp = max(.25, scale);
+    return { fields: 1, level({ u, v, level }, count) { for (let i = 0; i < count; i++) { const x = cell(u[i], 8), y = cell(v[i], 8); level[i] = sqrt(x * x + y * y); } },
+      cut({ share, level, removed }, count) { for (let i = 0; i < count; i++) removed[i] = min(1, max(0, .5 + (level[i] - 5.2 + 4.16 * share[i]) * sharp)); } };
+  })),
   crackle: texture('Cracks', slow => {
     // Wide cracks around large plates, with thinner ones inside some of them. The bend stretches and squeezes both, so small and large plates mix.
     const bendX = noise([[170, 170]], 41), bendY = noise([[170, 170]], 42), rough = noise([[16, 16], [7, 7]], 43), worn = noise([[40, 40]], 46), crazed = noise([[110, 110], [45, 45]], 47);
@@ -207,7 +235,15 @@ const TEXTURES = {
       }
     });
   }),
-  brick: pattern('Brick', grid((x, y) => [0, 1 / .16, (min(y % 16, (x + 16 * (floor(y / 16) % 2)) % 32) - 1) / 3])),
+  // Courses that meet in the middle of the mortar, which is where the upright joints end. Chips out of the bricks stay single pixels.
+  brick: sized(pattern('Brick', (slow, scale) => {
+    const wide = 1 / scale;
+    return { fields: 2,
+      level({ u, v, level, other }, count) {
+        for (let i = 0; i < count; i++) { const y = v[i] - 1.5, row = floor(y / 16); other[i] = hash(floor(u[i]), floor(v[i]), 7); level[i] = min(abs(cell(y + 8, 16)), abs(cell(u[i] + 14.5 + 16 * (row & 1), 32))); }
+      },
+      cut({ share, level, other, removed }, count) { for (let i = 0; i < count; i++) removed[i] = max(inGap(level[i], .75 + 1.5 * share[i], wide), over(.16 * share[i] - other[i])); } };
+  })),
   denim: pattern('Denim twill', grid((x, y) => [mod(x - y, 8) / 9, 2 / 9])),
   cork: pattern('Cork', cut((level, wear) => .6 * level + .4 * wear)),
   pits: pattern('Pitted metal', () => hard(({ u, v, level }, count) => {
@@ -217,15 +253,63 @@ const TEXTURES = {
     }
   })),
   plaster: pattern('Chipped plaster', cut((level, wear) => .87 * level - .05 + .13 * wear)),
-  koi: pattern('Koi scales', grid((x, y) => [abs(cell(hypot(cell(x + 16 * (floor(y / 16) % 2), 32), y % 16), 6)) / 3])),
-  herring: pattern('Herringbone', grid((x, y) => [abs(cell(y + abs(cell(x, 32)), 8)) / 4])),
-  basket: pattern('Basket weave', grid((x, y) => [abs(cell((floor(x / 8) + floor(y / 8)) % 2 ? x : y, 8)) / 4])),
-  knit: pattern('Cable knit', grid((x, y) => [abs(cell(x + 3 * cos(y * PI / 8 + floor(x / 8) * PI), 8)) / 4])),
+  koi: sized(pattern('Koi scales', (slow, scale) => {
+    const wide = min(6, 1 / scale), ring = (x, y, row) => { const across = cell(x + 16 * (row & 1), 32), down = y - row * 16; return abs(cell(sqrt(across * across + down * down), 6)); };
+    // A row of scales covers the one above it. Where a pixel shows both, the whole part of `other` is how many 64ths of it belong
+    // to the other row, and the rest is a quarter of its distance there.
+    return { fields: 2,
+      level({ u, v, level, other }, count) {
+        for (let i = 0; i < count; i++) {
+          const x = u[i] - .5, y = v[i] - .5, row = floor(v[i] / 16), down = v[i] - row * 16, next = down < 8 ? row - 1 : row + 1, shown = floor(max(0, .5 - min(down, 16 - down) / wide) * 64 + .5);
+          level[i] = ring(x, y, row); other[i] = shown ? shown + ring(x, y, next) / 4 : 0;
+        }
+      },
+      cut({ share, level, other, removed }, count) {
+        for (let i = 0; i < count; i++) {
+          const half = share[i] * 3, shown = floor(other[i]), own = inGaps(level[i], half, wide, 6);
+          removed[i] = shown ? own + (inGaps((other[i] - shown) * 4, half, wide, 6) - own) * shown / 64 : own;
+        }
+      } };
+  })),
+  herring: sized(pattern('Herringbone', gaps(8, 4, SQRT2, (u, v) => abs(cell(v - .5 + abs(cell(u - .5, 32)), 8))))),
+  // Blocks of 8 by 8 with a gap along the middle, down in one and across in the next. The fields are the distances to the middle
+  // of the block, and `level` is below 0 in the blocks with a gap across.
+  basket: sized(pattern('Basket weave', (slow, scale) => {
+    const wide = min(8, 1 / scale);
+    return { fields: 2,
+      level({ u, v, level, other }, count) { for (let i = 0; i < count; i++) { const side = 1 + abs(cell(u[i], 8)); level[i] = floor(u[i] / 8) + floor(v[i] / 8) & 1 ? side : -side; other[i] = abs(cell(v[i], 8)); } },
+      cut({ share, level, other, removed }, count) {
+        for (let i = 0; i < count; i++) {
+          const x = abs(level[i]) - 1, y = other[i], half = share[i] * 4;
+          // How much of the pixel lies in blocks of its own kind.
+          const own = .5 + .5 * min(1, (4 - x) * 2 / wide) * min(1, (4 - y) * 2 / wide), down = level[i] > 0 ? own : 1 - own;
+          removed[i] = down * inGaps(x, half, wide, 8) + (1 - down) * inGaps(y, half, wide, 8);
+        }
+      } };
+  })),
+  // Beside the distance to the middle of a gap, `other` holds how fast it changes per pixel, which is more where the cables lean.
+  knit: sized(pattern('Cable knit', (slow, scale) => {
+    const wide = 1 / scale, steepest = (3 * PI / 8) ** 2;
+    return { fields: 2,
+      level({ u, v, level, other }, count) {
+        for (let i = 0; i < count; i++) {
+          const turn = cos(v[i] * PI / 8);
+          level[i] = abs(cell(u[i] + (floor(u[i] / 8) & 1 ? -3 : 3) * turn, 8)); other[i] = sqrt(1 + steepest * (1 - turn * turn));
+        }
+      },
+      cut({ share, level, other, removed }, count) { for (let i = 0; i < count; i++) removed[i] = inGaps(level[i], share[i] * 4, min(8, wide * other[i]), 8); } };
+  })),
   lace: pattern('Lace', grid((x, y) => [abs(sin(hypot(cell(x, 16), cell(y, 16)) * 1.17) * cos(x * PI / 8))])),
-  quilt: pattern('Quilt diamonds', grid((x, y) => [min(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 5])),
-  hatch: pattern('Crosshatch', grid((x, y) => [max(abs(cell(x + y, 16)), abs(cell(x - y, 16))) / 11])),
+  quilt: sized(pattern('Quilt diamonds', crossed(5, (a, b) => a + b - a * b))),
+  hatch: sized(pattern('Crosshatch', crossed(11, (a, b) => a * b))),
   etch: pattern('Engraved lines', cut((level, wear, u, v) => abs(cell(v + 3 * cos(u * PI / 32) + 2 * level, 4)) / 2)),
-  news: pattern('Newsprint', grid((x, y) => [hypot(cell(x + y, 8), cell(x - y, 8)) / 6, .12])),
+  // Round gaps in the ink, on a square grid that is turned by 45 degrees. The ink runs a little, so they are not all alike.
+  news: sized(pattern('Newsprint', (slow, scale) => {
+    const sharp = max(.25, scale) / SQRT2, ragged = noise([[2, 2]], 131);
+    return { fields: 1,
+      level({ u, v, level }, count) { const wander = ragged(u, v, count); for (let i = 0; i < count; i++) { const x = cell(u[i] + v[i] - 1, 8), y = cell(u[i] - v[i], 8); level[i] = sqrt(x * x + y * y) + .72 * wander[i]; } },
+      cut({ share, level, removed }, count) { for (let i = 0; i < count; i++) removed[i] = min(1, max(0, .5 + (share[i] * 6 - level[i]) * sharp)); } };
+  })),
   carve: pattern('Woodblock cuts', slow => {
     const field = noise([[32, 32], [8, 8], [4, 4]], 31), lean = noise([[70, 40]], 101), sway = slow(8, 1, (u, v, count) => [lean(u, v, count)]);
     return hard(({ u, v, level }, count) => {
@@ -236,7 +320,7 @@ const TEXTURES = {
   contour: pattern('Contour lines', cut(level => abs(sin(level * 25)))),
   ordered: pattern('Ordered dither', grid((x, y) => [ORDERED[y % 4 * 4 + x % 4] / 16])),
   cluster: pattern('Clustered dither', grid((x, y) => [CLUSTER[y % 4 * 4 + x % 4] / 16])),
-  bands: pattern('Diagonal bands', grid((x, y) => [(x + y) % 8 / 8])),
+  bands: sized(pattern('Diagonal bands', gaps(8, 4, SQRT2, (u, v) => abs(cell(u + v + 1.5, 8))))),
   bevel: pattern('Pixel bevel', grid((x, y) => [x % 8 === 0 || y % 8 === 0 ? 0 : x % 8 === 7 || y % 8 === 7 ? .3 : .95])),
   broken: pattern('Broken outline', grid((x, y) => ((x >> 2) + (y >> 2)) % 2 ? [0, 1] : [.85])),
   checker: pattern('Checkerboard', grid((x, y) => [((x >> 1) + (y >> 1)) % 2 ? .99 : 0])),
@@ -252,7 +336,7 @@ const REGULAR = new Set(['canvas', 'halftone', 'brick', 'denim', 'koi', 'herring
 export const changesPlace = (kind, lock) => lock === 'pass' || lock !== 'picture' && !REGULAR.has(kind);
 const ready = {};
 /** The level and cut of one texture at a scale. */
-export const textureFor = (kind, scale) => ready[`${kind}:${scale < .5}`] ??= TEXTURES[kind].make(scale < .5 ? exact : blended);
+export const textureFor = (kind, scale) => ready[`${kind}:${TEXTURES[kind].sized ? scale : scale < .5}`] ??= TEXTURES[kind].make(scale < .5 ? exact : blended, scale);
 
 /**
  * A texture that lies still on the picture, for brushes that work out their own pixels. The result reads a row of at most
