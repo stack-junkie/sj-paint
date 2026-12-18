@@ -547,7 +547,11 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
             context.fillStyle = soft; context.beginPath(); context.arc(lx, ly, r, 0, TAU); context.fill();
           }
         } else {
-          if (tip === 'round' && brush.hardness < 100) {
+          if (tip === 'round' && brush.hardness < 100 && radius * deviceScale < 1) {
+            // A fade is read at the middle of each pixel, so one this small can miss them all. A plain fill covers every pixel
+            // by its share of the tip, with as much paint in total as the fade has.
+            const full = brush.hardness / 100; context.globalAlpha = alpha * (1 + full + full * full) / 3;
+          } else if (tip === 'round' && brush.hardness < 100) {
             const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
             soft.addColorStop(0, paintColor); soft.addColorStop(brush.hardness / 100, paintColor);
             soft.addColorStop(1, clear);

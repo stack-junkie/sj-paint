@@ -1,5 +1,6 @@
 // SJ brushes: the stamp engine, presets, textures, picker menu, stabilizer and brush editor.
 import { verifyBrushTextures } from './verify-brush-textures.mjs';
+import { verifySmallBrushes } from './verify-small-brushes.mjs';
 import { verifyNaturalMedia } from './verify-natural-media.mjs';
 import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
 
@@ -108,6 +109,7 @@ export async function verifySjBrushes(page, check) {
       unit.symmetry.leftRight <= 4 && unit.symmetry.notTopBottom > 40 && unit.symmetry.four <= 8 && unit.symmetry.rightSide, unit.symmetry);
     check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
     await verifyBrushTextures(page, check);
+    await verifySmallBrushes(page, check);
     await verifyNaturalMedia(page, check);
     await verifyBrushSprigs(page, check);
 

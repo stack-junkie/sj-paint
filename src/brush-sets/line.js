@@ -43,7 +43,7 @@ export default [
   ['Graphite', 'graphite-linen', 'Pencil on linen paper', { hardness: 55, tipSize: 55, spacing: 5, flow: 12, grain: 50, texture: 'weave', textureScale: 45, pressure: 70 }],
   ['Graphite', 'graphite-ribbed', 'Ribbed pencil line', { tip: 'square', hardness: 70, turn: 'follow', tipSize: 40, spacing: 34, flow: 42, flowVary: 20, grain: 25, texture: 'tooth', textureScale: 50, textureLock: 'tip', pressure: 45 }],
 
-  ['Ballpoint', 'ballpoint-fine', 'Ballpoint pen', { tipSize: 20, hardness: 60, spacing: 3, flow: 16, pressure: 20 }],
+  ['Ballpoint', 'ballpoint-fine', 'Ballpoint pen', { tipSize: 20, hardness: 60, spacing: 3, flow: 40, pressure: 20 }],
   ['Ballpoint', 'ballpoint-skipping', 'Skipping ballpoint', { tipSize: 22, hardness: 70, spacing: 4, flow: 60, grain: 55, texture: 'cork', textureScale: 50, textureLock: 'tip', pressure: 20 }],
 
   ['Technical pen', 'pen-note', 'Note pen', { tipSize: 28, hardness: 90, spacing: 4, pressure: 20, speed: 15 }],
