@@ -119,7 +119,7 @@ export async function verifySjBrushes(page, check) {
       wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
     check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 20 && chosen.label === 'SJ brushes', chosen);
     const library = await page.evaluate(async () => { const { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET, brushKind, brushType } = await import('/src/brush-types.js'), { SJ_BRUSHES } = await import('/src/sj-brushes.js');
-      return { families: BRUSH_FAMILIES, types: BRUSH_TYPES.map(({ name, family, alias, guide }) => ({ name, family, alias, guide })), legacy: LEGACY_SET, ids: SJ_BRUSHES.map(b => b.id), legacyIds: SJ_BRUSHES.filter(b => brushKind(b).set === LEGACY_SET).map(b => b.id), kinds: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, brushKind(b)])), chalk: brushType('Chalk').guide }; });
+      return { families: BRUSH_FAMILIES, types: BRUSH_TYPES.map(({ name, family, alias, guide }) => ({ name, family, alias, guide })), legacy: LEGACY_SET, ids: SJ_BRUSHES.map(b => b.id), names: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, b.label])), legacyIds: SJ_BRUSHES.filter(b => brushKind(b).set === LEGACY_SET).map(b => b.id), kinds: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, brushKind(b)])), chalk: brushType('Chalk').guide }; });
     const sorted = list => [...list].sort().join();
     // What the open library shows. Brushes are listed by id and Pixel pen as tool:pixel-pen.
     const seen = (target = page) => target.evaluate(() => { const all = selector => [...document.querySelectorAll(selector)], active = document.activeElement, data = active.dataset;
@@ -178,11 +178,12 @@ export async function verifySjBrushes(page, check) {
     const pixelType = await seen();
     await entry('all');
     const penInAll = (await seen()).items.filter(item => item === 'tool:pixel-pen').length;
-    check('Pixel pen is listed with the pixel brushes under Surface and print and in All brushes', pixelType.items.join() === 'pixel,pixel-spray,pixel-rainbow,pixel-dashes,surface-bevel,surface-broken,tool:pixel-pen' && pixelType.chips.includes('Pixel brush:7') && penInAll === 1, { pixelType: pixelType.items, penInAll });
+    check('Pixel pen is listed with the pixel brushes under Surface and print and in All brushes', pixelType.items.at(-1) === 'tool:pixel-pen' && sorted(pixelType.items.slice(0, -1)) === sorted(library.ids.filter(id => library.kinds[id].type === 'Pixel brush')) && pixelType.chips.includes(`Pixel brush:${pixelType.items.length}`) && penInAll === 1, { pixelType: pixelType.items, penInAll });
     // Search, starting inside one family and one type.
     await entry('Surface and print'); await page.locator('[data-brush-type="Pixel brush"]').click(); await frame();
     await page.locator('#brush-search').fill('haze'); await frame();
-    const searched = await seen();
+    // Haze is a search word of the Smoke type, and some brushes have it in their name.
+    const searched = await seen(), hazy = library.ids.filter(id => library.kinds[id].type === 'Smoke' || /haze/i.test(library.names[id]));
     await page.locator('#brush-search').fill('static'); await frame();
     await page.keyboard.press('Home');
     check('Home edits the search query without leaving it', await page.evaluate(() => document.activeElement.id === 'brush-search' && document.activeElement.selectionStart === 0));
@@ -192,7 +193,7 @@ export async function verifySjBrushes(page, check) {
     const penSearch = await seen();
     await page.locator('#brush-search').fill(''); await frame();
     const cleared = await seen();
-    check('a search looks across all families from any entry, shows chips for the types it found, and clearing it goes back', searched.entry === 'all' && searched.items.join() === 'smoke,fog' && searched.chips.join() === 'All types:2,Smoke:2' && searched.headings.join() === 'Motifs and place' && searched.counts.all === 2 && searched.counts['Motifs and place'] === 2 && searched.counts['Surface and print'] === 0 && searched.counts.legacy === 2 &&
+    check('a search looks across all families from any entry, shows chips for the types it found, and clearing it goes back', searched.entry === 'all' && sorted(searched.items) === sorted(hazy) && searched.items.includes('smoke') && searched.items.includes('fog') && searched.chips[0] === `All types:${hazy.length}` && sorted(searched.chips.slice(1)) === sorted([...new Set(hazy.map(id => library.kinds[id].type))].map(type => `${type}:${hazy.filter(id => library.kinds[id].type === type).length}`)) && sorted(searched.headings) === sorted([...new Set(hazy.map(id => library.kinds[id].family))]) && searched.counts.all === hazy.length && library.families.every(family => searched.counts[family] === hazy.filter(id => library.kinds[id].family === family).length) && searched.counts.legacy === 2 &&
       penSearch.items.includes('tool:pixel-pen') && cleared.entry === 'Surface and print' && cleared.type === 'Pixel brush' && cleared.items.length === library.ids.filter(id => library.kinds[id].type === 'Pixel brush').length + 1, { searched: { ...searched, labels: undefined }, penSearch: penSearch.items, cleared: [cleared.entry, cleared.type] });
     await page.locator('#brush-search').fill('pastel'); await entry('Dry media');
     const narrowed = await seen();
