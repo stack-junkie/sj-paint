@@ -101,4 +101,5 @@ export default [
   ['Stamp', 'stamp-star-shower', 'Star shower', { tip: 'star', tipSize: 60, turn: 'random', spacing: 45, count: 3, scatter: 200, sizeVary: 90, flowVary: 30, pressure: 0 }],
   ['Stamp', 'stamp-concentric-rings', 'Concentric rings', { tip: 'ring', spacing: 115, count: 3, sizeVary: 75, pressure: 0 }],
   ['Stamp', 'stamp-tumbling-squares', 'Tumbling squares', { tip: 'square', tipSize: 75, turn: 'random', spacing: 40, sizeVary: 55, flow: 28, pressure: 0 }],
+  ['Stamp', 'stamp-scattered-blocks', 'Scattered blocks', { tip: 'square', aspect: 50, turn: 'follow', angleVary: 25, tipSize: 70, spacing: 40, count: 2, scatter: 75, sizeVary: 45, flowVary: 45, pressure: 40 }],
 ];

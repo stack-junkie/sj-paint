@@ -188,6 +188,7 @@ export default [
   ['Flat brush', 'flat-layout', 'Layout flat', { angle: 23, aspect: 14, hardness: 30, spacing: 3, flow: 24, pressure: 50 }],
   ['Flat brush', 'flat-wet-rounded', 'Wet rounded flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 60, bristles: 160, load: 75, pickup: 28, shades: 10, flow: 30, pressure: 0 }],
   ['Flat brush', 'flat-thick-angular', 'Thick angular flat', { effect: 'thick', turn: 'fixed', angle: 45, aspect: 18, relief: 75, bristles: 16, load: 100, pickup: 0, shades: 30, pressure: 30 }],
+  ['Flat brush', 'flat-shape-blocker', 'Textured blocker', { tip: 'square', turn: 'follow', aspect: 60, hardness: 40, spacing: 5, flow: 14, grain: 45, texture: 'cork', textureScale: 70, textureLock: 'tip', pressure: 60, taper: 2 }],
 
   ['Soft round', 'soft-wavering', 'Wavering soft round', { hardness: 10, spacing: 14, scatter: 14, sizeVary: 45, flow: 45, pressure: 100 }],
   ['Soft round', 'soft-grainy', 'Grainy soft round', { turn: 'random', hardness: 0, spacing: 8, flow: 12, grain: 50, texture: 'tooth', textureScale: 60, textureLock: 'tip', pressure: 60 }],
