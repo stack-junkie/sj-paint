@@ -56,7 +56,7 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
   function capture(shortcut) {
     const taken = rows.find((row, index) => index !== armed && row.shortcut === shortcut);
     rows = assignShortcut(rows, armed, shortcut);
-    note.textContent = taken ? `${shortcutLabel(shortcut)} moved here from ${name(taken)}.` : '';
+    note.textContent = taken ? `${shortcutLabel(shortcut)} moved here from ${name(taken)}, which is removed on OK unless you give it a new one.` : '';
     armed = -1; rows.forEach((row, index) => refresh(index));
   }
 

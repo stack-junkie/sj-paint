@@ -136,11 +136,20 @@ export async function verifyCustomShortcuts(parent, check) {
     await page.keyboard.press('Escape');
 
     // A brush that is gone.
-    await page.evaluate(name => localStorage.setItem(name, JSON.stringify([{ shortcut: 'J', target: 'sjbrush:deleted' }, { shortcut: 'K', target: 'tool:eraser' }])), STORAGE_KEY);
+    await page.evaluate(name => localStorage.setItem(name, JSON.stringify([{ shortcut: 'J', target: 'sjbrush:custom-1' }, { shortcut: 'K', target: 'tool:eraser' }])), STORAGE_KEY);
     await page.reload(); await ready(); await useTool('pencil');
     check('a shortcut whose brush is gone does nothing and the others still work', await press('j') === 'pencil' && await press('k') === 'eraser', await tool());
     await open();
     check('a missing brush is shown as missing', await target(0).locator('option:checked').textContent() === 'Missing tool or brush');
+
+    await cancel();
+    await page.locator('#menu').waitFor({ state: 'hidden' });
+    await page.evaluate(() => { paintApp.state.sjBrush = 'soft-round'; });
+    await page.locator('#sj-bar [data-tool="sj-brush"], #sj-bar [data-command="tool:sj-brush"]').first().click();
+    await page.locator('[data-action="sj-brush-edit"]').click(); await dialog.locator('[name=label]').fill('New brush'); await submit();
+    const made = await page.evaluate(() => paintApp.state.sjBrush); await useTool('pencil');
+    check('a new brush does not pick up the shortcut of a deleted one', made === 'custom-2' && await press('j') === 'pencil', made);
+    await open();
 
     // Looks: one row waiting for its shortcut, then a long list in a small window.
     await fs.mkdir(output, { recursive: true });

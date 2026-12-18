@@ -14,8 +14,10 @@ const MOUSE_BUTTONS = { 3: 'MouseBack', 4: 'MouseForward' };
 const NOT_ASSIGNABLE = new Set(['Escape', 'Enter', 'Tab', 'Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS', 'Hyper', 'Super', 'Fn', 'FnLock',
   'Symbol', 'SymbolLock', 'CapsLock', 'NumLock', 'ScrollLock', 'Dead', 'Unidentified', 'Process']);
 const single = text => [...text].length === 1;
-/** A key or button name as it is stored: one upper case character, or a name such as F5, Space, ArrowUp or MouseBack. */
-const validToken = token => single(token) ? /\S/.test(token) && token === token.toUpperCase()
+// Letters are stored in upper case. A letter whose upper case belongs to another letter or is longer, such as ı or ß, stays as typed.
+const letter = text => text.toUpperCase().toLowerCase() === text.toLowerCase() ? text.toUpperCase() : text;
+/** A key or button name as it is stored: one character, or a name such as F5, Space, ArrowUp or MouseBack. */
+const validToken = token => single(token) ? /\S/.test(token) && token === letter(token)
   : /^[A-Z][A-Za-z0-9]+$/.test(token) && !NOT_ASSIGNABLE.has(token) && (!token.startsWith('Mouse') || Object.values(MOUSE_BUTTONS).includes(token));
 const withModifiers = (event, token) => event.metaKey || !validToken(token) ? null
   : (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + token;
@@ -26,7 +28,7 @@ const validTarget = target => typeof target === 'string' && /^(?:tool|sjbrush):.
 export function keyShortcut(event) {
   const key = event.key;
   if (typeof key !== 'string') return null;
-  return withModifiers(event, key === ' ' ? 'Space' : single(key) ? key.toUpperCase() : key);
+  return withModifiers(event, key === ' ' ? 'Space' : single(key) ? letter(key) : key);
 }
 
 /** The shortcut a mouse button press stands for, or null for the left, right and middle buttons. Takes the fields of a mouse event. */

@@ -28,6 +28,15 @@ test('a plain tool key finds its tool, in either letter case', () => {
   assert.equal(shortcutTarget(DEFAULT_SHORTCUTS, keyShortcut(key('q')), everything), null);
 });
 
+test('a letter whose upper case is another letter or is longer stays a key of its own', () => {
+  assert.equal(shortcutTarget(DEFAULT_SHORTCUTS, keyShortcut(key('\u0131')), everything), null);
+  for (const letter of ['\u0131', '\u00df']) {
+    assert.equal(keyShortcut(key(letter)), letter);
+    assert.deepEqual(normalizeShortcuts([{ shortcut: letter, target: 'tool:picker' }]), [{ shortcut: letter, target: 'tool:picker' }]);
+  }
+  assert.equal(keyShortcut(key('\u00e9')), '\u00c9');
+});
+
 test('modifiers are part of the shortcut, so a default key with a modifier is a different shortcut', () => {
   assert.equal(keyShortcut(key('k', { ctrlKey: true, shiftKey: true })), 'Ctrl+Shift+K');
   assert.equal(keyShortcut(key('K', { altKey: true })), 'Alt+K');

@@ -288,6 +288,8 @@ const loadFonts=bindFontPicker($('#font'));
 function activateTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();closeMenu();overlay.focus({preventScroll:true});changed();}
 function chooseTool(tool){if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand')doc.deselect();activateTool(tool);}
 function chooseSjBrush(id){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
+// A target is the command string of a tool or brush: `tool:<id>` or `sjbrush:<id>`.
+function chooseTarget(target){if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));}
 function point(e){const r=overlay.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
@@ -1150,7 +1152,12 @@ async function openBrushEditor(mask=null){
   else{
     const brush={...normalizeBrush({...result,mask:start.mask,id:start.id}),group:'Custom',label:String(result.label).trim().slice(0,40)||start.label};
     if(custom)customBrushes=customBrushes.map(b=>b.id===start.id?brush:b);
-    else{if(customBrushes.length>=100){toast('Delete a custom brush before adding another.');return;}brush.id=`custom-${Math.max(0,...customBrushes.map(b=>Number(b.id.slice(7))))+1}`;customBrushes=[...customBrushes,brush];}
+    else{
+      if(customBrushes.length>=100){toast('Delete a custom brush before adding another.');return;}
+      // An id a shortcut still names stays retired, so the shortcut of a deleted brush cannot pick up a new one.
+      const used=[...customBrushes.map(b=>b.id),...customShortcuts.map(row=>row.target.replace('sjbrush:',''))].map(id=>Number(/^custom-(\d+)$/.exec(id)?.[1]??0));
+      brush.id=`custom-${Math.max(0,...used)+1}`;customBrushes=[...customBrushes,brush];
+    }
     state.sjBrush=brush.id;
   }
   try { saveCustomBrushes(customBrushes); }
@@ -1243,7 +1250,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
-  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:'))chooseSjBrush(cmd.slice(8));else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
+  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:')||cmd.startsWith('sjbrush:'))chooseTarget(cmd);else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
@@ -1263,10 +1270,11 @@ document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-colo
 const targetExists=target=>target.startsWith('tool:')?Object.values(preferences.toolGroups).some(items=>items.some(item=>'tool:'+item.id===target)):sjBrushes().some(b=>'sjbrush:'+b.id===target);
 function useShortcut(shortcut){
   const target=shortcutTarget(customShortcuts,shortcut,targetExists);if(!target)return false;
-  closeMenu();if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));return true;
+  closeMenu();chooseTarget(target);return true;
 }
 // The mouse Back and Forward buttons only run shortcuts. During a stroke the canvas holds back mouse events, so a press arrives as a pointermove.
 for(const type of ['pointermove','mousedown','mouseup','auxclick'])document.addEventListener(type,e=>{if(e.button===3||e.button===4)e.preventDefault();},true);
+// A slider, checkbox or list keeps its keys but has no use for these buttons, so only fields that take text hold them back.
 const typing=element=>element?.matches('textarea,input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=button])');
 for(const type of ['pointerdown','pointermove'])document.addEventListener(type,safe(e=>{
   if(!(e.button===3&&e.buttons&8||e.button===4&&e.buttons&16)||document.querySelector('dialog[open]')||textEditor||typing(document.activeElement))return;
