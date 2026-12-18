@@ -76,6 +76,10 @@ _Avoid_: user brush, saved brush
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
 
+**Custom shortcut**:
+A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other.
+_Avoid_: hotkey, key binding
+
 **Layer mask**:
 A second surface on a layer. Where the mask is painted the layer is hidden, and the layer's own pixels are not changed.
 _Avoid_: alpha mask, stencil

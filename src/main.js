@@ -27,6 +27,8 @@ import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSj
 import { setupPalette } from './sj-palette.js';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
+import { keyShortcut, mouseShortcut, shortcutTarget, loadShortcuts, saveShortcuts } from './custom-shortcuts.js';
+import { editShortcuts, shortcutTargets } from './shortcut-dialog.js';
 import { showEffect } from './effect-dialog.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
@@ -285,6 +287,7 @@ const loadFonts=bindFontPicker($('#font'));
 // settle the prior document edit; accepted Object select must keep its mask.
 function activateTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();closeMenu();overlay.focus({preventScroll:true});changed();}
 function chooseTool(tool){if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand')doc.deselect();activateTool(tool);}
+function chooseSjBrush(id){if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
 function point(e){const r=overlay.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
@@ -799,6 +802,7 @@ async function resizeDialog(){
 const ui={doc,state,dialog,esc,toast};
 const sjPalette=setupPalette({ui,icon,render,safe});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
+let customShortcuts=loadShortcuts();
 $('#size').value=$('#size-number').value=state.size;
 $('#tolerance').value=state.tolerance;
 $('#tolerance-value').value=state.tolerance+'%';
@@ -890,6 +894,11 @@ const actions={
     sjLayout=normalizeSjLayout({visible:'visible' in v,position:v.position,size:v.size,bar:SJ_TOOLS.filter(t=>`bar.${t.id}` in v).map(t=>t.id),quick:SJ_TOOLS.filter(t=>`quick.${t.id}` in v).map(t=>t.id)});
     saveSjLayout(sjLayout);renderSjTools();
   },
+  'custom-shortcuts':async()=>{
+    const next=await editShortcuts({dialog,esc,icon,element:$('#dialog'),shortcuts:customShortcuts,targets:shortcutTargets(preferences.toolGroups,sjBrushes())});
+    if(!next)return;
+    customShortcuts=next;if(!saveShortcuts(next))toast('Could not save the shortcuts. They work until SJ Paint closes.');
+  },
   collapse:()=>{document.body.classList.toggle('collapsed');$('.collapse-tools').textContent=document.body.classList.contains('collapsed')?'⌄':'⌃';},
   bold:()=>{state.bold=!state.bold;styleText();updateToolState();},italic:()=>{state.italic=!state.italic;styleText();updateToolState();},underline:()=>{state.underline=!state.underline;styleText();updateToolState();},strikethrough:()=>{state.strikethrough=!state.strikethrough;styleText();updateToolState();},'commit-text':commitText,
   properties:async()=>{if(await imageProperties({doc,fileInfo:currentFileInformation(),dialog,getDisplayMetrics:window.paintDesktop?.primaryDisplayMetrics,units:state.measurementUnits,onUnitsChange:units=>{state.measurementUnits=units;}}))fit();},
@@ -957,7 +966,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1234,7 +1243,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
-  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:')){state.sjBrush=cmd.slice(8);brushLibrary.remember(state.sjBrush);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
+  if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:'))chooseTool(cmd.slice(5));else if(cmd.startsWith('sjbrush:'))chooseSjBrush(cmd.slice(8));else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
@@ -1250,6 +1259,19 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.action){const a=t.dataset.action,focus=textStyleActions.has(a)?takeTextFocus(t):null;if(!['commit-text','redo'].includes(a)&&!textStyleActions.has(a))commitText();try{await executeAction(a,{...e,currentTarget:t,target:t});}finally{restoreTextFocus(focus);}}
 }));
 document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color],[data-recent]');if(t){e.preventDefault();const focus=takeTextFocus(t);state.secondary=t.dataset.color||t.dataset.recent;preferences.remember(state.secondary);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);}});
+// Custom shortcuts switch to a tool or brush. A saved shortcut can name a custom brush that was deleted since.
+const targetExists=target=>target.startsWith('tool:')?Object.values(preferences.toolGroups).some(items=>items.some(item=>'tool:'+item.id===target)):sjBrushes().some(b=>'sjbrush:'+b.id===target);
+function useShortcut(shortcut){
+  const target=shortcutTarget(customShortcuts,shortcut,targetExists);if(!target)return false;
+  closeMenu();if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));return true;
+}
+// The mouse Back and Forward buttons only run shortcuts. During a stroke the canvas holds back mouse events, so a press arrives as a pointermove.
+for(const type of ['pointermove','mousedown','mouseup','auxclick'])document.addEventListener(type,e=>{if(e.button===3||e.button===4)e.preventDefault();},true);
+const typing=element=>element?.matches('textarea,input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=button])');
+for(const type of ['pointerdown','pointermove'])document.addEventListener(type,safe(e=>{
+  if(!(e.button===3&&e.buttons&8||e.button===4&&e.buttons&16)||document.querySelector('dialog[open]')||textEditor||typing(document.activeElement))return;
+  useShortcut(mouseShortcut(e));
+}));
 document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
   if(e.isComposing)return;
@@ -1272,6 +1294,8 @@ document.addEventListener('keydown',safe(async e=>{
   // Paint's text formatting keys belong to the focused text draft.
   if(textEditor&&e.target===textEditor.el&&e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&['b','i','u'].includes(key)){e.preventDefault();actions[{b:'bold',i:'italic',u:'underline'}[key]]();return;}
   if(edit&&!(mod&&key==='s'))return;let action;
+  // Space in an open menu chooses the focused entry, also when Space is a custom shortcut.
+  if(!edit&&!(key===' '&&e.target.closest('#menu'))&&useShortcut(keyShortcut(e))){e.preventDefault();return;}
   if(e.altKey||(e.ctrlKey&&e.metaKey))return;
   if(key==='f2'&&!mod&&!e.shiftKey&&e.target.closest('#layer-list [data-layer]')){e.preventDefault();await renameLayer(e.target.closest('[data-layer]').dataset.layer);return;}
   if(e.ctrlKey&&key===' '&&!e.shiftKey&&!e.altKey&&(e.target===overlay||e.target===selectionRotation)&&(doc.selection||pendingShape)){
@@ -1283,7 +1307,6 @@ document.addEventListener('keydown',safe(async e=>{
     const referenceAction=(e.shiftKey?{n:'add-layer',pageup:'layer-up',pagedown:'layer-down',delete:'delete-layer',x:'crop'}:{h:'toggle-layer',r:'rulers',g:'grid',t:'collapse',pageup:'zoom-in',pagedown:'zoom-out','1':'fit','0':'zoom-100'})[key];
     if(referenceAction){e.preventDefault();await executeAction(referenceAction);return;}
   }
-  if(!mod&&!e.shiftKey){const tool=({b:'fill',t:'text',i:'picker',z:'zoom',p:'pencil',e:'eraser',s:'select'})[key];if(tool){e.preventDefault();chooseTool(tool);return;}}
   if(mod){action=({n:'new',o:'open',s:e.shiftKey?'save-as':'save',z:e.shiftKey?'redo':'undo',y:'redo',c:e.shiftKey?'copy-all':'copy',x:'cut',v:'paste',a:'select-all',p:'print',e:'properties',w:'resize','+':'zoom-in','=':'zoom-in','-':'zoom-out',b:e.shiftKey?'background':undefined,h:e.shiftKey?'toggle-background':undefined,i:e.shiftKey?'invert-selection':'invert-colors',f1:'collapse'})[key];}
   else if(key==='f11')action='fullscreen';else if(key==='f12')action='save-as';else if(key==='delete')action='delete';else if(key==='enter'){if(e.target.closest('button,a[href]'))return;commitText();if(!pendingShape)finishPending();e.preventDefault();return;}
   else if(doc.selection&&['arrowup','arrowdown','arrowleft','arrowright'].includes(key)){e.preventDefault();const step=e.shiftKey?10:1;doc.translateSelection(key==='arrowright'?step:key==='arrowleft'?-step:0,key==='arrowdown'?step:key==='arrowup'?-step:0);return;}

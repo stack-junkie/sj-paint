@@ -66,6 +66,7 @@ import { verifySmallPaint } from './verify-small-paint.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
+import { verifyCustomShortcuts } from './verify-custom-shortcuts.mjs';
 import { verifyRecovery } from './verify-recovery.mjs';
 import { verifySjDiscovery } from './verify-sj-discovery.mjs';
 import { verifySjEffects } from './verify-sj-effects.mjs';
@@ -167,6 +168,7 @@ try{
  await verifySjDiscovery(page,check);
  await verifyRecovery(page,check);
  await verifyPreferences(page,check);
+ await verifyCustomShortcuts(page,check);
  await verifySjShapeOutline(page,check);
  await verifySjCrunch(page,check);
  await verifySjUpscale(page,check);

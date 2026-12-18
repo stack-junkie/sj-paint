@@ -2,6 +2,11 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.27.0] - Unreleased
+
+- Custom shortcuts: choose the key, key combination or mouse Back or Forward button that switches to a tool or brush. Open SJ Paint tools > Custom shortcuts…, add as many as you like, and use Reset to defaults to go back. Any tool, shape, Paint brush or SJ brush can have one, including custom brushes.
+- The built-in tool keys B, T, I, Z, P, E and S are the starting list, and each one can be changed or removed. A custom shortcut wins over a built-in command that uses the same keys.
+
 ## [0.26.0] - 2026-12-18
 
 - The Brush library is a larger window sorted by what a brush does. Eight families are listed on the left: Line, Dry media, Paint, Spray and light, Surface and print, Motifs and place, Revise, and Construct and move. A family shows its brush types as chips, such as Graphite or Halftone, and a chip narrows the brushes to that type. The 34 old groups are gone from the list, and their names still work in search.

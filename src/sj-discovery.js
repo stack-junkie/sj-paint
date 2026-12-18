@@ -7,7 +7,8 @@ const aliases = {
   'blur': 'soften', 'pixelate': 'mosaic', 'edges': 'outline contours',
   'history': 'undo redo', 'crunch-recorder': 'microphone record sound',
   'sj-customize': 'pin shortcuts quick bar favorites toolbar', 'wand': 'selection',
-  'selection-brush': 'custom brush', 'vectorize': 'trace'
+  'selection-brush': 'custom brush', 'vectorize': 'trace',
+  'custom-shortcuts': 'keyboard key hotkey mouse button assign'
 };
 const normalize = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const commands = new Map(SJ_TOOLS.map(tool => [tool.tool ? 'tool:' + tool.tool : tool.action, tool]));
