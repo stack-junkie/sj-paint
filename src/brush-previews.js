@@ -72,6 +72,8 @@ export function createBrushPreviews({ color, budget = 128 * 2 ** 20, margin = 20
     canvas.dataset.ready = 'true';
     kept.use(canvas, request.width * request.height * 4);
     for (const old of kept.trim(other => other === canvas || near.has(other))) release(old);
+    // The box or the theme may have changed while this picture was being drawn.
+    if (near.has(canvas) && canvas.isConnected && stale(canvas)) queue.add(canvas);
   }
 
   function startWorker() {

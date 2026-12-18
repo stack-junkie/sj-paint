@@ -251,6 +251,33 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .brush-lib-info b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .brush-lib-kind{flex:none;color:var(--accent)}
 .brush-lib-guide{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+/* Browse types (issue #149): a tile for every brush type, and the heading of a picked type. Its entry sits at the foot of the left list. */
+.brush-lib-nav{display:flex;flex-direction:column}
+.brush-lib-nav>*{flex:none}
+.brush-lib-sep:has(+[data-brush-entry=types]){margin-top:auto}
+.brush-lib-nav [data-brush-entry=types] svg{color:var(--muted)}
+.brush-lib-size.off{opacity:.45}
+.brush-lib-list .menu-heading>span{margin-left:10px;font-weight:400;letter-spacing:0;text-transform:none}
+.brush-lib-list.tiles>.brush-type-tiles{margin-bottom:6px}
+.brush-type-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.menu .brush-type-tile{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;width:auto;min-width:0;padding:0 0 7px;border:1px solid var(--border);border-radius:6px;overflow:hidden;text-align:left;content-visibility:auto;contain-intrinsic-block-size:86px}
+.menu .brush-lib-list .brush-type-tile .brush-preview,.brush-type-gap{width:100%;height:46px}
+.menu .brush-type-tile .brush-preview{background:color-mix(in srgb,var(--text) 5%,transparent)}
+.menu .brush-type-tile>span{display:block;padding:0 9px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.menu .brush-type-tile>.brush-type-name{padding-top:6px;font-weight:600;line-height:18px}
+.menu .brush-type-tile>.brush-type-count{color:var(--muted);font-size:11px;line-height:16px}
+.menu .brush-type-tile.empty{border-style:dashed;background:none;color:var(--muted)}
+.menu .brush-type-tile.empty>.brush-type-name{font-weight:400}
+.menu .brush-type-tile.empty>.brush-type-count{opacity:.75}
+.brush-lib-type{display:flex;align-items:flex-start;gap:14px;flex:none;padding:10px 12px 2px}
+.menu .brush-lib-type button{width:auto;flex:none;min-height:28px;padding:2px 12px 2px 9px;gap:6px;border:1px solid var(--border);white-space:nowrap}
+.menu .brush-lib-type button>span{display:inline}
+.brush-lib-type-text{min-width:0;line-height:1.4}
+.brush-lib-type-text b{font-size:14px;font-weight:600}
+.brush-lib-type-text .brush-lib-kind{margin-left:12px}
+.brush-lib-alias{margin-left:12px;color:var(--muted)}
+.brush-lib-none{color:var(--muted);white-space:nowrap}
+.brush-lib-type-text p{margin:2px 0 0;color:var(--muted)}
 /* SJ brushes in the shape Outline menu (issue #70). Paint's styles stay a single list above the labeled SJ section. */
 .menu.menu-outline{display:grid;grid-template-columns:repeat(3,auto);max-height:calc(100vh - 20px)}
 .menu-outline>button:not(.sj-outline){grid-column:1/-1}

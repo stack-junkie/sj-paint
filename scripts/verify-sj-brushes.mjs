@@ -117,8 +117,8 @@ export async function verifySjBrushes(page, check) {
     const chosen = await page.evaluate(() => ({ tool: paintApp.state.tool, options: !document.querySelector('#sj-brush-options').hidden, name: document.querySelector('#sj-brush-name').textContent,
       wand: document.querySelector('#wand-options').hidden, icon: document.querySelector('#sj-bar [data-tool="sj-brush"] svg').getBoundingClientRect().width, label: document.querySelector('#tool-label').textContent }));
     check('SJ brushes is a tool on the SJ bar that shows its own options', chosen.tool === 'sj-brush' && chosen.options && chosen.name === 'Ink pen' && chosen.wand && chosen.icon === 20 && chosen.label === 'SJ brushes', chosen);
-    const library = await page.evaluate(async () => { const { BRUSH_FAMILIES, LEGACY_SET, brushKind, brushType } = await import('/src/brush-types.js'), { SJ_BRUSHES } = await import('/src/sj-brushes.js');
-      return { families: BRUSH_FAMILIES, legacy: LEGACY_SET, ids: SJ_BRUSHES.map(b => b.id), kinds: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, brushKind(b)])), chalk: brushType('Chalk').guide }; });
+    const library = await page.evaluate(async () => { const { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET, brushKind, brushType } = await import('/src/brush-types.js'), { SJ_BRUSHES } = await import('/src/sj-brushes.js');
+      return { families: BRUSH_FAMILIES, types: BRUSH_TYPES.map(({ name, family, alias, guide }) => ({ name, family, alias, guide })), legacy: LEGACY_SET, ids: SJ_BRUSHES.map(b => b.id), kinds: Object.fromEntries(SJ_BRUSHES.map(b => [b.id, brushKind(b)])), chalk: brushType('Chalk').guide }; });
     const sorted = list => [...list].sort().join();
     // What the open library shows. Brushes are listed by id and Pixel pen as tool:pixel-pen.
     const seen = (target = page) => target.evaluate(() => { const all = selector => [...document.querySelectorAll(selector)], active = document.activeElement, data = active.dataset;
@@ -129,6 +129,20 @@ export async function verifySjBrushes(page, check) {
         focus: active.id || data.command || (data.brushFav && `star:${data.brushFav}`) || (data.brushEntry && `entry:${data.brushEntry}`) || ('brushType' in data ? `type:${data.brushType}` : active.tagName), open: !document.querySelector('#menu').hidden }; });
     const entry = async (id, target = page) => { await target.locator(`[data-brush-entry="${id}"]`).click(); await frame(); };
     const kept = key => page.evaluate(key => localStorage.getItem(key), key);
+    // What Browse types shows. Tiles off screen are not laid out, so every tile is rendered while the names are measured.
+    const tiles = (target = page) => target.evaluate(() => { const list = document.querySelector('#brush-lib-list'), view = list.getBoundingClientRect(), all = [...list.querySelectorAll('.brush-type-tile')], active = document.activeElement, at = active.getBoundingClientRect();
+      const sizes = () => [...new Set(all.map(tile => { const box = tile.getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`; }))].join(), waiting = sizes();
+      const style = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.brush-type-tile{content-visibility:visible}' }));
+      const named = all.every(tile => { const name = tile.querySelector('.brush-type-name'); return name.clientWidth > 0 && name.scrollWidth <= name.clientWidth + 1; }), drawn = sizes(); style.remove();
+      return { sections: [...list.querySelectorAll('.menu-heading')].map(h => ({ heading: h.firstChild.textContent, note: h.querySelector('span')?.textContent, names: [...h.nextElementSibling.querySelectorAll('.brush-type-tile')].map(tile => tile.dataset.brushTile) })),
+        tiles: all.map(tile => ({ name: tile.dataset.brushTile, count: tile.querySelector('.brush-type-count').textContent, off: tile.getAttribute('aria-disabled') === 'true', grey: tile.classList.contains('empty'), canvas: Boolean(tile.querySelector('canvas')), role: tile.getAttribute('role') })),
+        waiting, drawn, named, columns: new Set(all.map(tile => Math.round(tile.getBoundingClientRect().left))).size, canvases: list.querySelectorAll('canvas').length, ready: list.querySelectorAll('canvas[data-ready]').length, stops: all.filter(tile => tile.tabIndex === 0).length,
+        slider: document.querySelector('#brush-preview-size').disabled, chips: document.querySelector('#brush-lib-chips').hidden, label: list.getAttribute('aria-label'), wide: list.scrollWidth <= list.clientWidth, top: Math.round(list.scrollTop),
+        focus: active.dataset.brushTile ?? null, inView: at.top >= view.top && at.bottom <= view.bottom, back: Boolean(document.querySelector('#brush-lib-back')) }; });
+    // The heading of a type picked under Browse types.
+    const typeHead = (target = page) => target.evaluate(() => { const box = document.querySelector('#brush-lib-type'), menu = document.querySelector('#menu').getBoundingClientRect(), at = box.getBoundingClientRect();
+      return { hidden: box.hidden, text: [...box.querySelectorAll('.brush-lib-type-text > *')].map(part => part.textContent), back: box.querySelector('#brush-lib-back')?.textContent ?? null, slider: document.querySelector('#brush-preview-size').disabled,
+        stacked: document.querySelector('#brush-lib-list').classList.contains('stacked'), stars: document.querySelectorAll('#brush-lib-list .brush-fav').length, fits: at.left >= menu.left && at.right <= menu.right && at.height > 0, list: Math.round(document.querySelector('#brush-lib-list').getBoundingClientRect().height) }; });
     await page.locator('#sj-brush-pick').click(); await frame();
     // Previews are drawn for the brushes on screen, each at the pixel size of its box. This waits for them.
     const sharp = (target = page) => target.waitForFunction(() => { const list = document.querySelector('#brush-lib-list'), view = list.getBoundingClientRect();
@@ -147,7 +161,7 @@ export async function verifySjBrushes(page, check) {
     const first = await seen();
     check('the Brush library opens on All brushes with every brush once under family headings, a star each, a drawn sample for the brushes on screen, and the current brush marked, focused and in view', menu.waiting > 100 && menu.role === 'dialog' && menu.label === 'Brush library' && menu.popup === 'dialog' && menu.ids.length === unit.count && sorted(menu.ids) === sorted(library.ids) && menu.radios && menu.checked.join() === 'sjbrush:ink-pen' && menu.drawn && menu.stars &&
       menu.fits && menu.size === menu.wanted && menu.inView && menu.named && menu.columns === 3 && first.entry === 'all' && first.search === '' && first.focus === 'sjbrush:ink-pen' && first.headings.join() === library.families.join() && first.chips.length === 0 && first.info[0] === 'Ink pen', { ...menu, ids: menu.ids.length, first: { ...first, items: first.items.length } });
-    check('the left list is All brushes, Favorites, Recent, Custom, the eight families and the Legacy set, each with its count', first.labels.join() === ['All brushes', 'Favorites', 'Recent', 'Custom', ...library.families, library.legacy].join() && first.counts.all === unit.count + 1 && first.counts.favorites === 0 && first.counts.custom === 0 &&
+    check('the left list is All brushes, Favorites, Recent, Custom, the eight families and the Legacy set, each with its count, then Browse types', first.labels.join() === ['All brushes', 'Favorites', 'Recent', 'Custom', ...library.families, library.legacy, 'Browse types'].join() && await page.evaluate(() => document.querySelector('[data-brush-entry="types"] .brush-lib-count').textContent === '') && first.counts.all === unit.count + 1 && first.counts.favorites === 0 && first.counts.custom === 0 &&
       first.counts.legacy === unit.count && library.families.reduce((sum, family) => sum + first.counts[family], 0) === unit.count + 1, { labels: first.labels, counts: first.counts });
     // Every family, then every type chip in it.
     const filed = await page.evaluate(families => { const click = selector => document.querySelector(selector).click(), ids = () => [...document.querySelectorAll('#brush-lib-list [data-command^="sjbrush:"]')].map(b => b.dataset.command.slice(8));
@@ -268,8 +282,78 @@ export async function verifySjBrushes(page, check) {
     const keyed = [await press('ArrowLeft'), (await sized()).value, await press('End'), (await sized()).value, await press('Home'), (await sized()).value];
     const afterKeys = await seen();
     check('the arrow keys, Home and End change the preview size while the slider has focus', keyed.join() === `brush-preview-size,${held.value - 8},brush-preview-size,120,brush-preview-size,24` && afterKeys.entry === 'all' && afterKeys.open && await kept('sj-brush-preview-size') === '24', { keyed, entry: afterKeys.entry });
+    // The slider goes to the largest size and straight back while the first large preview is still being drawn.
+    await slide(40);
+    const raced = await page.evaluate(() => new Promise(resolve => { const post = Worker.prototype.postMessage, slider = document.querySelector('#brush-preview-size');
+      const set = value => { slider.value = value; slider.dispatchEvent(new Event('input', { bubbles: true })); slider.dispatchEvent(new Event('change', { bubbles: true })); };
+      Worker.prototype.postMessage = function (data, ...rest) { const sent = post.call(this, data, ...rest);
+        if (data?.brush && data.height === 120 * devicePixelRatio) { Worker.prototype.postMessage = post; set(40); this.addEventListener('message', () => resolve(true), { once: true }); } return sent; };
+      set(120); setTimeout(() => { Worker.prototype.postMessage = post; resolve(false); }, 5000); }));
+    const racedSharp = await page.waitForFunction(() => { const list = document.querySelector('#brush-lib-list'), view = list.getBoundingClientRect();
+      return [...list.querySelectorAll('canvas')].every(canvas => { const box = canvas.getBoundingClientRect(); return box.bottom <= view.top || box.top >= view.bottom || (canvas.dataset.ready && canvas.width === Math.round(canvas.clientWidth * devicePixelRatio) && canvas.height === Math.round(canvas.clientHeight * devicePixelRatio)); }); }, null, { timeout: 8000 }).then(() => true, () => false);
+    check('a preview that was still being drawn for a size the slider has left is drawn again at the size it stopped on', raced && racedSharp && (await sized()).value === 40, { raced, racedSharp });
     // Left at 56 for the restart below.
     await slide(56);
+    // Browse types: a tile for every type, then the brushes of a picked type.
+    const typeIds = name => library.ids.filter(id => library.kinds[id].type === name);
+    const typeCount = name => typeIds(name).length + (name === 'Pixel brush' ? 1 : 0);
+    const countText = count => count === 0 ? 'none yet' : count === 1 ? '1 brush' : `${count} brushes`;
+    const gaps = library.types.filter(type => !typeCount(type.name)).map(type => type.name);
+    await entry('types'); await sharp();
+    const browse = await tiles(), browseSeen = await seen();
+    check('Browse types shows all 105 brush types once as tiles under their families, each with its number of brushes and a sample drawn for the tiles on screen', browseSeen.entry === 'types' && browse.label === 'Brush types' && browse.tiles.length === 105 && new Set(browse.tiles.map(tile => tile.name)).size === 105 &&
+      browse.sections.map(section => section.heading).join() === library.families.join() && browse.sections.every(section => section.names.join() === library.types.filter(type => type.family === section.heading).map(type => type.name).join() && section.note === `${section.names.filter(name => typeCount(name)).length} of ${section.names.length} types`) &&
+      browse.tiles.every(tile => tile.count === countText(typeCount(tile.name)) && tile.role === 'menuitem' && tile.canvas === typeCount(tile.name) > 0) && browse.canvases === 105 - gaps.length && browse.ready > 0 && browse.ready < browse.canvases && browseSeen.items.length === 0 && browse.chips && !browse.back &&
+      await kept('sj-brush-library-view') === '{"entry":"types","type":null}', { ...browse, tiles: browse.tiles.length, sections: browse.sections.map(section => [section.heading, section.note]), entry: browseSeen.entry });
+    check('the type tiles have one size, line up in columns and fit their names, and the Preview size slider rests while they show', browse.waiting === browse.drawn && !browse.drawn.includes(',') && browse.columns === 5 && browse.named && browse.wide && browse.slider && browse.stops === 1, { waiting: browse.waiting, drawn: browse.drawn, columns: browse.columns, named: browse.named, slider: browse.slider });
+    await page.locator('#brush-search').focus();
+    const stepped = [await page.keyboard.press('ArrowDown').then(tiles).then(at => at.focus)];
+    for (let i = 1; i < library.types.length; i++) { await page.keyboard.press('ArrowRight'); stepped.push(await page.evaluate(() => document.activeElement.dataset.brushTile)); }
+    const walkedTo = await tiles();
+    check('the arrow keys reach every type tile, also the ones with no brush, and keep the focused tile in view', stepped.join() === library.families.flatMap(family => library.types.filter(type => type.family === family).map(type => type.name)).join() && walkedTo.inView && walkedTo.stops === 1 && walkedTo.top > 0, { stepped: stepped.length, last: stepped.at(-1), inView: walkedTo.inView });
+    await page.locator('[data-brush-tile="Ballpoint"]').focus(); await frame();
+    const gapInfo = (await seen()).info;
+    await page.keyboard.press('Enter'); await page.keyboard.press('Space');
+    const gapBox = await page.locator('[data-brush-tile="Ballpoint"]').boundingBox();
+    await page.mouse.click(gapBox.x + gapBox.width / 2, gapBox.y + gapBox.height / 2); await frame();
+    const gap = await tiles(), gapSeen = await seen();
+    check('a type with no brush is a greyed tile that says none yet and cannot be opened', gaps.length === 22 && sorted(browse.tiles.filter(tile => tile.off).map(tile => tile.name)) === sorted(gaps) && browse.tiles.every(tile => tile.grey === tile.off && (!tile.off || tile.count === 'none yet')) &&
+      gapInfo.join('|') === `Ballpoint|Line|No brushes yet|${library.types.find(type => type.name === 'Ballpoint').guide}` && gap.tiles.length === 105 && !gap.back && gapSeen.entry === 'types' && gapSeen.open && gap.focus === 'Ballpoint' && await kept('sj-brush-library-view') === '{"entry":"types","type":null}', { gaps, gapInfo, focus: gap.focus });
+    await page.locator('[data-brush-tile="Soft pastel"]').focus(); await frame();
+    const tilesAt = (await tiles()).top;
+    await page.keyboard.press('Enter'); await frame(); await sharp();
+    const pastel = await seen(), pastelHead = await typeHead(), pastelType = library.types.find(type => type.name === 'Soft pastel');
+    check('Enter on a tile shows exactly the brushes of that type under its name, family, alias and guide', pastel.entry === 'types' && pastel.items.join() === typeIds('Soft pastel').join() && pastel.items.length === 3 && pastel.focus === `sjbrush:${pastel.items[0]}` && pastel.headings.length === 0 && pastel.chips.length === 0 && !pastelHead.hidden &&
+      pastelHead.text.join('|') === `Soft pastel|Dry media|3 brushes|Also called ${pastelType.alias}|${pastelType.guide}` && pastelHead.back.endsWith('Back to types') && !pastelHead.slider && pastelHead.stacked && pastelHead.stars === 3 && pastelHead.fits && await kept('sj-brush-library-view') === '{"entry":"types","type":"Soft pastel"}', { items: pastel.items, focus: pastel.focus, pastelHead });
+    const upTo = await press('ArrowUp');
+    await page.keyboard.press('Enter'); await frame();
+    const returned = await tiles();
+    check('Back to types returns to the tiles where they were left, with focus on the tile that was opened', upTo === 'brush-lib-back' && returned.tiles.length === 105 && returned.focus === 'Soft pastel' && returned.inView && returned.top === tilesAt && returned.slider && !returned.back && await kept('sj-brush-library-view') === '{"entry":"types","type":null}', { upTo, focus: returned.focus, top: [tilesAt, returned.top] });
+    await page.locator('[data-brush-tile="Pixel brush"]').focus(); await page.keyboard.press('Space'); await frame();
+    const inPixelType = await seen(), pixelHead = await typeHead();
+    check('Space opens a tile too, and Pixel pen is listed with the Pixel brush type', inPixelType.items.join() === [...typeIds('Pixel brush'), 'tool:pixel-pen'].join() && pixelHead.text[0] === 'Pixel brush' && pixelHead.text[2] === '7 brushes', { items: inPixelType.items, text: pixelHead.text });
+    await page.locator('#brush-lib-back').click(); await frame();
+    const beforeSearch = await tiles();
+    await page.keyboard.type('chalk'); await frame();
+    const typeSearch = await seen(), duringSearch = await tiles();
+    await page.locator('#brush-search').fill(''); await frame();
+    const afterSearch = await tiles(), afterSearchSeen = await seen();
+    check('typing over the tiles searches the brushes, and clearing the search returns to the tiles', beforeSearch.focus === 'Pixel brush' && typeSearch.entry === 'all' && typeSearch.search === 'chalk' && typeSearch.items.includes('chalk') && duringSearch.tiles.length === 0 && !duringSearch.slider &&
+      afterSearchSeen.entry === 'types' && afterSearch.tiles.length === 105 && afterSearch.top === beforeSearch.top && afterSearch.slider && await kept('sj-brush-library-view') === '{"entry":"types","type":null}', { during: [typeSearch.entry, typeSearch.items.length], after: [afterSearchSeen.entry, afterSearch.tiles.length, afterSearch.top, beforeSearch.top] });
+    await page.locator('[data-brush-tile="Soft pastel"]').click(); await frame();
+    await page.locator('#menu [data-command="sjbrush:pastel-soft"]').click(); await frame();
+    const pickedBrush = await page.evaluate(() => ({ brush: paintApp.state.sjBrush, closed: document.querySelector('#menu').hidden }));
+    await page.locator('#sj-brush-pick').click(); await frame();
+    const reopenedType = await seen(), reopenedHead = await typeHead();
+    await page.keyboard.press('Escape'); await frame();
+    const escaped = await page.evaluate(() => document.querySelector('#menu').hidden);
+    await page.locator('#sj-brush-pick').click(); await page.locator('#brush-lib-back').click(); await frame();
+    await page.keyboard.press('Escape'); await page.locator('#sj-brush-pick').click(); await frame();
+    const reopenedTiles = await tiles(), reopenedTilesSeen = await seen();
+    check('a brush can be picked from a picked type, the library reopens where Browse types was left, and Escape closes it', pickedBrush.brush === 'pastel-soft' && pickedBrush.closed && reopenedType.entry === 'types' && reopenedHead.text[0] === 'Soft pastel' && reopenedType.focus === 'sjbrush:pastel-soft' && escaped &&
+      reopenedTilesSeen.entry === 'types' && reopenedTilesSeen.open && reopenedTiles.tiles.length === 105 && reopenedTiles.slider, { pickedBrush, reopened: [reopenedType.entry, reopenedHead.text[0], reopenedType.focus], escaped, tiles: reopenedTiles.tiles.length });
+    // Back to the brush and the entry the checks below start from.
+    await entry('all'); await page.locator('#menu [data-command="sjbrush:ink-pen"]').click(); await page.locator('#sj-brush-pick').click(); await frame();
     // Favorites.
     await entry('Surface and print');
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
@@ -319,10 +403,17 @@ export async function verifySjBrushes(page, check) {
       const big = await slide(120, sibling);
       small.at(-1).largest = big.stacked && big.columns === 1 && big.wide && big.named && big.above && big.bitmap === big.box;
       await slide(40, sibling);
+      await entry('types', sibling);
+      const smallTiles = await tiles(sibling);
+      await sibling.locator('[data-brush-tile="Watercolor"]').click();
+      const smallType = await typeHead(sibling);
+      small.at(-1).types = smallTiles.tiles.length === 105 && smallTiles.columns === 3 && smallTiles.wide && smallTiles.named && smallTiles.waiting === smallTiles.drawn && !smallTiles.drawn.includes(',') && await sibling.evaluate(() => { const nav = document.querySelector('#brush-lib-nav'); return nav.scrollHeight <= nav.clientHeight; }) &&
+        smallType.fits && smallType.list >= 250 && smallType.text[0] === 'Watercolor';
+      await entry('Paint', sibling);
       await sibling.keyboard.press('Escape');
     }
     await sibling.close(); sibling = null;
-    check('the Brush library fits an 800 by 600 window in the dark and light themes, also with the largest previews', small.every(s => s.fits && s.size === '780,580' && s.parts && s.list >= 250 && s.columns === 2 && s.entries && s.named && s.largest) && small[0].background !== small[1].background, small);
+    check('the Brush library fits an 800 by 600 window in the dark and light themes, also with the largest previews and under Browse types', small.every(s => s.fits && s.size === '780,580' && s.parts && s.list >= 250 && s.columns === 2 && s.entries && s.named && s.largest && s.types) && small[0].background !== small[1].background, small);
     // Unstarring inside Favorites. This copy of the app still has the size from before the restart.
     await page.locator('#sj-brush-pick').click(); await slide(40); await entry('favorites');
     await page.locator('[data-brush-fav="pixel-spray"]').click(); await frame();
@@ -453,7 +544,7 @@ async function verifyLibraryAtScale(page, check) {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return { laid: Math.round(laid), frame: Math.round(performance.now() - start) }; };
     sjScale.state = () => { const list = menu.querySelector('#brush-lib-list'), at = list.getBoundingClientRect(), canvases = [...list.querySelectorAll('canvas')], ready = canvases.filter(canvas => canvas.dataset.ready);
       const within = (set, margin) => set.filter(canvas => { const box = canvas.getBoundingClientRect(); return box.height > 0 && box.bottom > at.top - margin && box.top < at.bottom + margin; });
-      return { cards: menu.querySelectorAll('.brush-item').length, ready: ready.length, shown: within(canvases, 0).length, shownReady: within(ready, 0).length, far: ready.length - within(ready, 260).length, draws: sjScale.draws, busy: sjScale.draws - sjScale.done, scroll: Math.round(list.scrollTop),
+      return { cards: menu.querySelectorAll('.brush-item').length, tiles: [...menu.querySelectorAll('.brush-type-tile')].map(tile => parseInt(tile.querySelector('.brush-type-count').textContent) || 0), ready: ready.length, shown: within(canvases, 0).length, shownReady: within(ready, 0).length, far: ready.length - within(ready, 260).length, draws: sjScale.draws, busy: sjScale.draws - sjScale.done, scroll: Math.round(list.scrollTop),
         bytes: canvases.reduce((sum, canvas) => sum + canvas.width * canvas.height * 4, 0), headings: [...list.querySelectorAll('.menu-heading')].map(h => h.textContent), all: Number(menu.querySelector('[data-brush-entry="all"] .brush-lib-count').textContent),
         chips: [...menu.querySelectorAll('[data-brush-type]')].map(chip => Number(chip.querySelector('span').textContent)), wide: list.scrollWidth <= list.clientWidth }; };
     sjScale.step = async distance => { const list = menu.querySelector('#brush-lib-list'), start = performance.now(); list.scrollTop += distance; menu.offsetHeight;
@@ -487,6 +578,15 @@ async function verifyLibraryAtScale(page, check) {
     await page.evaluate(() => sjScale.entry('all')); await settled();
     const resized = [await page.evaluate(() => sjScale.size(120)), await page.evaluate(() => sjScale.size(24)), await page.evaluate(() => sjScale.size(40))], afterResize = await settled();
     check('the Preview size slider resizes 1,100 cards quickly', resized.every(ms => ms < 1000) && afterResize.cards === 1101 && afterResize.wide, resized);
+    await page.evaluate(() => sjScale.entry('types'));
+    const typesAt = await settled();
+    await page.evaluate(() => sjScale.entry('all'));
+    const typesLeft = await settled();
+    await page.evaluate(() => sjScale.entry('types'));
+    const typesAgain = await settled();
+    await page.evaluate(() => sjScale.entry('all')); await settled();
+    check('with 1,100 entries Browse types counts every brush once and draws a sample only for the tiles on or near the screen, once', typesAt.tiles.length === 105 && typesAt.tiles.reduce((sum, count) => sum + count, 0) === 1101 && typesAt.shown >= 10 && typesAt.shownReady === typesAt.shown &&
+      typesAt.draws - afterResize.draws >= typesAt.shown && typesAt.draws - afterResize.draws < 60 && typesAgain.shownReady === typesAgain.shown && typesAgain.draws === typesLeft.draws && typesAt.wide, { tiles: typesAt.tiles.length, shown: typesAt.shown, drew: typesAt.draws - afterResize.draws, again: typesAgain.draws - typesLeft.draws });
     // The largest previews with room for about thirty of them: the rest are let go, and the ones on screen stay.
     const budget = 6 * 2 ** 20;
     await mount(1100, { budget }); await page.evaluate(() => sjScale.size(120)); await settled();

@@ -18,6 +18,8 @@ export const LIBRARY_ENTRIES = [
   { id: 'custom', label: 'Custom', group: 'top' },
   ...BRUSH_FAMILIES.map(family => ({ id: family, label: family, group: 'family' })),
   { id: 'legacy', label: LEGACY_SET, group: 'set' },
+  // Another way to look at the library: a tile for every type. It has no count of its own.
+  { id: 'types', label: 'Browse types', group: 'view' },
 ];
 const ENTRY = new Map(LIBRARY_ENTRIES.map(entry => [entry.id, entry]));
 const isFamily = id => ENTRY.get(id)?.group === 'family';
@@ -48,6 +50,8 @@ function emptyNote(entry, searching) {
  * `entry` and `type` come back corrected when they do not fit.
  * `sections` are the brushes to draw, `chips` the type chips, `entries` the left list with counts.
  * `kindOf(brush)` files a brush under a family and type. It is brushKind unless given.
+ * Under Browse types, `tiles` holds a tile for every type by family, or, once a type is picked,
+ * `detail` describes it and `sections` hold its brushes. A search does not narrow Browse types.
  */
 export function libraryView({ brushes, favorites = [], recent = [], entry = 'all', type = null, text = '', kindOf: filing = brushKind }) {
   if (!ENTRY.has(entry)) entry = 'all';
@@ -68,7 +72,8 @@ export function libraryView({ brushes, favorites = [], recent = [], entry = 'all
     legacy: filed.filter(item => !item.tool && kindOf(item)),
   };
   for (const family of BRUSH_FAMILIES) lists[family] = filed.filter(item => kindOf(item)?.family === family);
-  const entries = LIBRARY_ENTRIES.map(item => ({ ...item, count: lists[item.id].length }));
+  const entries = LIBRARY_ENTRIES.map(item => ({ ...item, count: lists[item.id]?.length ?? null }));
+  if (entry === 'types') return { entry, entries, ...typesView(brushes, kindOf, type) };
 
   const list = lists[entry];
   let chips = [];
@@ -89,7 +94,24 @@ export function libraryView({ brushes, favorites = [], recent = [], entry = 'all
       sections.at(-1).items.push(item);
     }
   } else if (items.length) sections = [{ heading: null, items }];
-  return { entry, type, entries, chips, sections, items, note: items.length ? '' : emptyNote(entry, searching) };
+  return { entry, type, entries, chips, sections, items, note: items.length ? '' : emptyNote(entry, searching), tiles: null, detail: null };
+}
+
+// Browse types: every type as a tile, or the brushes of the picked type.
+function typesView(brushes, kindOf, picked) {
+  const byType = new Map(BRUSH_TYPES.map(type => [type.name, []]));
+  for (const item of [...brushes, PIXEL_PEN]) byType.get(kindOf(item)?.type)?.push(item);
+  const items = byType.get(picked) ?? [];
+  if (items.length) {
+    const { name, family, alias, guide } = brushType(picked);
+    return { type: picked, chips: [], sections: [{ heading: null, items }], items, note: '', tiles: null, detail: { name, family, alias, guide, count: items.length } };
+  }
+  const tiles = BRUSH_FAMILIES.map(family => ({ heading: family, tiles: BRUSH_TYPES.filter(type => type.family === family).map(({ name, alias, guide }) => {
+    const held = byType.get(name);
+    // Pixel pen is counted with its type and never stands for it.
+    return { name, family, alias, guide, count: held.length, sample: held.find(item => !item.tool) ?? null };
+  }) }));
+  return { type: null, chips: [], sections: [], items: [], note: '', tiles, detail: null };
 }
 
 /** What the info line says about a brush or Pixel pen. A custom brush has the family Custom and no type. */
@@ -101,10 +123,10 @@ export function brushInfo(item, kindOf = brushKind) {
 
 const VIEW_KEY = 'sj-brush-library-view';
 function validView(view) {
-  const entry = ENTRY.has(view?.entry) ? view.entry : 'all';
-  return { entry, type: isFamily(entry) && brushType(view?.type)?.family === entry ? view.type : null };
+  const entry = ENTRY.has(view?.entry) ? view.entry : 'all', type = typeof view?.type === 'string' ? brushType(view.type) : undefined;
+  return { entry, type: type && (entry === 'types' || (isFamily(entry) && type.family === entry)) ? view.type : null };
 }
-/** The entry and type last looked at. A type is kept only under its own family. */
+/** The entry and type last looked at. A type is kept only under its own family or under Browse types. */
 export function loadLibraryView(storage = localStorage) {
   try { return validView(JSON.parse(storage.getItem(VIEW_KEY))); } catch { return validView(); }
 }

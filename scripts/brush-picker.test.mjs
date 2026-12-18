@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET } from '../src/brush-types.js';
 import { SJ_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
 import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
-import { brushKind } from '../src/brush-types.js';
+import { brushKind, brushType } from '../src/brush-types.js';
 
 const mine = normalizeBrush({ id: 'custom-1', label: 'My stars', group: 'Custom' });
 const all = [...SJ_BRUSHES, mine];
@@ -12,8 +12,8 @@ const ids = shown => shown.items.map(item => item.id);
 const count = (shown, entry) => shown.entries.find(e => e.id === entry).count;
 const builtIn = SJ_BRUSHES.map(brush => brush.id).sort();
 
-test('The left list is All brushes, Favorites, Recent, Custom, the eight families, then the Legacy set', () => {
-  assert.deepEqual(LIBRARY_ENTRIES.map(entry => entry.label), ['All brushes', 'Favorites', 'Recent', 'Custom', ...BRUSH_FAMILIES, LEGACY_SET]);
+test('The left list is All brushes, Favorites, Recent, Custom, the eight families, the Legacy set, then Browse types', () => {
+  assert.deepEqual(LIBRARY_ENTRIES.map(entry => entry.label), ['All brushes', 'Favorites', 'Recent', 'Custom', ...BRUSH_FAMILIES, LEGACY_SET, 'Browse types']);
   assert.deepEqual(view({}).entries.map(entry => entry.id), LIBRARY_ENTRIES.map(entry => entry.id));
 });
 
@@ -247,4 +247,86 @@ test('The library can be told how to file brushes it does not know', () => {
   assert.ok(inFamily.items.length > 0 && inFamily.items.every(item => kindOf(item).family === family));
   assert.equal(brushInfo(copies[0], kindOf).type, brushKind(SJ_BRUSHES[0]).type);
   assert.equal(brushInfo(copies[0]).family, 'Custom');
+});
+
+const tiles = shown => shown.tiles.flatMap(section => section.tiles);
+const tile = (shown, name) => tiles(shown).find(t => t.name === name);
+
+test('Browse types shows all 105 types once, each under its family, in the order of the type list', () => {
+  const shown = view({ entry: 'types' });
+  assert.equal(shown.entry, 'types');
+  assert.deepEqual(shown.tiles.map(section => section.heading), BRUSH_FAMILIES);
+  assert.equal(tiles(shown).length, 105);
+  assert.deepEqual(tiles(shown).map(t => t.name).sort(), BRUSH_TYPES.map(type => type.name).sort());
+  for (const section of shown.tiles) assert.deepEqual(section.tiles.map(t => t.name), BRUSH_TYPES.filter(type => type.family === section.heading).map(type => type.name));
+  assert.deepEqual([shown.items, shown.sections, shown.chips, shown.detail], [[], [], [], null]);
+  assert.equal(count(shown, 'types'), null);
+  assert.equal(view({}).tiles, null);
+});
+
+test('A tile has the number of brushes of its type and the first of them as its sample', () => {
+  const shown = view({ entry: 'types' });
+  for (const t of tiles(shown)) {
+    const brushes = SJ_BRUSHES.filter(brush => brushKind(brush).type === t.name);
+    assert.equal(t.count, brushes.length + (t.name === 'Pixel brush' ? 1 : 0), t.name);
+    assert.equal(t.sample, brushes[0] ?? null, t.name);
+  }
+  assert.equal(tiles(shown).reduce((sum, t) => sum + t.count, 0), SJ_BRUSHES.length + 1);
+  assert.equal(tile(shown, 'Chalk').sample.id, 'chalk');
+  assert.equal(tile(shown, 'Pixel brush').count, 7);
+  assert.equal(tile(shown, 'Pixel brush').sample.id, 'pixel');
+  assert.equal(tile(shown, 'Chalk').guide, brushType('Chalk').guide);
+});
+
+test('A type with no brush has an empty tile, and the chips of a family leave it out', () => {
+  const shown = view({ entry: 'types' });
+  assert.deepEqual(tiles(shown).filter(t => !t.count).map(t => t.name).slice(0, 6), ['Ballpoint', 'Flexible nib', 'Fountain pen', 'Rigger', 'Outline', 'Colored pencil']);
+  assert.equal(tiles(shown).filter(t => !t.count).length, 22);
+  assert.equal(tile(shown, 'Ballpoint').sample, null);
+  assert.ok(!view({ entry: 'Line' }).chips.some(chip => chip.type === 'Ballpoint'));
+});
+
+test('Picking a tile shows exactly the brushes of that type with its family, alias and guide', () => {
+  const shown = view({ entry: 'types', type: 'Soft pastel' });
+  assert.deepEqual([shown.entry, shown.type, shown.tiles], ['types', 'Soft pastel', null]);
+  assert.deepEqual(ids(shown), SJ_BRUSHES.filter(brush => brushKind(brush).type === 'Soft pastel').map(brush => brush.id));
+  assert.deepEqual(ids(shown), ['pastel', 'pastel-soft', 'pastel-hard']);
+  assert.deepEqual(shown.sections.map(section => section.heading), [null]);
+  assert.deepEqual(shown.chips, []);
+  const type = brushType('Soft pastel');
+  assert.deepEqual(shown.detail, { name: 'Soft pastel', family: 'Dry media', alias: type.alias, guide: type.guide, count: 3 });
+  assert.deepEqual(ids(view({ entry: 'types', type: 'Pixel brush' })).at(-1), 'pixel-pen');
+});
+
+test('A type with no brush or an unknown type cannot be opened', () => {
+  for (const type of ['Ballpoint', 'No such type']) {
+    const shown = view({ entry: 'types', type });
+    assert.equal(shown.type, null, type);
+    assert.equal(tiles(shown).length, 105, type);
+  }
+});
+
+test('Browse types shows every type whatever the search says', () => {
+  const shown = view({ entry: 'types', text: 'zzzz' });
+  assert.equal(tiles(shown).length, 105);
+  assert.equal(tile(shown, 'Chalk').count, 1);
+  assert.equal(count(shown, 'all'), 0);
+});
+
+test('Browse types files brushes the way it is told to', () => {
+  const copies = SJ_BRUSHES.map(brush => ({ ...brush, id: `${brush.id}~2` }));
+  const shown = libraryView({ brushes: [...SJ_BRUSHES, ...copies], entry: 'types', kindOf: brush => brushKind({ id: brush.id.split('~')[0] }) });
+  assert.equal(tile(shown, 'Chalk').count, 2);
+  assert.equal(tile(shown, 'Chalk').sample.id, 'chalk');
+  assert.equal(tile(shown, 'Pixel brush').count, 13);
+});
+
+test('Browse types and a picked type are stored and read back', () => {
+  const kept = {}, storage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
+  saveLibraryView({ entry: 'types', type: null }, storage);
+  assert.deepEqual(loadLibraryView(storage), { entry: 'types', type: null });
+  saveLibraryView({ entry: 'types', type: 'Chalk' }, storage);
+  assert.deepEqual(loadLibraryView(storage), { entry: 'types', type: 'Chalk' });
+  assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"types","type":"No such type"}' }), { entry: 'types', type: null });
+  assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"Paint","type":"Chalk"}' }), { entry: 'Paint', type: null });
 });

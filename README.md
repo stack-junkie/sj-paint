@@ -121,7 +121,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 219 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- 219 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile, with a greyed tile for a type that has no brush yet. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
 - Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
 - Sprig brushes that grow ivy, blossom, coral or a chain along the stroke.
 - Stroke stabilizer and symmetry.
