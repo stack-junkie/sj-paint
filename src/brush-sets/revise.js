@@ -6,7 +6,7 @@
 // This file imports nothing.
 export default [
   ['Soft eraser', 'eraser-kneaded', 'Kneaded eraser', { effect: 'lift', hardness: 45, aspect: 45, angle: 150, spacing: 5, flow: 9, grain: 28, texture: 'tooth', textureScale: 60, textureLock: 'picture', pressure: 70 }],
-  ['Soft eraser', 'eraser-kneaded-pressed', 'Pressed kneaded eraser', { effect: 'lift', hardness: 35, aspect: 75, turn: 'random', spacing: 40, flow: 40, flowVary: 50, sizeVary: 25, scatter: 20, grain: 40, texture: 'cloud', textureScale: 60, textureLock: 'picture', pressure: 30 }],
+  ['Soft eraser', 'eraser-kneaded-pressed', 'Pressed putty eraser', { effect: 'lift', hardness: 35, aspect: 75, turn: 'random', spacing: 40, flow: 40, flowVary: 50, sizeVary: 25, scatter: 20, grain: 40, texture: 'cloud', textureScale: 60, textureLock: 'picture', pressure: 30 }],
   ['Soft eraser', 'eraser-putty', 'Broad putty eraser', { effect: 'lift', hardness: 0, spacing: 5, flow: 11, grain: 50, texture: 'tooth', textureScale: 50, textureLock: 'picture', pressure: 50 }],
   ['Soft eraser', 'eraser-soft', 'Soft eraser', { effect: 'lift', hardness: 60, spacing: 6, flow: 9, pressure: 35 }],
   ['Soft eraser', 'eraser-feathered', 'Feathered eraser', { effect: 'lift', hardness: 0, spacing: 6, flow: 70, pressure: 70 }],
@@ -64,6 +64,6 @@ export default [
   ['Mixer', 'mixer-stump', 'Blending stump', { effect: 'bristles', tipSize: 90, bristles: 160, aspect: 60, angle: 45, load: 0, pickup: 100, shades: 0, flow: 40, grain: 8, texture: 'tooth', textureScale: 60, pressure: 35 }],
   ['Mixer', 'mixer-clean-oil', 'Clean oil brush', { effect: 'thick', relief: 18, bristles: 160, turn: 'follow', angle: 90, load: 0, pickup: 100, shades: 0, pressure: 100, taper: 3 }],
   ['Mixer', 'mixer-clean-liner', 'Clean liner blender', { effect: 'thick', relief: 25, tipSize: 30, bristles: 10, turn: 'follow', angle: 90, load: 0, pickup: 100, shades: 0, pressure: 70, taper: 1 }],
-  ['Mixer', 'mixer-marker', 'Colorless marker blender', { effect: 'bristles', bristles: 160, aspect: 35, angle: 60, load: 0, pickup: 100, shades: 0, flow: 50, pressure: 0 }],
+  ['Mixer', 'mixer-marker', 'Clear marker blender', { effect: 'bristles', bristles: 160, aspect: 35, angle: 60, load: 0, pickup: 100, shades: 0, flow: 50, pressure: 0 }],
   ['Mixer', 'mixer-tinted', 'Tinted blender', { effect: 'bristles', bristles: 160, turn: 'follow', angle: 90, load: 100, pickup: 60, flow: 32, pressure: 20 }],
 ];
