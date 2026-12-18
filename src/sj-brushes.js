@@ -1,6 +1,6 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, makeSurface, sjStrokeOptions } from './brushes.js';
-import { approach, catchUp, clamp, unionBox } from './math.js';
+import { approach, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, motifs, collections } from './brush-library.js';
@@ -12,6 +12,8 @@ import { mediaBrushes } from './natural-media-brushes.js';
 import { createSprigs, fillsGaps, isSprig, sprigBrushes, sprigTips, sprigWords, SPRIG_REACH } from './brush-sprigs.js';
 
 const TAU = Math.PI * 2;
+/** How far behind the tip each of the points that steady a stroke's direction is dragged, in brush sizes. */
+const TOW = .35;
 
 export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
@@ -319,7 +321,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   // How far a tip can paint from its middle, in tip radii. A pixel tip snaps to its own grid, so it can lie to one side.
   const tipReach = tip => tip === 'pixel' ? 2.9 : isSprig(tip) ? SPRIG_REACH : special.has(tip) ? 1.5 : tip === 'bristle' ? 1.2 : tip === 'round' && !brush.mask ? 1.05 : 1.45;
   // `openness` is how much more of the texture light or fast handling shows, -1 to 1. `pace` is the pointer speed in pixels per millisecond.
-  let removal, openness, pace, last, settled = false, waiting = [];
+  let removal, openness, pace, last, tow, settled = false, waiting = [];
 
   /** Texture strength for the current handling. The ends stay put, so no handling removes or fills everything. */
   function share(open = openness) {
@@ -356,13 +358,10 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const dab = { x, y, reach, inner: outer * solid, outer, strength: share(), travel, heading: 0 };
     if (following && !settled) {
       waiting.push(dab);
-      if (waiting.length > 1) dab.heading = Math.atan2(y - waiting[0].y, x - waiting[0].x);
+      Object.assign(dab, { heading: tow?.heading ?? 0, travel: 0, fromX: waiting[0].x, fromY: waiting[0].y });
       if (travel >= Math.max(6, size * .2)) { coverWaiting(); settled = true; waiting = []; }
     } else {
-      if (following) {
-        const turn = Math.atan2(y - last.y, x - last.x) - last.heading, moved = Math.hypot(x - last.x, y - last.y);
-        dab.heading = last.heading + (moved ? Math.atan2(Math.sin(turn), Math.cos(turn)) * catchUp(moved, Math.max(8, size * .35)) : 0);
-      }
+      if (following) Object.assign(dab, { heading: tow.heading, travel: tow.travel, fromX: tow.far.x, fromY: tow.far.y });
       removal.sweep(dab);
     }
     last = dab;
@@ -562,7 +561,27 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     }
     }
   }
+  /**
+   * Steady the direction of a stroke. The tip drags a point behind it, and that point drags a second one. The way from the
+   * first point to the tip turns the tip, so a shaky line leaves it pointing along the path. A texture that follows the stroke
+   * is laid out from the second point, which only ever moves the way it points, so the streaks run on without a kink.
+   */
+  function steady(x, y, direction) {
+    const length = Math.max(8, size * TOW);
+    tow ??= { near: { x, y }, far: { x, y }, travel: 0, heading: direction };
+    const { near, far } = tow, pull = (point, toX, toY) => {
+      const dx = toX - point.x, dy = toY - point.y, away = Math.hypot(dx, dy), moved = Math.max(0, away - length);
+      if (moved) { point.x += dx / away * moved; point.y += dy / away * moved; }
+      return moved;
+    };
+    pull(near, x, y); tow.travel += pull(far, near.x, near.y);
+    const lead = Math.hypot(near.x - far.x, near.y - far.y) < 1 ? { x, y } : near;
+    if (Math.hypot(lead.x - far.x, lead.y - far.y) >= 1) tow.heading = Math.atan2(lead.y - far.y, lead.x - far.x);
+    return Math.hypot(x - near.x, y - near.y) < 1 ? direction : Math.atan2(y - near.y, x - near.x);
+  }
   function dab(x, y, pressure, direction) {
+    // Sprigs steady themselves as they grow.
+    const steadied = steady(x, y, direction); if (!sprigs) direction = steadied;
     // Every second sprig only fills the gap before the next one.
     filler = filling() && !filler;
     scale = Math.max(.08, strokeScale(pressure));

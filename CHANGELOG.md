@@ -2,6 +2,11 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.23.1] - Unreleased
+
+- Streaky brush, Wood grain, Ink drag, Knife and other brushes whose texture follows the stroke keep long streaks along a shaky line. The streaks used to break into zigzags.
+- A tip that turns with the stroke, such as Knife, no longer twists with every small wobble of the pointer, so the edge of the stroke stays even.
+
 ## [0.23.0] - Unreleased
 
 - File has Check for updates, and About has a button for the same check. Both say when the app is up to date, when a newer version exists and when the check failed.

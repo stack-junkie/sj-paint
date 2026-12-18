@@ -144,6 +144,15 @@ export async function verifyBrushTextures(page, check) {
     const mirrored = streaks(follow, [60, 150], [140, 130], { mirrors: symmetryMatrices('vertical', 300, 300), size: 60 }); let uneven = 0;
     for (let y = 0; y < 300; y++) for (let x = 0; x < 150; x++) if (Math.abs(mirrored[y * 300 + x] - mirrored[y * 300 + 299 - x]) > 48) uneven++;
 
+    // The same line drawn smooth and with a pointer that shakes by 2 pixels: how much more the paint changes across each than along it.
+    const wobble = n => { const v = Math.sin(n * 127.1) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+    const shaky = Object.fromEntries(['streaky-brush', 'wood-grain', 'ink-drag', 'mark-knife'].map(id => [id, [0, 2].map(shake => {
+      const c = surface(600, 300), stroke = createSjStroke(c, brush(id), { color: '#000000', size: 80, seed: 5 });
+      for (let i = 0; i <= 192; i++) stroke.move(60 + i * 2.5 + wobble(i) * shake, 150 + wobble(i + 500) * shake, .5); stroke.end();
+      const data = c.getImageData(0, 0, 600, 300).data, at = (x, y) => data[(y * 600 + x) * 4 + 3]; let along = 0, across = 0;
+      for (let y = 125; y < 175; y++) for (let x = 150; x < 450; x++) { along += Math.abs(at(x, y) - at(x + 4, y)); across += Math.abs(at(x, y) - at(x, y + 4)); }
+      return across / along; })]));
+
     // A texture that moves with the tip must not repeat inside one large stamp.
     const stamp = surface(400, 400); draw(stamp, { ...flat, grain: 50, texture: 'crackle', textureLock: 'tip' }, [[200, 200, .5]], { size: 380 });
     const tip = likeness(alpha(stamp).filter((_, i) => i % 400 >= 20 && i % 400 < 380 && i / 400 >= 20 && i / 400 < 380), 360, 128, 0);
@@ -180,6 +189,7 @@ export async function verifyBrushTextures(page, check) {
     return { repeats, wear, grid, events, fills, steady, places, seams, meets, rubbed, media, pinnedMedia, repasses, copies, work, leans, detailed, dried, lost, alike, handling, rampStep, rampGain, runs, uneven, tip, missed, unmatched,
       old: [old.texture, old.grain, old.textureScale, old.textureAngle, old.textureLock],
       locks: { none: normalizeBrush({}).textureLock, organic: organic.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), regular: regular.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), pinned: normalizeBrush({ texture: 'cloud', textureLock: 'picture' }).textureLock, kept: normalizeBrush({ texture: 'brick', textureLock: 'stroke' }).textureLock, twice: normalizeBrush(normalizeBrush({ texture: 'cloud', textureLock: 'picture' })).textureLock },
+      shaky,
       following: ['streaky-brush', 'wood-grain', 'wispy-cloud', 'ink-drag', 'mark-knife'].map(id => brush(id).textureLock),
       everyTexture: BRUSH_TEXTURES.map(([texture]) => [texture, removed(sheet({ texture, grain: 50 }))]) };
   });
@@ -204,6 +214,7 @@ export async function verifyBrushTextures(page, check) {
   check('pressing harder or moving slower fills in more of a texture', Object.entries(result.handling).every(([texture, h]) => { const least = texture === 'brick' ? .003 : .03; return h.light < h.neutral - least && h.neutral < h.hard - least && h.fast < h.neutral - least && h.neutral < h.slow - least; }), result.handling);
   check('a change of pen pressure fades into the texture', result.rampGain > .15 && result.rampStep < result.rampGain * .45, { step: result.rampStep, gain: result.rampGain });
   check('a texture that follows the stroke runs along it in any direction, from the first dab', result.runs.across > 1.8 && result.runs.down > 1.8 && result.runs.start > 1.5 && result.runs.pinned < 1 && Math.abs(result.runs.down / result.runs.across - 1) < .4, result.runs);
+  check('a shaky line keeps the streaks of a following texture along its path', Object.values(result.shaky).every(([smooth, shaken]) => smooth > 3 && shaken > smooth * .5), result.shaky);
   check('mirrored copies of a following texture match', result.uneven <= 40, result.uneven);
   check('a texture that moves with the tip does not repeat inside one stamp', result.tip < .5, result.tip);
   check('streak brushes follow the stroke, and saved texture settings load unchanged', result.following.every(v => v === 'stroke') && result.old.join() === 'crackle,40,250,30,tip', { old: result.old, following: result.following });
