@@ -52,8 +52,9 @@ export async function verifyBrushTextures(page, check) {
       steady[texture] = once.filter((v, i) => Math.floor(i / 400) > 85 && Math.floor(i / 400) < 155 && i % 400 > 70 && i % 400 < 330 && v !== often[i]).length;
     }
     // How much of its paint the texture of every built-in brush that lays down paint takes away, after one stroke and after five over the same place.
+    // A regular pattern fixed on the picture is left out: it lines up across strokes, so it never fills in.
     const lacking = {}, middle = (settings, strokes) => { const v = alpha(painted(settings, Array.from({ length: strokes }, () => scrubbed(1)))).filter((_, i) => i % 400 >= 100 && i % 400 < 300 && i / 400 >= 100 && i / 400 < 140); return v.reduce((a, b) => a + b, 0) / v.length; };
-    for (const settings of SJ_BRUSHES) if (settings.grain > 0 && !changesPaint(settings)) lacking[settings.id] = [1, 5].map(strokes => 1 - middle(settings, strokes) / middle({ ...settings, grain: 0 }, strokes));
+    for (const settings of SJ_BRUSHES) if (settings.grain > 0 && !changesPaint(settings) && !(settings.textureLock === 'picture' && regular.includes(settings.texture))) lacking[settings.id] = [1, 5].map(strokes => 1 - middle(settings, strokes) / middle({ ...settings, grain: 0 }, strokes));
     // One pass shows the surface a single huge stamp of the same stroke would show, whatever the path looks like.
     const bend = (from, to, n, at) => Array.from({ length: n + 1 }, (_, i) => [...at(from + (to - from) * i / n), .5]);
     const single = { straight: line([60, 150], [340, 150], 30), corner: [...line([80, 60], [280, 60], 20), ...line([280, 60], [280, 250], 20).slice(1)],

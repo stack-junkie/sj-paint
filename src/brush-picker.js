@@ -172,8 +172,8 @@ const validSize = value => {
  */
 export function previewLayout(value) {
   const height = validSize(value), width = height * 3, stacked = height >= PREVIEW_SIZE.stacked;
-  // Beside the stroke a name needs room of its own, so those cards never go narrower than 200.
-  return { stacked, width, height, card: stacked ? width + 14 : Math.max(200, width + 112) };
+  // Beside the stroke a card keeps room for a name on two lines.
+  return { stacked, width, height, card: width + (stacked ? 14 : 128) };
 }
 const SIZE_KEY = 'sj-brush-preview-size';
 export function loadPreviewSize(storage = localStorage) {

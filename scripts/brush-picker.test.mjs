@@ -203,13 +203,13 @@ test('A short row takes the nearest cell, and the edges have nowhere to go', () 
 
 test('The usual preview size is the 120 by 40 sample with the name beside it', () => {
   assert.equal(PREVIEW_SIZE.normal, 40);
-  assert.deepEqual(previewLayout(40), { stacked: false, width: 120, height: 40, card: 232 });
+  assert.deepEqual(previewLayout(40), { stacked: false, width: 120, height: 40, card: 248 });
 });
 
 test('Small previews keep the name beside the stroke, and from 48 high the name sits above it', () => {
-  // The smallest cards stay wide enough for a name on one line.
+  // Every card keeps the same room for the name.
   assert.deepEqual(previewLayout(24), { stacked: false, width: 72, height: 24, card: 200 });
-  assert.equal(previewLayout(32).card, 208);
+  assert.equal(previewLayout(32).card, 224);
   assert.equal(previewLayout(44).stacked, false);
   assert.deepEqual(previewLayout(48), { stacked: true, width: 144, height: 48, card: 158 });
   assert.deepEqual(previewLayout(120), { stacked: true, width: 360, height: 120, card: 374 });

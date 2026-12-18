@@ -7,9 +7,9 @@
 export default [
   ['Grid brush', 'grid-snapped-cells', 'Snapped grid cells', { tip: 'pixel', tipSize: 25, spacing: 10, count: 10, scatter: 90, pressure: 0 }],
   ['Grid brush', 'grid-tone-mosaic', 'Grid mosaic', { tip: 'pixel', tipSize: 25, spacing: 12, count: 6, scatter: 90, flowVary: 85, pressure: 0 }],
-  ['Grid brush', 'grid-gapped-tiles', 'Grid tiles', { spacing: 6, grain: 55, texture: 'bevel', textureScale: 300, pressure: 0 }],
-  ['Grid brush', 'grid-graph-lines', 'Graph paper lines', { spacing: 6, grain: 46, texture: 'hatch', textureScale: 71, textureAngle: 45, pressure: 0 }],
-  ['Grid brush', 'grid-diamond-lattice', 'Diamond lattice', { spacing: 6, grain: 50, texture: 'hatch', textureScale: 150, pressure: 0 }],
+  ['Grid brush', 'grid-gapped-tiles', 'Grid tiles', { spacing: 6, grain: 55, texture: 'bevel', textureScale: 300, textureLock: 'picture', pressure: 0 }],
+  ['Grid brush', 'grid-graph-lines', 'Graph paper lines', { spacing: 6, grain: 46, texture: 'hatch', textureScale: 71, textureAngle: 45, textureLock: 'picture', pressure: 0 }],
+  ['Grid brush', 'grid-diamond-lattice', 'Diamond lattice', { spacing: 6, grain: 50, texture: 'hatch', textureScale: 150, textureLock: 'picture', pressure: 0 }],
   ['Flowing particles', 'particle-drifting-petals', 'Drifting petals', { effect: 'particles', motion: 'flow', trails: 26, trail: 5, force: 30, tipSize: 42, scatter: 80, flow: 85, shades: 70, sizeVary: 45, pressure: 0 }],
   ['Flowing particles', 'particle-flung-crumbs', 'Flung crumbs', { effect: 'particles', motion: 'fall', trails: 59, trail: 5, force: 0, tipSize: 40, scatter: 130, flow: 100, shades: 30, sizeVary: 100, pressure: 0 }],
   ['Flowing particles', 'particle-dust-motes', 'Dust motes', { effect: 'particles', motion: 'fall', trails: 47, trail: 5, force: 0, tipSize: 14, scatter: 170, flow: 100, shades: 80, sizeVary: 75, pressure: 0 }],
