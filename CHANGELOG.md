@@ -2,6 +2,11 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.24.0] - Unreleased
+
+- Halftone, Comic dots, bricks, weaves, checks and the other regular designs fill in as you paint over them, like the organic textures. Each pass moves the design to a new place and keeps its shape. They used to stay on one fixed grid.
+- New place each pass is the default texture position for every texture. Fixed on picture still keeps a design lined up, and custom brushes saved with it keep it.
+
 ## [0.23.1] - Unreleased
 
 - Streaky brush, Wood grain, Ink drag, Knife and other brushes whose texture follows the stroke keep long streaks along a shaky line. The streaks used to break into zigzags.

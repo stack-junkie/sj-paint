@@ -76,8 +76,6 @@ export function normalizeBrush(brush = {}) {
     out[field.name] = field.options ? (field.options.some(([id]) => id === value) ? value : field.value)
       : Number.isFinite(Number(value)) && value !== null && value !== '' ? clamp(Math.round(Number(value)), field.min, field.max) : field.value;
   }
-  // Regular designs stay in line. Brushes saved with the older setting `image` get the default here.
-  if (out.textureLock === 'pass' && !changesPlace(out.texture, 'pass')) out.textureLock = 'picture';
   if (typeof brush.mask === 'string' && /^[A-Za-z0-9+/]{5462}==$/.test(brush.mask) && brush.mask.length===5464) out.mask=brush.mask;
   return out;
 }

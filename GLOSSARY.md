@@ -37,11 +37,11 @@ One small drawn piece, such as a stem with several leaves, that a sprig brush st
 _Avoid_: stamp, motif
 
 **Pass**:
-One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. Organic textures such as paper, cracks and stone lie in a new place on each pass, so a gap stays only where every pass left it.
+One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. A texture lies in a new place on each pass, so a gap stays only where every pass left it. A texture set to Fixed on picture stays where it is.
 _Avoid_: layer, coat
 
 **Regular design**:
-A brush texture with a repeating pattern that has to stay lined up, such as brick, canvas weave, halftone or a dither. It stays in the same place on every **Pass**. The other textures are organic.
+A brush texture with a repeating pattern, such as brick, canvas weave, halftone or a dither. A new **Pass** moves it whole, so it keeps its shape, and a stamp never turns it over. The other textures are organic.
 _Avoid_: pattern texture, tiled texture
 
 **Crunch recorder**:
