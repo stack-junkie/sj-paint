@@ -196,11 +196,12 @@ export async function verifySjBrushes(page, check) {
     check('a search looks across all families from any entry, shows chips for the types it found, and clearing it goes back', searched.entry === 'all' && sorted(searched.items) === sorted(hazy) && searched.items.includes('smoke') && searched.items.includes('fog') && searched.chips[0] === `All types:${hazy.length}` && sorted(searched.chips.slice(1)) === sorted([...new Set(hazy.map(id => library.kinds[id].type))].map(type => `${type}:${hazy.filter(id => library.kinds[id].type === type).length}`)) && sorted(searched.headings) === sorted([...new Set(hazy.map(id => library.kinds[id].family))]) && searched.counts.all === hazy.length && library.families.every(family => searched.counts[family] === hazy.filter(id => library.kinds[id].family === family).length) && searched.counts.legacy === 2 &&
       penSearch.items.includes('tool:pixel-pen') && cleared.entry === 'Surface and print' && cleared.type === 'Pixel brush' && cleared.items.length === library.ids.filter(id => library.kinds[id].type === 'Pixel brush').length + 1, { searched: { ...searched, labels: undefined }, penSearch: penSearch.items, cleared: [cleared.entry, cleared.type] });
     await page.locator('#brush-search').fill('pastel'); await entry('Dry media');
-    const narrowed = await seen();
+    const narrowed = await seen(), pastels = library.ids.filter(id => /pastel$/i.test(library.kinds[id].type) || /pastel/i.test(library.names[id]));
+    const pastelTypes = library.types.map(type => type.name).filter(type => pastels.some(id => library.kinds[id].type === type));
     await page.locator('#brush-search').fill(''); await frame();
     const stayed = await seen();
-    check('choosing an entry during a search narrows the results to it, and clearing the search stays there', narrowed.entry === 'Dry media' && narrowed.search === 'pastel' && narrowed.items.join() === 'pastel-oil,pastel,pastel-soft,pastel-hard' && narrowed.chips.join() === 'All types:4,Oil pastel:1,Soft pastel:3' &&
-      narrowed.counts.all === 4 && stayed.entry === 'Dry media' && stayed.items.length === library.ids.filter(id => library.kinds[id].family === 'Dry media').length, { narrowed: [narrowed.entry, narrowed.items, narrowed.chips], stayed: [stayed.entry, stayed.items.length] });
+    check('choosing an entry during a search narrows the results to it, and clearing the search stays there', narrowed.entry === 'Dry media' && narrowed.search === 'pastel' && sorted(narrowed.items) === sorted(pastels) && pastels.length >= 4 && narrowed.chips.join() === [`All types:${pastels.length}`, ...pastelTypes.map(type => `${type}:${pastels.filter(id => library.kinds[id].type === type).length}`)].join() &&
+      narrowed.counts.all === pastels.length && stayed.entry === 'Dry media' && stayed.items.length === library.ids.filter(id => library.kinds[id].family === 'Dry media').length, { narrowed: [narrowed.entry, narrowed.items, narrowed.chips], stayed: [stayed.entry, stayed.items.length] });
     await page.locator('#brush-search').fill('zzzz'); await frame();
     const nothing = await seen();
     await page.locator('#brush-search').fill(''); await frame();
@@ -221,7 +222,7 @@ export async function verifySjBrushes(page, check) {
     const press = async (key, times = 1) => { for (let i = 0; i < times; i++) await page.keyboard.press(key); return (await seen()).focus; };
     const cellBox = () => page.evaluate(() => { const box = document.activeElement.closest('.brush-item').getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)]; });
     const route = [await press('Tab'), await press('Tab'), await press('ArrowDown', 4)];
-    const lineEntry = (await seen()).entry;
+    const { entry: lineEntry, items: lines } = await seen();
     route.push(await press('Tab'), await press('ArrowRight'));
     const chipped = await seen();
     route.push(await press('ArrowLeft'), await press('Tab'));
@@ -231,8 +232,10 @@ export async function verifySjBrushes(page, check) {
     route.push(await press('ArrowUp'));
     const up = await cellBox();
     route.push(await press('ArrowDown'), await press('Tab'), await press('Tab'), await press('Shift+Tab'));
-    check('Tab goes from the search to the Preview size slider, the left list, the chips, the grid and the star, then round again, and the arrow keys move inside each part', route.join() === 'brush-preview-size,entry:all,entry:Line,type:,type:Mechanical pencil,type:,sjbrush:ink-pen,sjbrush:dotted,sjbrush:wash-split,sjbrush:dotted,star:dotted,brush-search,star:dotted' &&
-      lineEntry === 'Line' && chipped.type === 'Mechanical pencil' && chipped.items.join() === 'mechanical-pencil' && left[1] === from[1] && left[0] < from[0] && up[0] === left[0] && up[1] < left[1], { route, lineEntry, chipped: [chipped.type, chipped.items], from, left, up });
+    // Left of the current brush is the one before it, and up from there is one row of three back.
+    const before = lines[lines.indexOf('ink-pen') - 1], above = lines[lines.indexOf('ink-pen') - 4];
+    check('Tab goes from the search to the Preview size slider, the left list, the chips, the grid and the star, then round again, and the arrow keys move inside each part', route.join() === `brush-preview-size,entry:all,entry:Line,type:,type:Mechanical pencil,type:,sjbrush:ink-pen,sjbrush:${before},sjbrush:${above},sjbrush:${before},star:${before},brush-search,star:${before}` &&
+      lineEntry === 'Line' && chipped.type === 'Mechanical pencil' && sorted(chipped.items) === sorted(library.ids.filter(id => library.kinds[id].type === 'Mechanical pencil')) && left[1] === from[1] && left[0] < from[0] && up[0] === left[0] && up[1] < left[1], { route, lineEntry, chipped: [chipped.type, chipped.items], from, left, up });
     await page.keyboard.press('z'); await frame();
     const typed = await seen();
     await page.locator('#brush-search').fill(''); await frame();
@@ -326,8 +329,8 @@ export async function verifySjBrushes(page, check) {
     const tilesAt = (await tiles()).top;
     await page.keyboard.press('Enter'); await frame(); await sharp();
     const pastel = await seen(), pastelHead = await typeHead(), pastelType = library.types.find(type => type.name === 'Soft pastel');
-    check('Enter on a tile shows exactly the brushes of that type under its name, family, alias and guide', pastel.entry === 'types' && pastel.items.join() === typeIds('Soft pastel').join() && pastel.items.length === 3 && pastel.focus === `sjbrush:${pastel.items[0]}` && pastel.headings.length === 0 && pastel.chips.length === 0 && !pastelHead.hidden &&
-      pastelHead.text.join('|') === `Soft pastel|Dry media|3 brushes|Also called ${pastelType.alias}|${pastelType.guide}` && pastelHead.back.endsWith('Back to types') && !pastelHead.slider && pastelHead.stacked && pastelHead.stars === 3 && pastelHead.fits && await kept('sj-brush-library-view') === '{"entry":"types","type":"Soft pastel"}', { items: pastel.items, focus: pastel.focus, pastelHead });
+    check('Enter on a tile shows exactly the brushes of that type under its name, family, alias and guide', pastel.entry === 'types' && pastel.items.join() === typeIds('Soft pastel').join() && pastel.focus === `sjbrush:${pastel.items[0]}` && pastel.headings.length === 0 && pastel.chips.length === 0 && !pastelHead.hidden &&
+      pastelHead.text.join('|') === `Soft pastel|Dry media|${pastel.items.length} brushes|Also called ${pastelType.alias}|${pastelType.guide}` && pastelHead.back.endsWith('Back to types') && !pastelHead.slider && pastelHead.stacked && pastelHead.stars === pastel.items.length && pastelHead.fits && await kept('sj-brush-library-view') === '{"entry":"types","type":"Soft pastel"}', { items: pastel.items, focus: pastel.focus, pastelHead });
     const upTo = await press('ArrowUp');
     await page.keyboard.press('Enter'); await frame();
     const returned = await tiles();
