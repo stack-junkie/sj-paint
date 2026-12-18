@@ -1,0 +1,2374 @@
+{
+ "note": "Throwaway input for the brush picker work. Family and type per built-in brush at 0.23.0, as assigned by an outside brush catalog. Types lists all 105 types with family, alias and a one-line guide.",
+ "families": [
+  "Line",
+  "Dry media",
+  "Paint",
+  "Spray and light",
+  "Surface and print",
+  "Motifs and place",
+  "Revise",
+  "Construct and move"
+ ],
+ "types": {
+  "Soft eraser": {
+   "family": "Revise",
+   "alias": "kneaded",
+   "guide": "Lift a highlight from a dry drawing in two or three passes. Keep tooth visible in the light."
+  },
+  "Hard eraser": {
+   "family": "Revise",
+   "alias": "cutout",
+   "guide": "Cut silhouettes cleanly. Test small inside corners and the alpha left by a second pass."
+  },
+  "Texture lift": {
+   "family": "Revise",
+   "alias": "resist",
+   "guide": "Break the edge of ink with a grain mask. Repeated erasing must share the paper coordinates."
+  },
+  "Blur": {
+   "family": "Revise",
+   "alias": "blur",
+   "guide": "Average nearby colors to push a background out of focus. A large radius needs a halo across tile edges."
+  },
+  "Sharpen": {
+   "family": "Revise",
+   "alias": "unsharp",
+   "guide": "Restore local contrast along a focal edge. Too much gain produces light rims."
+  },
+  "Clone": {
+   "family": "Revise",
+   "alias": "source stamp",
+   "guide": "Copy detail from a named offset. Freeze the source to avoid feeding the new mark back into itself."
+  },
+  "Normal map": {
+   "family": "Revise",
+   "alias": "tangent normal",
+   "guide": "Encode surface direction as color for a lit model. Normalize after blending and check the green-channel convention."
+  },
+  "Dodge": {
+   "family": "Revise",
+   "alias": "lift light",
+   "guide": "Raise exposure selectively on a lit plane. Protect highlights with a tonal mask."
+  },
+  "Burn": {
+   "family": "Revise",
+   "alias": "darkroom burn",
+   "guide": "Deepen a fold without a hard pigment edge. Repeated passes can clip saturated shadows."
+  },
+  "Color replace": {
+   "family": "Revise",
+   "alias": "recolor",
+   "guide": "Repaint a local color while retaining boundaries. Check the tolerance on antialiased edges."
+  },
+  "Tone adjustment": {
+   "family": "Revise",
+   "alias": "shadow recovery",
+   "guide": "Remap existing colors through a local mask. Use a gray ramp to inspect clipping."
+  },
+  "Warp": {
+   "family": "Revise",
+   "alias": "liquify",
+   "guide": "Move a silhouette without depositing color. Directional push, pinch, expansion and rotation need different vector fields."
+  },
+  "Knife blender": {
+   "family": "Revise",
+   "alias": "scrape blender",
+   "guide": "Pull two colors into a flat broken plane. A thin leading edge reveals direction changes."
+  },
+  "Rake blender": {
+   "family": "Revise",
+   "alias": "comb smudge",
+   "guide": "Trail several narrow picks of existing paint. Look for independent tracks across a color boundary."
+  },
+  "Finger smudge": {
+   "family": "Revise",
+   "alias": "smear",
+   "guide": "Transport an edge along the path for a lost contour. A direction reversal reveals how long color is retained."
+  },
+  "Mixer": {
+   "family": "Revise",
+   "alias": "colorless blender",
+   "guide": "Unify neighboring colors with little fresh paint. Compare short back-and-forth motion with a single long pull."
+  },
+  "Mechanical pencil": {
+   "family": "Line",
+   "alias": "technical pencil",
+   "guide": "Keep a narrow core for construction lines and small drafting details. Vary darkness before diameter."
+  },
+  "Side pencil": {
+   "family": "Line",
+   "alias": "tilted graphite",
+   "guide": "Lay a broad wedge with the side of the lead. Tilt should widen the footprint without an abrupt switch."
+  },
+  "Graphite": {
+   "family": "Line",
+   "alias": "lead pencil",
+   "guide": "Build values from fine paper skips. Compare HB and soft grades at the same size and pressure."
+  },
+  "Ballpoint": {
+   "family": "Line",
+   "alias": "biro",
+   "guide": "Use a narrow dark core for crosshatching. Test whether light passes can accumulate into a dense shadow."
+  },
+  "Technical pen": {
+   "family": "Line",
+   "alias": "fineliner",
+   "guide": "Draw uniform contours at any speed. Check joins at tiny radii and whether dots survive a tap."
+  },
+  "Flexible nib": {
+   "family": "Line",
+   "alias": "G-pen",
+   "guide": "Ink a contour with sharp ends and a swelling downstroke. Test the first and last few samples at low force."
+  },
+  "Brush pen": {
+   "family": "Line",
+   "alias": "pointed lettering",
+   "guide": "Vary width sharply within cursive joins. Separate the start taper from the end taper."
+  },
+  "Rough ink": {
+   "family": "Line",
+   "alias": "dry nib",
+   "guide": "Expose grain at a clot of ink or a scratchy turn. Preserve a continuous center for readable contours."
+  },
+  "Ink wash": {
+   "family": "Line",
+   "alias": "sumi-e",
+   "guide": "Use diluted, directional strokes for foliage or shadows. Wet boundaries pool while the interior stays translucent."
+  },
+  "Fountain pen": {
+   "family": "Line",
+   "alias": "writing nib",
+   "guide": "Give handwriting a slight fixed bias in width. A split or offset edge suggests a double tine."
+  },
+  "Broad nib": {
+   "family": "Line",
+   "alias": "calligraphy",
+   "guide": "Make thick and thin letters by changing travel direction under a slanted footprint. Compare rotation with a fixed nib."
+  },
+  "Rigger": {
+   "family": "Line",
+   "alias": "liner",
+   "guide": "Draw long cables and fine stems. Smooth gradual turns without cutting sharp corners."
+  },
+  "Broken line": {
+   "family": "Line",
+   "alias": "dash and dot",
+   "guide": "Space dashes by path length for borders. Carry phase through bends and across event batches."
+  },
+  "Outline": {
+   "family": "Line",
+   "alias": "hollow tube",
+   "guide": "Stroke the boundary of a wider path. Inspect inside corners and intersections for unwanted caps."
+  },
+  "Ink pen": {
+   "family": "Line",
+   "alias": "inking",
+   "guide": "Lay a compact, legible dark line. Use pressure for contour weight or lock width for lettering."
+  },
+  "Charcoal pencil": {
+   "family": "Dry media",
+   "alias": "compressed stick point",
+   "guide": "Give a dark core a dusty margin. Keep the tip fine enough to turn eyelashes and seams."
+  },
+  "Charcoal": {
+   "family": "Dry media",
+   "alias": "vine charcoal",
+   "guide": "Block a silhouette with a torn granular edge. Drag the side across a midtone to see large paper gaps."
+  },
+  "Chalk": {
+   "family": "Dry media",
+   "alias": "school chalk",
+   "guide": "Lay powdery high values on a dark ground. Look for fine pinholes inside the mark."
+  },
+  "Oil pastel": {
+   "family": "Dry media",
+   "alias": "grease stick",
+   "guide": "Lay dense waxy color with streaked drag. Overlap light and dark to test cover."
+  },
+  "Soft pastel": {
+   "family": "Dry media",
+   "alias": "pastel stick",
+   "guide": "Mass color on toothy paper. A flat side and a thin edge should give different widths."
+  },
+  "Wax crayon": {
+   "family": "Dry media",
+   "alias": "wax pencil",
+   "guide": "Build bright, broken color with stubborn grain gaps. Keep the tooth fixed as strokes cross."
+  },
+  "Highlighter": {
+   "family": "Dry media",
+   "alias": "transparent marker",
+   "guide": "Flag text with a transparent strip. Look for even density within one gesture and buildup after a lift."
+  },
+  "Chisel marker": {
+   "family": "Dry media",
+   "alias": "broad marker",
+   "guide": "Fill graphic planes with a clipped end. Watch the diagonal edge when the hand reverses."
+  },
+  "Felt marker": {
+   "family": "Dry media",
+   "alias": "felt tip",
+   "guide": "Use a porous edge for design sketches. Dry variants skip while glazed variants layer at crossings."
+  },
+  "Water bloom": {
+   "family": "Paint",
+   "alias": "backrun",
+   "guide": "Place a light interior with a branching rim in a wash. A simulated backrun requires water returning into damp paint."
+  },
+  "Granulating wash": {
+   "family": "Paint",
+   "alias": "sediment",
+   "guide": "Leave pigment in paper valleys while preserving a pale wash. Check that deposits register across passes."
+  },
+  "Wet edge": {
+   "family": "Paint",
+   "alias": "fringe",
+   "guide": "Darken the boundary of a translucent region. Connect adjoining strokes to see whether internal seams disappear."
+  },
+  "Watercolor": {
+   "family": "Paint",
+   "alias": "transparent wash",
+   "guide": "Layer transparent color for skies. Distinguish a textured alpha stamp from transport by watching a stationary edge."
+  },
+  "Glaze": {
+   "family": "Paint",
+   "alias": "scumble glaze",
+   "guide": "Tint an existing plane while retaining its value structure. Compare many low-flow dabs with separate passes."
+  },
+  "Impasto": {
+   "family": "Paint",
+   "alias": "relief paint",
+   "guide": "Show ridges on thick highlights. Change the virtual light to distinguish stored height from baked shading."
+  },
+  "Palette knife": {
+   "family": "Paint",
+   "alias": "painting blade",
+   "guide": "Pull a broad slab of color to a sharp lip. A scraper removes or redistributes existing material."
+  },
+  "Fan brush": {
+   "family": "Paint",
+   "alias": "fan rake",
+   "guide": "Break foliage and hair into a splayed row of tracks. Tip rotation controls the spread."
+  },
+  "Rake": {
+   "family": "Paint",
+   "alias": "comb",
+   "guide": "Pull parallel furrows through a wet passage. Adjust bristle count independently of width."
+  },
+  "Filbert": {
+   "family": "Paint",
+   "alias": "oval bright",
+   "guide": "Model a cheek with a flat center and rounded corners. Turn the oval to make thin edge accents."
+  },
+  "Dry brush": {
+   "family": "Paint",
+   "alias": "scumble",
+   "guide": "Skim the high points of paper with a broken footprint. Reverse a stroke to see repeated texture."
+  },
+  "Roller": {
+   "family": "Paint",
+   "alias": "brayer",
+   "guide": "Lay long bands of opaque texture. Preserve direction and avoid a stack of rounded caps."
+  },
+  "Sponge": {
+   "family": "Paint",
+   "alias": "daub",
+   "guide": "Dab broken masses for stone or foliage. Vary orientation while keeping a recognizable pore scale."
+  },
+  "Oil": {
+   "family": "Paint",
+   "alias": "loaded oil brush",
+   "guide": "Pull streaks of color between neighboring shapes. Test whether the brush picks up a second hue and runs out of paint."
+  },
+  "Acrylic": {
+   "family": "Paint",
+   "alias": "synthetic flat",
+   "guide": "Cover a plane with a crisp bristled pass. Compare a dry skip with a loaded gel edge."
+  },
+  "Gouache": {
+   "family": "Paint",
+   "alias": "opaque watercolor",
+   "guide": "Lay opaque matte shapes across an underdrawing. Test if a lighter pass can cover dark paint."
+  },
+  "Bristles": {
+   "family": "Paint",
+   "alias": "hog hair",
+   "guide": "Draw multiple separated tracks. True independent bristles can carry differing loads through a turn."
+  },
+  "Wet mixer": {
+   "family": "Paint",
+   "alias": "wet-on-wet",
+   "guide": "Model a soft junction by loading and lifting color together. See how far the original paint travels."
+  },
+  "Flat brush": {
+   "family": "Paint",
+   "alias": "square block",
+   "guide": "Cut hard planes with the broad side or narrow edge of a rectangle. Useful for block-ins and architecture."
+  },
+  "Soft round": {
+   "family": "Paint",
+   "alias": "feathered round",
+   "guide": "Turn a form with a continuous falloff. Compare a single touch and an extended pass."
+  },
+  "Basic round": {
+   "family": "Paint",
+   "alias": "solid brush",
+   "guide": "Block a silhouette or cut back a shape. Check for scallops at tight spacing and opaque center coverage."
+  },
+  "Airbrush": {
+   "family": "Spray and light",
+   "alias": "atomizer",
+   "guide": "Build a soft gradient outside a silhouette. Dwell buildup and a feathered moving stamp are separate controls."
+  },
+  "Splatter": {
+   "family": "Spray and light",
+   "alias": "splash",
+   "guide": "Fling irregular droplets around a core for paint accidents. Inspect the distribution of large drops and tiny satellites."
+  },
+  "Spray": {
+   "family": "Spray and light",
+   "alias": "aerosol",
+   "guide": "Scatter many fine marks into a cloud. Adjust radius and count separately to control density."
+  },
+  "Stipple": {
+   "family": "Spray and light",
+   "alias": "pointillism",
+   "guide": "Shade with discrete points. Change coverage by varying point count rather than blurring each dot."
+  },
+  "Neon": {
+   "family": "Spray and light",
+   "alias": "light tube",
+   "guide": "Set a luminous thin core inside a wider halo. Test additive buildup on a dark ground."
+  },
+  "Glow": {
+   "family": "Spray and light",
+   "alias": "light pen",
+   "guide": "Light local accents with a low-opacity halo. Watch the value of the center on white versus black."
+  },
+  "Bokeh": {
+   "family": "Spray and light",
+   "alias": "defocused lights",
+   "guide": "Scatter translucent lens discs for depth. Keep edges and sizes varied so the background recedes."
+  },
+  "Sparkle": {
+   "family": "Spray and light",
+   "alias": "starfield",
+   "guide": "Place rare bright crosses with a fine dust layer. A few large stars set the scale."
+  },
+  "Spectrum": {
+   "family": "Spray and light",
+   "alias": "rainbow",
+   "guide": "Travel through hues along a path. Bind color change to distance to keep stripes stable across different speeds."
+  },
+  "Pixel dither": {
+   "family": "Surface and print",
+   "alias": "ordered screen",
+   "guide": "Suggest intermediate values with grid-aligned clusters. Keep phase fixed between lifts to prevent seams."
+  },
+  "Pixel brush": {
+   "family": "Surface and print",
+   "alias": "binary pencil",
+   "guide": "Place solid grid cells for sprites. Disable subpixel filtering and test one-pixel diagonal corners at high zoom."
+  },
+  "Halftone": {
+   "family": "Surface and print",
+   "alias": "screentone",
+   "guide": "Build printed values from regular dots. Check screen angle and phase at final output size to prevent moiré."
+  },
+  "Hatching": {
+   "family": "Surface and print",
+   "alias": "crosshatch",
+   "guide": "Lay parallel or crossing marks to shade a plane. Vary angle independently from hand direction."
+  },
+  "Fabric": {
+   "family": "Surface and print",
+   "alias": "textile",
+   "guide": "Repeat a weave across folds. A fixed pattern suits flat material while a warped repeat can follow perspective."
+  },
+  "Masonry": {
+   "family": "Surface and print",
+   "alias": "stone texture",
+   "guide": "Build chipped planar detail and joints. Separate large cracks from small grain to keep scale believable."
+  },
+  "Wood": {
+   "family": "Surface and print",
+   "alias": "woodgrain",
+   "guide": "Follow a board with streaks and knots. Rotate grain with the plane and avoid repeating the same knot."
+  },
+  "Canvas": {
+   "family": "Surface and print",
+   "alias": "paper grain",
+   "guide": "Break paint with a persistent substrate. Sweep twice in opposite directions to see whether the weave stays put."
+  },
+  "Noise": {
+   "family": "Surface and print",
+   "alias": "static",
+   "guide": "Break smooth areas with small independent values or colors. A stable seed keeps history replay predictable."
+  },
+  "Pattern fill": {
+   "family": "Surface and print",
+   "alias": "tile brush",
+   "guide": "Reveal a repeated image through a stroke mask. Test continuity between adjacent passes and across tile boundaries."
+  },
+  "Texture": {
+   "family": "Surface and print",
+   "alias": "grunge",
+   "guide": "Stamp irregular surface detail. Watch for a repeating motif and separate texture scale from brush diameter."
+  },
+  "Feathers": {
+   "family": "Motifs and place",
+   "alias": "plumage",
+   "guide": "Align short barbs along a shaft. Use pressure to taper both the silhouette and the fringe."
+  },
+  "Hair": {
+   "family": "Motifs and place",
+   "alias": "fur",
+   "guide": "Group strands into locks. Break the silhouette with sparse outliers and preserve a strong flow direction."
+  },
+  "Grass": {
+   "family": "Motifs and place",
+   "alias": "ground cover",
+   "guide": "Cluster upright tapered blades along a ground plane. Scatter roots laterally and vary height with depth."
+  },
+  "Vine": {
+   "family": "Motifs and place",
+   "alias": "trailing foliage",
+   "guide": "Place leaves on a continuous stem. Alternate sides and carry the branch phase through corners."
+  },
+  "Flower": {
+   "family": "Motifs and place",
+   "alias": "blossom",
+   "guide": "Build a floral patch with rotating silhouettes or multi-part petals. Avoid obvious cloning of one flower."
+  },
+  "Foliage": {
+   "family": "Motifs and place",
+   "alias": "tree canopy",
+   "guide": "Build clustered canopy masses. Keep a large readable silhouette under the small marks."
+  },
+  "Landscape": {
+   "family": "Motifs and place",
+   "alias": "terrain stamp",
+   "guide": "Place ridges, contours or distant silhouettes. Keep the horizon consistent when the path turns."
+  },
+  "Cloud": {
+   "family": "Motifs and place",
+   "alias": "cumulus",
+   "guide": "Build overlapping light masses with soft internal edges. Mix broad shadow planes with crisp lit rims."
+  },
+  "Smoke": {
+   "family": "Motifs and place",
+   "alias": "fog",
+   "guide": "Trail low-opacity wisps with a broken contour. Vary width along the stream and leave gaps."
+  },
+  "Flame": {
+   "family": "Motifs and place",
+   "alias": "embers",
+   "guide": "Lead a bright accent into a tapering trail. Rising trajectories differ from isolated flame stamps."
+  },
+  "Water surface": {
+   "family": "Motifs and place",
+   "alias": "foam",
+   "guide": "Lay horizontal broken reflections or a fringe of foam. Track wave scale separately from opacity."
+  },
+  "Weather": {
+   "family": "Motifs and place",
+   "alias": "precipitation",
+   "guide": "Lay streaks or flakes at a shared wind angle. Vary depth through length, size and opacity."
+  },
+  "Chain": {
+   "family": "Motifs and place",
+   "alias": "linked trim",
+   "guide": "Space oriented units along a centerline. Test half-link offsets and corners for disconnections."
+  },
+  "Sewing": {
+   "family": "Motifs and place",
+   "alias": "stitched trim",
+   "guide": "Repeat thread across a seam. Preserve pitch on bends and alternate short crossing marks."
+  },
+  "Ribbon": {
+   "family": "Motifs and place",
+   "alias": "path trim",
+   "guide": "Sweep paired edges down a path. A texture bent to the centerline differs from rotating discrete motifs."
+  },
+  "Stamp": {
+   "family": "Motifs and place",
+   "alias": "decorative imprint",
+   "guide": "Place discrete symbols at taps or intervals. Distinguish random sequence, animated cells and fixed repeats."
+  },
+  "Path memory": {
+   "family": "Construct and move",
+   "alias": "web drawing",
+   "guide": "Connect nearby samples from the current drawing. Re-enter a previous line to see the web thicken."
+  },
+  "Grid brush": {
+   "family": "Construct and move",
+   "alias": "lattice",
+   "guide": "Quantize generated marks around nearby cell centers. Move slowly across the boundary to expose switching."
+  },
+  "Shape builder": {
+   "family": "Construct and move",
+   "alias": "silhouette fill",
+   "guide": "Fill a swept contour as the hand moves. Inspect self-crossings and winding behavior."
+  },
+  "Flowing particles": {
+   "family": "Construct and move",
+   "alias": "tracer",
+   "guide": "Emit multiple paths with persistent speed or phase. Compare sharp turns with a scatter brush to reveal inertia."
+  },
+  "Spring strands": {
+   "family": "Construct and move",
+   "alias": "elastic trail",
+   "guide": "Let followers lag behind the pointer and overshoot a corner. Damping controls how quickly they settle."
+  },
+  "Gravity and drips": {
+   "family": "Construct and move",
+   "alias": "running ink",
+   "guide": "Let marks fall away from a gesture. Check time-step dependence and whether the trail follows canvas gravity."
+  },
+  "Colored pencil": {
+   "family": "Line",
+   "alias": "polychrome pencil",
+   "guide": "Build transparent strands of color by following form. Compare light layers on a fixed tooth against high-pressure burnishing."
+  },
+  "Conté": {
+   "family": "Dry media",
+   "alias": "compressed drawing crayon",
+   "guide": "Give figure shadows a broad, squared stroke. Use the corner for dark contours and group the value masses with the side."
+  }
+ },
+ "brushes": [
+  {
+   "id": "pencil",
+   "name": "Pencil",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Line",
+   "type": "Graphite"
+  },
+  {
+   "id": "brush",
+   "name": "Brush",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Paint",
+   "type": "Basic round"
+  },
+  {
+   "id": "calligraphy",
+   "name": "Calligraphy brush",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Line",
+   "type": "Broad nib"
+  },
+  {
+   "id": "calligraphy-pen",
+   "name": "Calligraphy pen",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Line",
+   "type": "Broad nib"
+  },
+  {
+   "id": "airbrush",
+   "name": "Airbrush",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "oil",
+   "name": "Oil brush",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Paint",
+   "type": "Oil"
+  },
+  {
+   "id": "crayon",
+   "name": "Crayon",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Dry media",
+   "type": "Wax crayon"
+  },
+  {
+   "id": "marker",
+   "name": "Marker",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Dry media",
+   "type": "Felt marker"
+  },
+  {
+   "id": "natural-pencil",
+   "name": "Natural pencil",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Line",
+   "type": "Graphite"
+  },
+  {
+   "id": "watercolor",
+   "name": "Watercolor brush",
+   "group": "Standard",
+   "library": "Standard tools",
+   "family": "Paint",
+   "type": "Watercolor"
+  },
+  {
+   "id": "sketch-pencil",
+   "name": "Sketch pencil",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Graphite"
+  },
+  {
+   "id": "mechanical-pencil",
+   "name": "Mechanical pencil",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Mechanical pencil"
+  },
+  {
+   "id": "shading-pencil",
+   "name": "Shading pencil",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Side pencil"
+  },
+  {
+   "id": "soft-sketch",
+   "name": "Soft sketch",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Graphite"
+  },
+  {
+   "id": "charcoal",
+   "name": "Charcoal",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Charcoal"
+  },
+  {
+   "id": "chalk",
+   "name": "Chalk",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Chalk"
+  },
+  {
+   "id": "pastel",
+   "name": "Pastel",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Soft pastel"
+  },
+  {
+   "id": "wax-crayon",
+   "name": "Wax crayon",
+   "group": "Sketch",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Wax crayon"
+  },
+  {
+   "id": "ink-pen",
+   "name": "Ink pen",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Ink pen"
+  },
+  {
+   "id": "brush-pen",
+   "name": "Brush pen",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Brush pen"
+  },
+  {
+   "id": "fineliner",
+   "name": "Fineliner",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Technical pen"
+  },
+  {
+   "id": "felt-tip",
+   "name": "Felt tip",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Felt marker"
+  },
+  {
+   "id": "calligraphy",
+   "name": "Calligraphy pen",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Broad nib"
+  },
+  {
+   "id": "marker",
+   "name": "Chisel marker",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Chisel marker"
+  },
+  {
+   "id": "dashed",
+   "name": "Dashed line",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Broken line"
+  },
+  {
+   "id": "dotted",
+   "name": "Dotted line",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Broken line"
+  },
+  {
+   "id": "hatching",
+   "name": "Hatching",
+   "group": "Ink",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Hatching"
+  },
+  {
+   "id": "soft-round",
+   "name": "Soft round",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Soft round"
+  },
+  {
+   "id": "gouache",
+   "name": "Gouache",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Gouache"
+  },
+  {
+   "id": "glaze",
+   "name": "Glaze",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Glaze"
+  },
+  {
+   "id": "watercolor-wash",
+   "name": "Watercolor wash",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Watercolor"
+  },
+  {
+   "id": "flat-brush",
+   "name": "Flat brush",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Flat brush"
+  },
+  {
+   "id": "dry-brush",
+   "name": "Dry brush",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Dry brush"
+  },
+  {
+   "id": "oil-paint",
+   "name": "Oil paint",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Oil"
+  },
+  {
+   "id": "fan-brush",
+   "name": "Fan brush",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Fan brush"
+  },
+  {
+   "id": "sponge",
+   "name": "Sponge",
+   "group": "Paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Sponge"
+  },
+  {
+   "id": "airbrush",
+   "name": "Airbrush",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "airbrush-fine",
+   "name": "Airbrush, fine",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "airbrush-wide",
+   "name": "Airbrush, wide",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "airbrush-hard",
+   "name": "Airbrush, firm edge",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "spray-paint",
+   "name": "Spray paint",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Spray"
+  },
+  {
+   "id": "mist",
+   "name": "Mist",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Airbrush"
+  },
+  {
+   "id": "splatter",
+   "name": "Splatter",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Splatter"
+  },
+  {
+   "id": "speckle",
+   "name": "Speckle",
+   "group": "Airbrush",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Stipple"
+  },
+  {
+   "id": "cumulus",
+   "name": "Cumulus",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "soft-cloud",
+   "name": "Soft cloud",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "cloud-bank",
+   "name": "Cloud bank",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "wispy-cloud",
+   "name": "Wispy cloud",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "cirrus",
+   "name": "Cirrus streaks",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "storm-cloud",
+   "name": "Storm cloud",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "cotton",
+   "name": "Cotton",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "smoke",
+   "name": "Smoke",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Smoke"
+  },
+  {
+   "id": "fog",
+   "name": "Fog",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Smoke"
+  },
+  {
+   "id": "cloud-puffs",
+   "name": "Little puffs",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "sunset-cloud",
+   "name": "Sunset cloud",
+   "group": "Clouds",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "canvas-paint",
+   "name": "Canvas",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Canvas"
+  },
+  {
+   "id": "linen",
+   "name": "Linen",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "halftone",
+   "name": "Halftone",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Halftone"
+  },
+  {
+   "id": "comic-dots",
+   "name": "Comic dots",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Halftone"
+  },
+  {
+   "id": "cracked-paint",
+   "name": "Cracked paint",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "wood-grain",
+   "name": "Wood grain",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Wood"
+  },
+  {
+   "id": "streaky-brush",
+   "name": "Streaky brush",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Bristles"
+  },
+  {
+   "id": "stone",
+   "name": "Stone",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "concrete",
+   "name": "Concrete",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "blotchy-wash",
+   "name": "Blotchy wash",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Watercolor"
+  },
+  {
+   "id": "tv-static",
+   "name": "TV static",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Noise"
+  },
+  {
+   "id": "color-static",
+   "name": "Color static",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Noise"
+  },
+  {
+   "id": "sand",
+   "name": "Sand",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Spray"
+  },
+  {
+   "id": "stipple",
+   "name": "Stipple",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Stipple"
+  },
+  {
+   "id": "fur",
+   "name": "Fur",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Hair"
+  },
+  {
+   "id": "rough-paper",
+   "name": "Rough paper",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Canvas"
+  },
+  {
+   "id": "cross-stitch",
+   "name": "Cross stitch",
+   "group": "Texture",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Sewing"
+  },
+  {
+   "id": "rainbow",
+   "name": "Rainbow",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Spectrum"
+  },
+  {
+   "id": "rainbow-ribbon",
+   "name": "Rainbow ribbon",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Spectrum"
+  },
+  {
+   "id": "candy-stripe",
+   "name": "Candy stripe",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Ribbon"
+  },
+  {
+   "id": "neon",
+   "name": "Neon",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Neon"
+  },
+  {
+   "id": "glow-pen",
+   "name": "Glow pen",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Glow"
+  },
+  {
+   "id": "fire",
+   "name": "Fire",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Flame"
+  },
+  {
+   "id": "galaxy",
+   "name": "Galaxy",
+   "group": "Effects",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Sparkle"
+  },
+  {
+   "id": "pixel",
+   "name": "Pixel brush",
+   "group": "Pixel",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "pixel-spray",
+   "name": "Pixel spray",
+   "group": "Pixel",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "pixel-rainbow",
+   "name": "Pixel rainbow",
+   "group": "Pixel",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "pixel-dashes",
+   "name": "Pixel dashes",
+   "group": "Pixel",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "stars",
+   "name": "Stars",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sparkles",
+   "name": "Sparkles",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Sparkle"
+  },
+  {
+   "id": "hearts",
+   "name": "Hearts",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "flowers",
+   "name": "Flowers",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Flower"
+  },
+  {
+   "id": "leaves",
+   "name": "Leaves",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "grass",
+   "name": "Grass",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Grass"
+  },
+  {
+   "id": "snowflakes",
+   "name": "Snowflakes",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Weather"
+  },
+  {
+   "id": "raindrops",
+   "name": "Raindrops",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Weather"
+  },
+  {
+   "id": "clouds",
+   "name": "Clouds",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Cloud"
+  },
+  {
+   "id": "moons",
+   "name": "Moons",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "lightning",
+   "name": "Lightning",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Weather"
+  },
+  {
+   "id": "paw-prints",
+   "name": "Paw prints",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "bubbles",
+   "name": "Bubbles",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "bead-chain",
+   "name": "Bead chain",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Chain"
+  },
+  {
+   "id": "diamonds",
+   "name": "Diamonds",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "triangles",
+   "name": "Triangles",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "confetti",
+   "name": "Confetti",
+   "group": "Stamps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "blur",
+   "name": "Blur",
+   "group": "Blend",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Blur"
+  },
+  {
+   "id": "blur-strong",
+   "name": "Blur, strong",
+   "group": "Blend",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Blur"
+  },
+  {
+   "id": "smudge",
+   "name": "Smudge",
+   "group": "Blend",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Finger smudge"
+  },
+  {
+   "id": "finger-paint",
+   "name": "Finger paint",
+   "group": "Blend",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Finger smudge"
+  },
+  {
+   "id": "wind-rain",
+   "name": "Windblown rain",
+   "group": "Weather",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Weather"
+  },
+  {
+   "id": "embers",
+   "name": "Flying embers",
+   "group": "Weather",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Flame"
+  },
+  {
+   "id": "sea-foam",
+   "name": "Sea foam",
+   "group": "Weather",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Water surface"
+  },
+  {
+   "id": "surface-wood",
+   "name": "Knotted wood",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Wood"
+  },
+  {
+   "id": "surface-brick",
+   "name": "Brick",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "surface-denim",
+   "name": "Denim twill",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-cork",
+   "name": "Cork",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "surface-pits",
+   "name": "Pitted metal",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "surface-plaster",
+   "name": "Chipped plaster",
+   "group": "Materials",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Masonry"
+  },
+  {
+   "id": "surface-koi",
+   "name": "Koi scales",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pattern fill"
+  },
+  {
+   "id": "surface-herring",
+   "name": "Herringbone",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-basket",
+   "name": "Basket weave",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-knit",
+   "name": "Cable knit",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-lace",
+   "name": "Lace",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-quilt",
+   "name": "Quilt diamonds",
+   "group": "Fabric",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Fabric"
+  },
+  {
+   "id": "surface-hatch",
+   "name": "Crosshatch",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Hatching"
+  },
+  {
+   "id": "surface-etch",
+   "name": "Engraved lines",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Hatching"
+  },
+  {
+   "id": "surface-news",
+   "name": "Newsprint",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Halftone"
+  },
+  {
+   "id": "surface-carve",
+   "name": "Woodblock cuts",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Hatching"
+  },
+  {
+   "id": "mark-speed-lines",
+   "name": "Speed lines",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Hatching"
+  },
+  {
+   "id": "mark-bleed",
+   "name": "Ink bleed",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Wet edge"
+  },
+  {
+   "id": "ink-drag",
+   "name": "Ink drag",
+   "group": "Print",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Rough ink"
+  },
+  {
+   "id": "surface-ordered",
+   "name": "Ordered dither",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel dither"
+  },
+  {
+   "id": "surface-cluster",
+   "name": "Clustered dither",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel dither"
+  },
+  {
+   "id": "surface-bands",
+   "name": "Diagonal bands",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel dither"
+  },
+  {
+   "id": "surface-bevel",
+   "name": "Pixel bevel",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "surface-broken",
+   "name": "Broken outline",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel brush"
+  },
+  {
+   "id": "surface-checker",
+   "name": "Checkerboard",
+   "group": "Pixel patterns",
+   "library": "SJ brushes",
+   "family": "Surface and print",
+   "type": "Pixel dither"
+  },
+  {
+   "id": "mark-vine",
+   "name": "Climbing vine",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "mark-fern",
+   "name": "Fern frond",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "mark-ivy",
+   "name": "Hanging ivy",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "mark-moss",
+   "name": "Moss",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "mark-wildflower",
+   "name": "Wildflower patch",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Flower"
+  },
+  {
+   "id": "mark-pine",
+   "name": "Pine canopy",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "pine-needles",
+   "name": "Pine needles",
+   "group": "Foliage",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "mark-rail",
+   "name": "Railroad",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Chain"
+  },
+  {
+   "id": "mark-ridge",
+   "name": "Mountain ridge",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Landscape"
+  },
+  {
+   "id": "mark-road",
+   "name": "Winding road",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Landscape"
+  },
+  {
+   "id": "mark-trees",
+   "name": "Tree line",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Landscape"
+  },
+  {
+   "id": "mark-coast",
+   "name": "Coastline foam",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Water surface"
+  },
+  {
+   "id": "surface-contour",
+   "name": "Contour lines",
+   "group": "Maps",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Landscape"
+  },
+  {
+   "id": "mark-cord",
+   "name": "Twisted cord",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Ribbon"
+  },
+  {
+   "id": "mark-zip",
+   "name": "Zipper",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Chain"
+  },
+  {
+   "id": "mark-stitch",
+   "name": "Blanket stitch",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Sewing"
+  },
+  {
+   "id": "mark-braid",
+   "name": "Braided hair",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Hair"
+  },
+  {
+   "id": "mark-lights",
+   "name": "String lights",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Ribbon"
+  },
+  {
+   "id": "mark-film",
+   "name": "Film perforations",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Ribbon"
+  },
+  {
+   "id": "pottery",
+   "name": "Pottery border",
+   "group": "Trim",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Ribbon"
+  },
+  {
+   "id": "mark-tube",
+   "name": "Neon tube",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Neon"
+  },
+  {
+   "id": "mark-fairy",
+   "name": "Fireflies",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Sparkle"
+  },
+  {
+   "id": "mark-bokeh",
+   "name": "Bokeh",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Bokeh"
+  },
+  {
+   "id": "mark-aurora",
+   "name": "Aurora",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Spray and light",
+   "type": "Glow"
+  },
+  {
+   "id": "mark-fork",
+   "name": "Forked lightning",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Weather"
+  },
+  {
+   "id": "mark-water",
+   "name": "Reflected water",
+   "group": "Light",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Water surface"
+  },
+  {
+   "id": "mark-wet",
+   "name": "Pooled wet ink",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Wet edge"
+  },
+  {
+   "id": "mark-knife",
+   "name": "Palette knife",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Palette knife"
+  },
+  {
+   "id": "dry-pigment",
+   "name": "Dry pigment",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Dry brush"
+  },
+  {
+   "id": "darken",
+   "name": "Edge darken",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Tone adjustment"
+  },
+  {
+   "id": "replace",
+   "name": "Color replacement",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Color replace"
+  },
+  {
+   "id": "lift",
+   "name": "Texture eraser",
+   "group": "Retouch",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Texture lift"
+  },
+  {
+   "id": "thick-bristle",
+   "name": "Heavy bristle",
+   "group": "Thick paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Impasto"
+  },
+  {
+   "id": "thick-flat",
+   "name": "Loaded flat",
+   "group": "Thick paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Impasto"
+  },
+  {
+   "id": "thick-ridges",
+   "name": "Deep ridges",
+   "group": "Thick paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Impasto"
+  },
+  {
+   "id": "thick-dry",
+   "name": "Crusty drag",
+   "group": "Thick paint",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Impasto"
+  },
+  {
+   "id": "oil-round",
+   "name": "Oil round",
+   "group": "Oils",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Oil"
+  },
+  {
+   "id": "oil-filbert",
+   "name": "Oil filbert",
+   "group": "Oils",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Filbert"
+  },
+  {
+   "id": "oil-coarse",
+   "name": "Coarse hog hair",
+   "group": "Oils",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Bristles"
+  },
+  {
+   "id": "oil-glazed",
+   "name": "Wet into wet",
+   "group": "Oils",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Wet mixer"
+  },
+  {
+   "id": "acrylic-flat",
+   "name": "Acrylic flat",
+   "group": "Acrylics",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Acrylic"
+  },
+  {
+   "id": "acrylic-dry",
+   "name": "Acrylic dry brush",
+   "group": "Acrylics",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Acrylic"
+  },
+  {
+   "id": "acrylic-body",
+   "name": "Acrylic gel",
+   "group": "Acrylics",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Acrylic"
+  },
+  {
+   "id": "gouache-flat",
+   "name": "Gouache flat",
+   "group": "Gouache",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Gouache"
+  },
+  {
+   "id": "gouache-round",
+   "name": "Gouache round",
+   "group": "Gouache",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Gouache"
+  },
+  {
+   "id": "gouache-streaked",
+   "name": "Streaky gouache",
+   "group": "Gouache",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Gouache"
+  },
+  {
+   "id": "water-round",
+   "name": "Round wash",
+   "group": "Watercolor",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Watercolor"
+  },
+  {
+   "id": "water-granular",
+   "name": "Granulating wash",
+   "group": "Watercolor",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Granulating wash"
+  },
+  {
+   "id": "water-bloom",
+   "name": "Wet bloom",
+   "group": "Watercolor",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Water bloom"
+  },
+  {
+   "id": "water-fine",
+   "name": "Fine wash liner",
+   "group": "Watercolor",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Watercolor"
+  },
+  {
+   "id": "wash-pale",
+   "name": "Pale ink wash",
+   "group": "Ink wash",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Ink wash"
+  },
+  {
+   "id": "wash-bleeding",
+   "name": "Bleeding ink",
+   "group": "Ink wash",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Ink wash"
+  },
+  {
+   "id": "wash-split",
+   "name": "Split hair ink",
+   "group": "Ink wash",
+   "library": "SJ brushes",
+   "family": "Line",
+   "type": "Ink wash"
+  },
+  {
+   "id": "pastel-soft",
+   "name": "Soft pastel stick",
+   "group": "Pastels",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Soft pastel"
+  },
+  {
+   "id": "pastel-hard",
+   "name": "Hard pastel edge",
+   "group": "Pastels",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Soft pastel"
+  },
+  {
+   "id": "pastel-oil",
+   "name": "Oil pastel",
+   "group": "Pastels",
+   "library": "SJ brushes",
+   "family": "Dry media",
+   "type": "Oil pastel"
+  },
+  {
+   "id": "sponge-sea",
+   "name": "Sea sponge",
+   "group": "Sponges",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Sponge"
+  },
+  {
+   "id": "sponge-fine",
+   "name": "Fine sponge",
+   "group": "Sponges",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Sponge"
+  },
+  {
+   "id": "sponge-kitchen",
+   "name": "Cut sponge",
+   "group": "Sponges",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Sponge"
+  },
+  {
+   "id": "knife-spread",
+   "name": "Spreading knife",
+   "group": "Palette knives",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Palette knife"
+  },
+  {
+   "id": "knife-edge",
+   "name": "Knife edge",
+   "group": "Palette knives",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Palette knife"
+  },
+  {
+   "id": "knife-scrape",
+   "name": "Scraping knife",
+   "group": "Palette knives",
+   "library": "SJ brushes",
+   "family": "Paint",
+   "type": "Palette knife"
+  },
+  {
+   "id": "particle-silk",
+   "name": "Silk current",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Flowing particles"
+  },
+  {
+   "id": "particle-plume",
+   "name": "Curling plume",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Flowing particles"
+  },
+  {
+   "id": "particle-fountain",
+   "name": "Falling sparks",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Gravity and drips"
+  },
+  {
+   "id": "particle-drips",
+   "name": "Running drips",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Gravity and drips"
+  },
+  {
+   "id": "particle-spring",
+   "name": "Spring ribbons",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Spring strands"
+  },
+  {
+   "id": "particle-orbit",
+   "name": "Loose coils",
+   "group": "Particles",
+   "library": "SJ brushes",
+   "family": "Construct and move",
+   "type": "Spring strands"
+  },
+  {
+   "id": "blend-bristle",
+   "name": "Bristle blender",
+   "group": "Blenders",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Rake blender"
+  },
+  {
+   "id": "blend-soft",
+   "name": "Soft fan blender",
+   "group": "Blenders",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Rake blender"
+  },
+  {
+   "id": "blend-thick",
+   "name": "Ridged blender",
+   "group": "Blenders",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Rake blender"
+  },
+  {
+   "id": "warp-push",
+   "name": "Push",
+   "group": "Warp",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Warp"
+  },
+  {
+   "id": "warp-pinch",
+   "name": "Pinch",
+   "group": "Warp",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Warp"
+  },
+  {
+   "id": "warp-bulge",
+   "name": "Bulge",
+   "group": "Warp",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Warp"
+  },
+  {
+   "id": "warp-twirl",
+   "name": "Twirl",
+   "group": "Warp",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Warp"
+  },
+  {
+   "id": "photo-dodge",
+   "name": "Dodge",
+   "group": "Photo",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Dodge"
+  },
+  {
+   "id": "photo-burn",
+   "name": "Burn",
+   "group": "Photo",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Burn"
+  },
+  {
+   "id": "photo-shadows",
+   "name": "Open shadows",
+   "group": "Photo",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Dodge"
+  },
+  {
+   "id": "photo-highlights",
+   "name": "Tame highlights",
+   "group": "Photo",
+   "library": "SJ brushes",
+   "family": "Revise",
+   "type": "Burn"
+  },
+  {
+   "id": "sprig-ivy",
+   "name": "Climbing ivy",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "sprig-cherry",
+   "name": "Cherry blossom",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Flower"
+  },
+  {
+   "id": "sprig-autumn",
+   "name": "Autumn leaves",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "sprig-fern",
+   "name": "Fern bank",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "sprig-eucalyptus",
+   "name": "Eucalyptus",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "sprig-wisteria",
+   "name": "Wisteria",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "sprig-rose",
+   "name": "Rose vine",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "sprig-pine",
+   "name": "Pine garland",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Vine"
+  },
+  {
+   "id": "sprig-seaweed",
+   "name": "Seaweed",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "sprig-coral",
+   "name": "Coral",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sprig-butterflies",
+   "name": "Butterflies",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sprig-birds",
+   "name": "Birds",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sprig-fish",
+   "name": "Fish school",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sprig-feathers",
+   "name": "Feathers",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Feathers"
+  },
+  {
+   "id": "sprig-gems",
+   "name": "Gems",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Stamp"
+  },
+  {
+   "id": "sprig-mushrooms",
+   "name": "Mushrooms",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Foliage"
+  },
+  {
+   "id": "sprig-wire",
+   "name": "Barbed wire",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Chain"
+  },
+  {
+   "id": "sprig-chain",
+   "name": "Chain",
+   "group": "Sprigs",
+   "library": "SJ brushes",
+   "family": "Motifs and place",
+   "type": "Chain"
+  }
+ ]
+}
