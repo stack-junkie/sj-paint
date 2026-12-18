@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET } from '../src/brush-types.js';
-import { SJ_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
+import { SJ_BRUSHES as LIBRARY_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
 import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
 import { brushKind, brushType } from '../src/brush-types.js';
+
+// The counts below describe the Legacy SJ brushes, so these tests run on them and brushes added later cannot change a count.
+const SJ_BRUSHES = LIBRARY_BRUSHES.filter(brush => brushKind(brush).set === LEGACY_SET);
 
 const mine = normalizeBrush({ id: 'custom-1', label: 'My stars', group: 'Custom' });
 const all = [...SJ_BRUSHES, mine];
@@ -329,4 +332,21 @@ test('Browse types and a picked type are stored and read back', () => {
   assert.deepEqual(loadLibraryView(storage), { entry: 'types', type: 'Chalk' });
   assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"types","type":"No such type"}' }), { entry: 'types', type: null });
   assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"Paint","type":"Chalk"}' }), { entry: 'Paint', type: null });
+});
+
+test('A brush from a set file is in its family and type, not in the Legacy set, and is found by search', () => {
+  const added = LIBRARY_BRUSHES.filter(brush => brushKind(brush).set === null);
+  assert.ok(added.length > 0);
+  const everything = [...LIBRARY_BRUSHES, mine], legacyCount = SJ_BRUSHES.length;
+  for (const brush of added) {
+    const { family, type } = brushKind(brush);
+    const shown = libraryView({ brushes: everything, entry: family });
+    assert.ok(ids(shown).includes(brush.id), `${brush.id} is not under ${family}`);
+    assert.ok(shown.chips.some(chip => chip.type === type), `${brush.id} has no ${type} chip`);
+    assert.ok(ids(libraryView({ brushes: everything, entry: family, type })).includes(brush.id));
+    assert.ok(!ids(libraryView({ brushes: everything, entry: 'legacy' })).includes(brush.id));
+    assert.ok(ids(libraryView({ brushes: everything, entry: 'all', text: brush.label })).includes(brush.id));
+    assert.ok(ids(libraryView({ brushes: everything, entry: 'types', type })).includes(brush.id));
+  }
+  assert.equal(count(libraryView({ brushes: everything }), 'legacy'), legacyCount);
 });

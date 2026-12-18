@@ -69,7 +69,7 @@ export function libraryView({ brushes, favorites = [], recent = [], entry = 'all
     favorites: listed(favorites),
     recent: listed(recent),
     custom: filed.filter(item => !kindOf(item)),
-    legacy: filed.filter(item => !item.tool && kindOf(item)),
+    legacy: filed.filter(item => !item.tool && kindOf(item)?.set === LEGACY_SET),
   };
   for (const family of BRUSH_FAMILIES) lists[family] = filed.filter(item => kindOf(item)?.family === family);
   const entries = LIBRARY_ENTRIES.map(item => ({ ...item, count: lists[item.id]?.length ?? null }));

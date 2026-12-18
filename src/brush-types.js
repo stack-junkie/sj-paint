@@ -1,5 +1,6 @@
 // Brush families, brush types and the type of every built-in SJ brush.
-// This module imports nothing, so sj-brushes.js can import it.
+// This module imports only the brush set files, which import nothing, so sj-brushes.js can import it.
+import { BRUSH_SETS } from './brush-sets/index.js';
 
 export const LEGACY_SET = 'Legacy SJ brushes';
 
@@ -211,13 +212,33 @@ const IDS_BY_TYPE = {
 };
 
 const TYPE_BY_NAME = new Map(BRUSH_TYPES.map(type => [type.name, type]));
-const TYPE_BY_ID = new Map();
-for (const [name, ids] of Object.entries(IDS_BY_TYPE)) for (const id of ids) TYPE_BY_ID.set(id, TYPE_BY_NAME.get(name));
+// id to { type, set }. The set is the Legacy set for the built-in brushes above and null for a brush from a set file.
+const KIND_BY_ID = new Map();
+for (const [name, ids] of Object.entries(IDS_BY_TYPE)) for (const id of ids) KIND_BY_ID.set(id, { type: TYPE_BY_NAME.get(name), set: LEGACY_SET });
+for (const rows of Object.values(BRUSH_SETS)) for (const [name, id] of rows) KIND_BY_ID.set(id, { type: TYPE_BY_NAME.get(name), set: null });
 
-/** Family, type and set of a built-in SJ brush, or null for a custom brush or an unknown id. */
+/**
+ * What is wrong with the rows of one family's set file, as a list of messages.
+ * A row is [type, id, label, settings] and its type must be a type of that family.
+ */
+export function rowProblems(family, rows) {
+  const problems = [];
+  rows.forEach((row, index) => {
+    const [type, id, label, settings] = Array.isArray(row) ? row : [];
+    const at = `${family} row ${index + 1}${typeof id === 'string' && id ? ` (${id})` : ''}`;
+    if (!TYPE_BY_NAME.has(type)) problems.push(`${at}: ${JSON.stringify(type)} is not a brush type`);
+    else if (TYPE_BY_NAME.get(type).family !== family) problems.push(`${at}: ${type} belongs to ${TYPE_BY_NAME.get(type).family}, not ${family}`);
+    if (typeof id !== 'string' || !id) problems.push(`${at}: the id is missing`);
+    if (typeof label !== 'string' || !label) problems.push(`${at}: the label is missing`);
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) problems.push(`${at}: the settings are missing`);
+  });
+  return problems;
+}
+
+/** Family, type and set of a built-in SJ brush, or null for a custom brush or an unknown id. The set is null for a brush from a set file. */
 export function brushKind(brush) {
-  const type = TYPE_BY_ID.get(brush?.id);
-  return type ? { family: type.family, type: type.name, set: LEGACY_SET } : null;
+  const kind = KIND_BY_ID.get(brush?.id);
+  return kind?.type ? { family: kind.type.family, type: kind.type.name, set: kind.set } : null;
 }
 
 /** The type record for a type name, or undefined. */
