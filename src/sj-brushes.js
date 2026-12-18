@@ -4,6 +4,7 @@ import { approach, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, motifs, collections } from './brush-library.js';
+import { brushKind, brushType } from './brush-types.js';
 import { drawMark } from './brush-marks.js';
 import { changesPlace, textureTile, TEXTURE_OPTIONS, TILE_PLACES } from './brush-textures.js';
 import { createTextureMap } from './texture-map.js';
@@ -194,10 +195,17 @@ export function loadBrushFavorites(storage = localStorage) {
 export function saveBrushFavorites(ids, storage = localStorage) {
   try { storage.setItem(FAVORITES_KEY, JSON.stringify(ids)); } catch {}
 }
-/** Brushes whose name, group or subject contains every word of the search text. */
+/** Words a brush is found by: name, group, subject, type, alias, extra words, family and set. */
+function searchText(brush) {
+  const kind = brushKind(brush);
+  const type = kind && brushType(kind.type);
+  const filing = kind ? `${kind.type} ${type.alias} ${type.words} ${kind.family} ${kind.set}` : 'custom';
+  return `${brush.label} ${brush.group} ${collections[brush.group] || ''} ${sprigWords(brush.tip)} ${filing}`.toLowerCase();
+}
+/** Brushes whose name, group, subject, type or family contains every word of the search text. */
 export function searchBrushes(brushes, text) {
   const words = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return words.length ? brushes.filter(brush => words.every(word => `${brush.label} ${brush.group} ${collections[brush.group] || ''} ${sprigWords(brush.tip)}`.toLowerCase().includes(word))) : brushes;
+  return words.length ? brushes.filter(brush => { const found = searchText(brush); return words.every(word => found.includes(word)); }) : brushes;
 }
 
 const STORAGE_KEY = 'sj-brushes';
