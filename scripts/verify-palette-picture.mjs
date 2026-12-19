@@ -36,10 +36,11 @@ export async function verifyPalettePicture(page, check) {
     await page.locator('#dialog button[type=submit]').click();
     await frame();
   } finally {
-    await page.evaluate(({ project, colors }) => {
+    await page.evaluate(async ({ project, colors }) => {
       document.querySelector('#sj-palette').hidden = true;
       if (colors === null) localStorage.removeItem('sj-active-palette'); else localStorage.setItem('sj-active-palette', colors);
-      paintApp.doc.load?.(project);
+      // Wait for the drawing to be back before the next check takes its own copy of it.
+      await paintApp.doc.load?.(project);
     }, initial);
   }
 }
