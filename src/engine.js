@@ -55,6 +55,12 @@ export function createCanvas(width, height) {
   return canvas;
 }
 
+// Chromium (seen in 159) skips pixels when it draws a canvas with a side from 16384 to 32767 at less than full size, so thin
+// lines turn jagged. The less common blend modes mix neighbouring pixels. On an empty surface this one gives the plain picture.
+const SMOOTH_REDUCTION = 'darken', skipsPixels = canvas => Math.max(canvas.width, canvas.height) > 16383;
+const drawReduced = (ctx, canvas, width, height) => {
+  ctx.globalCompositeOperation = SMOOTH_REDUCTION; ctx.drawImage(canvas, 0, 0, width, height); ctx.globalCompositeOperation = 'source-over';
+};
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
@@ -707,20 +713,49 @@ export class PaintDocument extends EventTarget {
   }
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
-    const canvas = createCanvas(this.width, this.height);
-    this.renderTo(context(canvas), { includeSelection, onlyActive });
+    const canvas = createCanvas(this.width, this.height), held = this._compositeScratch;
+    try { this.renderTo(context(canvas), { includeSelection, onlyActive }); }
+    finally {
+      // Keep the scratch surface of the display. One made for this copy has the size of the document, so free it.
+      if (this._compositeScratch !== held) { this._compositeScratch.width = this._compositeScratch.height = 0; this._compositeScratch = held; }
+    }
     return canvas;
   }
 
   /**
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
-   * whole pixels that box touches and leaves the rest of the canvas as it is.
+   * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
+   * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
+   * Returns the canvas pixels drawn as { x, y, width, height }, or null when the region is out of sight.
    */
-  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null } = {}) {
+  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null } = {}) {
     if (layerPreview && typeof layerPreview.paint !== 'function') throw new TypeError('A layer preview requires a paint callback.');
-    const part = region ? this._pixelRect(region) : null;
-    if (part && !(part.width && part.height)) return;
-    const limit = target => { if (part) { target.beginPath(); target.rect(part.x, part.y, part.width, part.height); target.clip(); } };
+    const { x, y, width, height, scale } = part ?? { x: 0, y: 0, width: this.width, height: this.height, scale: 1 };
+    let drawn = { x: 0, y: 0, width, height };
+    if (region) {
+      const box = this._pixelRect(region), reach = scale < 1 ? 1 : 0;
+      // A reduced pixel is mixed from its neighbours, so a change shows one canvas pixel further out.
+      const left = Math.max(0, Math.floor(box.x * scale) - reach - x), top = Math.max(0, Math.floor(box.y * scale) - reach - y);
+      const right = Math.min(width, Math.ceil((box.x + box.width) * scale) + reach - x), bottom = Math.min(height, Math.ceil((box.y + box.height) * scale) + reach - y);
+      if (!box.width || !box.height || right <= left || bottom <= top) return null;
+      drawn = { x: left, y: top, width: right - left, height: bottom - top };
+    }
+    const limit = target => { if (region) { target.beginPath(); target.rect(drawn.x, drawn.y, drawn.width, drawn.height); target.clip(); } };
+    // Makes a target take document coordinates.
+    const place = target => target.setTransform(scale, 0, 0, scale, -x, -y);
+    const still = part && this._transaction?.selectionGesture ? this._stillSurfaces(part, place) : null;
+    const paintReduced = (target, surface, draw) => {
+      place(target);
+      if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
+      const canvas = createCanvas(drawn.width, drawn.height), reduced = context(canvas);
+      reduced.setTransform(scale, 0, 0, scale, -x - drawn.x, -y - drawn.y); reduced.globalCompositeOperation = SMOOTH_REDUCTION; draw(reduced);
+      target.resetTransform(); target.drawImage(canvas, drawn.x, drawn.y);
+      canvas.width = canvas.height = 0;
+    };
+    const paintSurface = (target, surface) => {
+      if (still) { target.resetTransform(); target.drawImage(still.shown(surface), 0, 0); }
+      else paintReduced(target, surface, to => to.drawImage(surface, 0, 0));
+    };
     ctx.save();
     try {
       ctx.resetTransform();
@@ -730,7 +765,7 @@ export class PaintDocument extends EventTarget {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       if (this.background !== null && !onlyActive) {
         ctx.fillStyle = this.background;
-        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.fillRect(0, 0, width, height);
       }
       for (const layer of this.layers) {
         if ((onlyActive && layer.id !== this.activeLayerId) || !this.layerShown(layer)) continue;
@@ -746,8 +781,8 @@ export class PaintDocument extends EventTarget {
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
           // Share one scratch surface between selections and pending shape previews.
-          if (!this._compositeScratch || this._compositeScratch.width !== this.width || this._compositeScratch.height !== this.height) {
-            this._compositeScratch = createCanvas(this.width, this.height);
+          if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
+            this._compositeScratch = createCanvas(width, height);
           }
           const combined = this._compositeScratch;
           const scratch = context(combined);
@@ -758,23 +793,52 @@ export class PaintDocument extends EventTarget {
             if (!selection && !preview) limit(scratch);
             scratch.globalAlpha = 1;
             scratch.globalCompositeOperation = 'source-over';
-            scratch.clearRect(0, 0, this.width, this.height);
-            scratch.drawImage(layer.canvas, 0, 0);
-            paintSelection(scratch, selection);
+            scratch.clearRect(0, 0, width, height);
+            paintSurface(scratch, layer.canvas);
+            if (selection) {
+              const source = still ? still.lighter(selection, scale) : selection;
+              paintReduced(scratch, source.canvas, to => paintSelection(to, source));
+            }
+            place(scratch);
             if (preview) preview.paint(scratch);
-            scratch.resetTransform(); scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
-            if (lockBase) scratch.drawImage(lockBase, 0, 0);
-            if (clipBase) scratch.drawImage(clipBase.canvas, 0, 0);
+            scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
+            if (lockBase) paintSurface(scratch, lockBase);
+            if (clipBase) paintSurface(scratch, clipBase.canvas);
             scratch.globalCompositeOperation = 'destination-out';
-            if (layer.mask) scratch.drawImage(layer.mask, 0, 0);
-            if (clipBase?.mask) scratch.drawImage(clipBase.mask, 0, 0);
+            if (layer.mask) paintSurface(scratch, layer.mask);
+            if (clipBase?.mask) paintSurface(scratch, clipBase.mask);
           } finally { scratch.restore(); }
+          ctx.resetTransform();
           ctx.drawImage(combined, 0, 0);
         } else {
-          ctx.drawImage(layer.canvas, 0, 0);
+          paintSurface(ctx, layer.canvas);
         }
       }
     } finally { ctx.restore(); }
+    return drawn;
+  }
+  /**
+   * A dragged selection changes nothing but its own transform, so each layer is brought to the size of the display once
+   * for the whole drag. Any other edit changes the epoch, and the copies are made again.
+   */
+  _stillSurfaces({ x, y, width, height, scale }, place) {
+    const gesture = this._transaction.selectionGesture, key = [x, y, width, height, scale].join();
+    if (gesture.still?.key === key && gesture.still.epoch === this._editEpoch) return gesture.still;
+    const copies = new Map(), made = (id, make) => copies.get(id) ?? copies.set(id, make()).get(id);
+    return gesture.still = { key, epoch: this._editEpoch,
+      shown: surface => made(surface, () => {
+        const canvas = createCanvas(width, height);
+        place(context(canvas)); drawReduced(context(canvas), surface, surface.width, surface.height);
+        return canvas;
+      }),
+      /** The selection with fewer source pixels, when the display is so small that most of them would be skipped. */
+      lighter: (selection, shownScale) => {
+        const { canvas, transform: [a, b, c, d] } = selection, size = Math.max(Math.hypot(a, b), Math.hypot(c, d)) * shownScale;
+        if (size > .25) return selection;
+        const factor = 2 ** Math.ceil(Math.log2(size)), w = Math.ceil(canvas.width * factor), h = Math.ceil(canvas.height * factor);
+        const small = made(factor, () => { const result = createCanvas(w, h); drawReduced(context(result), canvas, w, h); return result; });
+        return { canvas: small, transform: multiply(selection.transform, matrix([canvas.width / small.width, 0, 0, canvas.height / small.height, 0, 0])) };
+      } };
   }
 
   _stampSelection() {
@@ -1508,7 +1572,9 @@ export class PaintDocument extends EventTarget {
   updateSelectionTransform(point) {
     const gesture = this._transaction?.selectionGesture;
     if (!gesture || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) return;
+    const still = gesture.still?.epoch === this._editEpoch ? gesture.still : null;
     this._setSelectionTransform(gestureTransform(gesture.source, gesture.hit, gesture.start, point));
+    if (still) still.epoch = this._editEpoch;
   }
   translateSelection(dx, dy) {
     if (!this.selection || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
