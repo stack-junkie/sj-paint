@@ -410,7 +410,7 @@ const beginPointer=safe(e=>{
     const source=doc.composite({onlyActive:!state.fillAllLayers}).getContext('2d',{willReadFrequently:true}).getImageData(0,0,doc.width,doc.height);
     const {mask:region,bounds}=lineArtFill(source.data,doc.width,doc.height,x,y,{tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand});
     const hex=secondary?state.secondary:state.primary,ink=[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),alpha=Math.round(state.opacity*255);
-    doc.editPixels('Line art fill',image=>{const d=image.data,w=doc.width;for(let row=bounds.y,end=bounds.y+bounds.height;row<end;row++)for(let i=row*w+bounds.x,last=i+bounds.width;i<last;i++)if(region[i]){d[i*4]=ink[0];d[i*4+1]=ink[1];d[i*4+2]=ink[2];d[i*4+3]=alpha;}});return;
+    doc.editArea('Line art fill',bounds,image=>{const d=image.data,w=doc.width;for(let row=0;row<bounds.height;row++)for(let i=(bounds.y+row)*w+bounds.x,at=row*bounds.width*4,last=i+bounds.width;i<last;i++,at+=4)if(region[i]){d[at]=ink[0];d[at+1]=ink[1];d[at+2]=ink[2];d[at+3]=alpha;}});return;
   }
   if(doc.maskEditing&&(['fill','line-fill','text','gradient'].includes(state.tool)||SHAPES.includes(state.tool))){toast('Mask editing works with the brushes, pencil, pixel pen and eraser. Turn off Edit mask to use this tool.');return;}
   if(state.tool==='fill'){doc.deselect();doc.fill(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),Math.round(state.tolerance*2.55));return;}

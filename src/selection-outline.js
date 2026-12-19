@@ -1,45 +1,69 @@
 // The edge and area of a selection mask, as paths in the selection's own pixel space.
+const sameWords = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 /**
  * The edge and area of a selection mask as flat number lists: `edge` holds x1, y1, x2, y2 for each straight piece, `area` holds x, y, width, 1
- * for each run of selected pixels in a row. Any non-zero value is selected. A row equal to the one above adds nothing to the edge and
- * repeats the area runs, so it costs a comparison of whole 32-bit words.
+ * for each run of selected pixels in a row. Any non-zero value is selected.
+ * Works on the places where each row changes between selected and not (its cuts), found four pixels at a time: the horizontal pieces are
+ * where the cuts of two rows differ in what they cover, the vertical ones run while a cut stays at the same x, and a row equal to the one
+ * above adds nothing to the edge and repeats the area runs.
  */
 export function traceMask(mask, width, height) {
-  const edge = [], area = [], zero = new Uint8Array(width), open = new Int32Array(width + 1).fill(-1), columns = [];
-  const words = mask.byteOffset % 4 === 0 && width % 4 === 0 ? new Uint32Array(mask.buffer, mask.byteOffset, mask.length >> 2) : null;
-  const alike = (a, b) => {
-    if (words) { for (let i = a >> 2, j = b >> 2, end = i + (width >> 2); i < end; i++, j++) if (words[i] !== words[j]) return false; return true; }
-    for (let i = 0; i < width; i++) if (mask[a + i] !== mask[b + i]) return false;
-    return true;
+  const edge = [], area = [], columns = [], open = new Int32Array(width + 1).fill(-1), padded = (width + 3 >> 2) << 2;
+  let above = { bytes: new Uint8Array(padded), cuts: new Int32Array(width + 2), count: 0 }, here = { bytes: new Uint8Array(padded), cuts: new Int32Array(width + 2), count: 0 };
+  above.words = new Uint32Array(above.bytes.buffer); here.words = new Uint32Array(here.bytes.buffer);
+  // Cuts of a row: the x where its cell differs from the one on its left, a cell outside the row being unselected.
+  const cut = row => {
+    const { bytes, words, cuts } = row;
+    let count = 0, inside = false;
+    for (let at = 0; at < words.length; at++) {
+      const word = words[at];
+      if (inside ? !((word - 0x01010101) & ~word & 0x80808080) : !word) continue;
+      for (let x = at << 2, end = x + 4; x < end; x++) if ((bytes[x] !== 0) !== inside) { inside = !inside; cuts[count++] = x; }
+    }
+    if (inside) cuts[count++] = width;
+    row.count = count;
   };
   let rowFrom = 0, rowTo = 0;
   for (let y = 0; y <= height; y++) {
-    const here = y < height ? y * width : -1, above = y ? (y - 1) * width : -1;
-    if (here >= 0 && above >= 0 && alike(above, here)) {
-      for (let i = rowFrom; i < rowTo; i += 4) area.push(area[i], y, area[i + 2], 1);
-      rowFrom = rowTo; rowTo = area.length;
-      continue;
+    if (y < height) {
+      here.bytes.set(mask.subarray(y * width, y * width + width));
+      // Equal rows: the same cuts, so no piece of the edge starts or ends here.
+      if (y && sameWords(here.words, above.words)) {
+        for (let i = rowFrom; i < rowTo; i += 4) area.push(area[i], y, area[i + 2], 1);
+        rowFrom = rowTo; rowTo = area.length;
+        continue;
+      }
+      cut(here);
+    } else here.count = 0;
+    const a = above.cuts, b = here.cuts, an = above.count, bn = here.count;
+    // Horizontal: the places where exactly one of the two rows has a cut bound a stretch where the rows differ.
+    let i = 0, j = 0, start = -1;
+    while (i < an || j < bn) {
+      let at;
+      if (j >= bn || i < an && a[i] < b[j]) at = a[i++];
+      else if (i >= an || b[j] < a[i]) at = b[j++];
+      else { i++; j++; continue; }
+      if (start < 0) start = at; else { edge.push(start, y, at, y); start = -1; }
     }
-    const B = here >= 0 ? mask : zero, bo = here >= 0 ? here : 0, A = above >= 0 ? mask : zero, ao = above >= 0 ? above : 0;
-    const firstArea = area.length;
-    let across = -1, run = -1, left = false;
-    for (let x = 0; x <= width; x++) {
-      const cur = x < width && B[bo + x] !== 0, differs = cur !== (x < width && A[ao + x] !== 0);
-      if (differs) { if (across < 0) across = x; } else if (across >= 0) { edge.push(across, y, x, y); across = -1; }
-      if (cur) { if (run < 0) run = x; } else if (run >= 0) { area.push(run, y, x - run, 1); run = -1; }
-      const side = left !== cur;
-      if (side) { if (open[x] < 0) open[x] = y; } else if (open[x] >= 0) { columns.push(x, open[x], y); open[x] = -1; }
-      left = cur;
+    // Vertical: a cut that continues from the row above extends its piece, one that stops ends it, one that starts begins one.
+    i = j = 0;
+    while (i < an || j < bn) {
+      if (j >= bn || i < an && a[i] < b[j]) { const x = a[i++]; columns.push(x, open[x], y); open[x] = -1; }
+      else if (i >= an || b[j] < a[i]) open[b[j++]] = y;
+      else { i++; j++; }
     }
-    rowFrom = firstArea; rowTo = area.length;
+    rowFrom = area.length;
+    for (let k = 0; k < bn; k += 2) area.push(b[k], y, b[k + 1] - b[k], 1);
+    rowTo = area.length;
+    [above, here] = [here, above];
   }
   // Vertical pieces go in column order, and within a column from the top, as a pass down each column would give them.
   const starts = new Int32Array(width + 2);
-  for (let i = 0; i < columns.length; i += 3) starts[columns[i] + 1]++;
+  for (let k = 0; k < columns.length; k += 3) starts[columns[k] + 1]++;
   for (let x = 0; x <= width; x++) starts[x + 1] += starts[x];
   const order = new Int32Array(columns.length / 3);
-  for (let i = 0; i < columns.length; i += 3) order[starts[columns[i]]++] = i;
-  for (const i of order) edge.push(columns[i], columns[i + 1], columns[i], columns[i + 2]);
+  for (let k = 0; k < columns.length; k += 3) order[starts[columns[k]]++] = k;
+  for (const k of order) edge.push(columns[k], columns[k + 1], columns[k], columns[k + 2]);
   return { edge, area };
 }
 const cache = new WeakMap();

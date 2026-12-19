@@ -1376,6 +1376,22 @@ export class PaintDocument extends EventTarget {
     }, { selection: selectionTarget, paint: !selectionTarget });
   }
 
+  /** Like editPixels for an edit that changes only pixels inside `area` ({x, y, width, height}). `callback` gets an ImageData of that area alone. */
+  editArea(label, area, callback) {
+    if (typeof callback !== 'function') throw new TypeError('A pixel edit requires a callback.');
+    const selected = this.selection, canvas = selected?.canvas ?? this.activeLayer.canvas;
+    const x = Math.max(0, Math.floor(area.x)), y = Math.max(0, Math.floor(area.y));
+    const box = { x, y, width: Math.min(canvas.width, Math.ceil(area.x + area.width)) - x, height: Math.min(canvas.height, Math.ceil(area.y + area.height)) - y };
+    if (box.width <= 0 || box.height <= 0) return;
+    this._edit(label, () => {
+      const image = context(canvas).getImageData(box.x, box.y, box.width, box.height);
+      callback(image);
+      const edited = selected ? copy(canvas) : this._writable(this.activeLayer, 'canvas', box);
+      context(edited).putImageData(image, box.x, box.y);
+      if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
+    }, { selection: Boolean(selected), paint: !selected });
+  }
+
   addLayer(name) {
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
     assertDocumentBudget(this.width, this.height, this._surfaces + 1);

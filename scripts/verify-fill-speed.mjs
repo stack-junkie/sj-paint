@@ -60,8 +60,21 @@ export async function verifyFillSpeed(page, check) {
 
       counts.lineArt = (counts.lineArt ?? 0) + 1;
       const options = { tolerance: pick([0, 0, 10, 60]), gap: pick([0, 0, 1, 2, 4, 6, 40]), expand: pick([0, 0, 1, 3]) };
-      const wanted = ref.lineArtRegionOld(data, w, h, x, y, options), got = lineArtRegion(data, w, h, x, y, options);
-      if (!same(wanted, got)) fail('lineArtRegion', `${label} ${JSON.stringify(options)}`);
+      const wanted = ref.lineArtRegionOld(data, w, h, x, y, options);
+      for (const method of ['auto', 'balls', 'distance']) {
+        const got = lineArtRegion(data, w, h, x, y, { ...options, method });
+        if (!same(wanted, got)) fail('lineArtRegion', `${label} ${JSON.stringify(options)} ${method}`);
+      }
+      // The distance to the nearest seed of the old two pass transform is 3 * max + min of the offsets.
+      if (round % 3 === 0) {
+        let wrong = 0;
+        for (let p = 0; p < w * h && !wrong; p++) {
+          let best = 1e9;
+          for (let q = 0; q < w * h; q++) if (seeds[q]) { const dx = Math.abs((p % w) - (q % w)), dy = Math.abs(((p / w) | 0) - ((q / w) | 0)); best = Math.min(best, 3 * Math.max(dx, dy) + Math.min(dx, dy)); }
+          if (best !== dOld[p]) wrong = 1;
+        }
+        if (wrong) fail('chamfer closed form', `${w}x${h}`);
+      }
 
       counts.outline = (counts.outline ?? 0) + 1;
       for (const mask of [old, seeds, Uint8Array.from(old, v => v * pick([1, 2, 255]))]) {
