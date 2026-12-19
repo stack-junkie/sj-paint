@@ -13,21 +13,25 @@ class Writer {
   ascii(text) { this.bytes(Uint8Array.from(text, char => char.charCodeAt(0))); }
   result() { const out = new Uint8Array(this.length); let at = 0; for (const chunk of this.chunks) { out.set(chunk, at); at += chunk.length; } return out; }
 }
-/** PackBits, the run length coding PSD uses for each row of a channel. */
-export function packBits(row) {
-  const out = [], n = row.length;
+/** PackBits, the run length coding PSD uses for each row of a channel. Writes into `out` from `at` and returns the new end. */
+function packRow(row, out, at) {
+  const n = row.length;
   for (let i = 0; i < n;) {
     let run = 1;
     while (i + run < n && run < 128 && row[i + run] === row[i]) run++;
-    if (run >= 3 || (run === 2 && (i + 2 >= n))) { out.push(257 - run, row[i]); i += run; continue; }
+    if (run >= 3 || (run === 2 && (i + 2 >= n))) { out[at++] = 257 - run; out[at++] = row[i]; i += run; continue; }
     const start = i;
     while (i < n && i - start < 128) {
       if (i + 2 < n && row[i] === row[i + 1] && row[i] === row[i + 2]) break;
       i++;
     }
-    out.push(i - start - 1); for (let j = start; j < i; j++) out.push(row[j]);
+    out[at++] = i - start - 1; for (let j = start; j < i; j++) out[at++] = row[j];
   }
-  return Uint8Array.from(out);
+  return at;
+}
+export function packBits(row) {
+  const out = new Uint8Array(row.length + (row.length >> 7) + 2);
+  return out.slice(0, packRow(row, out, 0));
 }
 function unpackBits(source, at, end, target, offset, count) {
   const stop = offset + count;
@@ -38,17 +42,27 @@ function unpackBits(source, at, end, target, offset, count) {
   }
   if (offset !== stop) fail('The PSD has damaged compressed data.');
 }
-// One channel of a width by height block, run length coded: the row sizes, then the rows.
-function encodeChannel(rgba, stride, left, top, width, height, channel) {
-  const rows = [], row = new Uint8Array(width);
+// One channel of a width by height block, run length coded: the row sizes, then the rows. `scratch` holds the worst case.
+function encodeChannel(rgba, stride, left, top, width, height, channel, scratch) {
+  const row = new Uint8Array(width), sizes = new Uint16Array(height);
+  const need = height * (width + (width >> 7) + 2);
+  if (scratch.buffer.length < need) scratch.buffer = new Uint8Array(need);
+  const out = scratch.buffer;
+  let at = 0;
   for (let y = 0; y < height; y++) {
-    for (let x = 0, at = ((top + y) * stride + left) * 4 + channel; x < width; x++, at += 4) row[x] = rgba[at];
-    rows.push(packBits(row));
+    for (let x = 0, from = ((top + y) * stride + left) * 4 + channel; x < width; x++, from += 4) row[x] = rgba[from];
+    const end = packRow(row, out, at);
+    sizes[y] = end - at; at = end;
   }
-  return rows;
+  return { sizes, data: out.slice(0, at) };
 }
-function writeChannel(writer, rows) { for (const row of rows) writer.u16(row.length); for (const row of rows) writer.bytes(row); }
-const channelBytes = rows => rows.reduce((sum, row) => sum + 2 + row.length, 0);
+function sizesTable(sizes) {
+  const table = new Uint8Array(sizes.length * 2);
+  for (let y = 0; y < sizes.length; y++) { table[y * 2] = sizes[y] >> 8; table[y * 2 + 1] = sizes[y] & 255; }
+  return table;
+}
+function writeChannel(writer, { sizes, data }) { writer.bytes(sizesTable(sizes)); writer.bytes(data); }
+const channelBytes = ({ sizes, data }) => sizes.length * 2 + data.length;
 
 /**
  * Encode a document. `layers` are bottom first, each `{ name, visible, opacity, blend, lockAlpha, clip, rgba }`
@@ -63,14 +77,18 @@ export function writePsd({ width, height, resolution, layers, composite }) {
     for (const dpi of [resolution.xDpi, resolution.yDpi]) { writer.u32(Math.round(dpi * 65536)); writer.u16(1); writer.u16(1); }
   } else writer.u32(0);
 
+  const scratch = { buffer: new Uint8Array(0) };
   const records = layers.map(layer => {
     let left = width, top = height, right = 0, bottom = 0;
-    for (let y = 0, at = 3; y < height; y++) for (let x = 0; x < width; x++, at += 4) if (layer.rgba[at]) {
-      if (x < left) left = x; if (x >= right) right = x + 1; if (y < top) top = y; bottom = y + 1;
+    const alpha = layer.rgba;
+    for (let y = 0, at = 3; y < height; y++) {
+      let first = -1, last = -1;
+      for (let x = 0; x < width; x++, at += 4) if (alpha[at]) { if (first < 0) first = x; last = x; }
+      if (first >= 0) { if (first < left) left = first; if (last >= right) right = last + 1; if (y < top) top = y; bottom = y + 1; }
     }
     if (right <= left) left = top = right = bottom = 0;
     // Channel order in a layer record: transparency, then red, green and blue.
-    const channels = [[-1, 3], [0, 0], [1, 1], [2, 2]].map(([id, index]) => ({ id, rows: encodeChannel(layer.rgba, width, left, top, right - left, bottom - top, index) }));
+    const channels = [[-1, 3], [0, 0], [1, 1], [2, 2]].map(([id, index]) => ({ id, rows: encodeChannel(layer.rgba, width, left, top, right - left, bottom - top, index, scratch) }));
     return { layer, left, top, right, bottom, channels };
   });
   const info = new Writer();
@@ -95,9 +113,9 @@ export function writePsd({ width, height, resolution, layers, composite }) {
   writer.u32(info.length + 8); writer.u32(info.length); writer.bytes(info.result()); writer.u32(0);
 
   writer.u16(1);
-  const planes = [0, 1, 2, 3].map(channel => encodeChannel(composite, width, 0, 0, width, height, channel));
-  for (const rows of planes) for (const row of rows) writer.u16(row.length);
-  for (const rows of planes) for (const row of rows) writer.bytes(row);
+  const planes = [0, 1, 2, 3].map(channel => encodeChannel(composite, width, 0, 0, width, height, channel, scratch));
+  for (const { sizes } of planes) writer.bytes(sizesTable(sizes));
+  for (const { data } of planes) writer.bytes(data);
   return writer.result();
 }
 
