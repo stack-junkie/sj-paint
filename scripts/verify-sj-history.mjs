@@ -22,7 +22,7 @@ export async function verifySjHistory(page, check) {
       engine.branched.labels.join() === 'Red,Black' && engine.branched.index === 2 && engine.range === 'RangeError', engine);
 
     const depth = await page.evaluate(async () => {
-      const { PaintDocument, PAINT_LIMITS } = await import('/src/engine.js');
+      const { PaintDocument } = await import('/src/engine.js');
       const d = new PaintDocument(1000, 1000); d.addLayer('Upper');
       const shot = () => JSON.stringify(d.serialize());
       const states = [shot()];
@@ -34,7 +34,7 @@ export async function verifySjHistory(page, check) {
       d.historyJump(steps + 2); const backResized = shot() === resized; d.historyJump(steps + 1); const backMasked = shot() === masked;
       d.historyJump(41); const at40 = shot() === states[2]; d.historyJump(21); const at20 = shot() === states[1]; d.historyJump(1); const atStart = shot() === states[0];
       d.historyJump(total); const redone = shot() === final;
-      return { steps, total, bytes, oldCapSteps: Math.floor(PAINT_LIMITS.historyBytes / fullStep), small: bytes < fullStep, backResized, backMasked, at40, at20, atStart, redone };
+      return { steps, total, bytes, oldCapSteps: Math.floor(128 * 1024 ** 2 / fullStep), small: bytes < fullStep, backResized, backMasked, at40, at20, atStart, redone };
     });
     check('undo keeps only what each step changed, so small edits on a large picture stay undoable far past the old depth', depth.steps === 61 && depth.steps > depth.oldCapSteps * 3 && depth.small, depth);
     check('undo and redo through paint, mask, resize and layer steps restore each state exactly', depth.backResized && depth.backMasked && depth.at40 && depth.at20 && depth.atStart && depth.redone, depth);

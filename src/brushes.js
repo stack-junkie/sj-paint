@@ -47,6 +47,15 @@ export function makeSurface(canvas, contextOptions) {
   return { canvas: surface, context };
 }
 
+/** A picture with more pixels than this is large: too much to send to the graphics card whole. */
+export const LARGE_PIXELS = 32 * 1024 * 1024;
+// On a large picture a stroke keeps its scratch surfaces in main memory, where the layer is. On the graphics card each
+// one is sent back and forth whole until Chromium moves it to main memory itself, which stalls the start of every stroke.
+/** A scratch surface the size of `canvas` for one stroke on it. */
+export function strokeSurface(canvas, contextOptions) {
+  return makeSurface(canvas, canvas.width * canvas.height > LARGE_PIXELS ? { ...contextOptions, willReadFrequently: true } : contextOptions);
+}
+
 function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
   context.beginPath();
   context.ellipse(x, y, radiusX, radiusY, angle, 0, TAU);
@@ -82,8 +91,8 @@ export function createStroke(ctx, tool, options = {}) {
   let ended = false;
 
   function initialize() {
-    base = makeSurface(ctx.canvas);
-    paint = makeSurface(ctx.canvas);
+    base = strokeSurface(ctx.canvas);
+    paint = strokeSurface(ctx.canvas);
     base.context.drawImage(ctx.canvas, 0, 0);
     paint.context.setTransform(transform);
   }

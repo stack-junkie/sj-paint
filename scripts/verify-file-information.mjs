@@ -100,9 +100,10 @@ export async function verifyFileInformation(page, check) {
     await shortcut('Control+z'); await frame();
     check('one Undo reverses the resize without a unit-only history entry', await pixels() === reopenedPixels);
     await shortcut('Control+e'); await page.locator('[name="units"][value="pixels"]').check();
-    await page.locator('#dialog [name="width"]').fill('16384'); await page.locator('#dialog [name="height"]').fill('1');
+    const maxSide = await page.evaluate(async () => (await import('/src/engine.js')).PAINT_LIMITS.maxDimension);
+    await page.locator('#dialog [name="width"]').fill(String(maxSide)); await page.locator('#dialog [name="height"]').fill('1');
     await page.locator('#dialog button[type="submit"]').click(); await frame();
-    check('maximum-width fixture is established without a large-area allocation', await page.locator('#canvas').evaluate(canvas => canvas.width === 16384 && canvas.height === 1));
+    check('maximum-width fixture is established without a large-area allocation', (await page.locator('#dimensions').innerText()).replace(/\D+/g, ' ').trim() === `${maxSide} 1`);
     const maximumPixels = await pixels(), maximumTitle = await page.title();
     await shortcut('Control+e'); await page.locator('[name="units"][value="inches"]').check();
     check('maximum-width and one-pixel-height physical fields both remain valid', await page.locator('#dialog form').evaluate(form => form.checkValidity()));
@@ -110,6 +111,12 @@ export async function verifyFileInformation(page, check) {
     check('accepting physical boundary dimensions preserves exact pixels and dirty identity', await pixels() === maximumPixels && await page.title() === maximumTitle);
     await shortcut('Control+z'); await frame();
     check('upper-bound resize retains one-step Undo after a unit-only acceptance', await pixels() === reopenedPixels);
+    // The largest side on both axes passes the field limits but is past the area limit. It is refused with a message, and nothing changes.
+    await shortcut('Control+e'); await page.locator('[name="units"][value="pixels"]').check();
+    await page.locator('#dialog [name="width"]').fill(String(maxSide)); await page.locator('#dialog [name="height"]').fill(String(maxSide));
+    await page.locator('#dialog button[type="submit"]').click();
+    await page.locator('#toast').filter({ hasText: `${maxSide} pixels per side` }).waitFor();
+    check('the largest side on both axes is refused with a clear message and leaves the drawing unchanged', await pixels() === reopenedPixels);
     await page.evaluate(async () => {
       const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
       const ctx = canvas.getContext('2d'); ctx.fillStyle = '#237ac1'; ctx.fillRect(12, 20, 30, 40);

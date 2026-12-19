@@ -1,7 +1,7 @@
 /** Affine selection checks use independent raster and anchor expectations. */
 export async function verifySelectionTransform(page, check) {
   const results = await page.evaluate(async () => {
-    const { PaintDocument, createCanvas } = await import('/src/engine.js');
+    const { PaintDocument, PAINT_LIMITS, createCanvas } = await import('/src/engine.js');
     const results = [], record = (name, ok, detail = null) => results.push({ name, ok, detail });
     const near = (a, b) => Math.abs(a-b) < 1e-8;
     const pointNear = (a, b) => a.every((v, i) => near(v, b[i]));
@@ -134,19 +134,23 @@ export async function verifySelectionTransform(page, check) {
 
     const invalid = fixture(); invalid.selectRect(20, 20, 8, 6); invalid.rotate(57);
     const invalidProject = project(invalid), invalidTransform = invalid.selection.transform, undoCount = invalid._undo.length;
-    let rejected = false; try { invalid.resizeSelection(16384, 16384); } catch (error) { rejected = error instanceof RangeError; }
+    let rejected = false; try { invalid.resizeSelection(PAINT_LIMITS.maxDimension + 1, PAINT_LIMITS.maxDimension + 1); } catch (error) { rejected = error instanceof RangeError; }
     record('oversized transformed selection rejects before mutating its source, transform, or history', rejected && project(invalid) === invalidProject && invalid.selection.transform === invalidTransform && invalid._undo.length === undoCount);
-    // The document is made large first so that the selection, not a layer, crosses the budget.
-    const allocationLimited = fixture(); allocationLimited.resizeCanvas(6000, 5000); allocationLimited.selectRect(20, 20, 8, 6);
+    // A second copy of the engine is loaded as a computer with the least memory the limits assume, so that the floating
+    // selection alone crosses the document memory limit and no large document has to be made.
+    Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 0.25 });
+    let small; try { small = await import('/src/engine.js?small-memory'); } finally { delete navigator.deviceMemory; }
+    const side = Math.ceil(Math.sqrt(small.PAINT_LIMITS.maxDocumentBytes / 5)) + 1;
+    const allocationLimited = new small.PaintDocument(80, 64); allocationLimited.setBackground(null); allocationLimited.selectRect(20, 20, 8, 6);
     const originalCreateElement = document.createElement;
     let invalidAllocations = 0, capacityRejected = false;
     document.createElement = function (tag, ...args) {
       if (String(tag).toLowerCase() === 'canvas') invalidAllocations++;
       return originalCreateElement.call(this, tag, ...args);
     };
-    try { allocationLimited.resizeSelection(16000, 2000); } catch (error) { capacityRejected = error instanceof RangeError; }
+    try { allocationLimited.resizeSelection(side, side); } catch (error) { capacityRejected = error instanceof RangeError; }
     finally { document.createElement = originalCreateElement; }
-    record('transformed selection budget rejects before raster allocation or snapshot creation', capacityRejected && invalidAllocations === 0, { invalidAllocations });
+    record('transformed selection budget rejects before raster allocation or snapshot creation', capacityRejected && invalidAllocations === 0 && side * side <= small.PAINT_LIMITS.maxPixels && side <= small.PAINT_LIMITS.maxDimension, { invalidAllocations, side });
 
     const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage, pendingCanvas = invalid.selection.canvas;
     let failed = false;

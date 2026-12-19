@@ -39,7 +39,7 @@ export async function verifyLayerPreview(page, check) {
     const unchanged = (d, before) => JSON.stringify(d.serialize()) === before.serialized && d.selection === before.selection &&
       d.layers === before.layers && d.layers.every((layer, index) => layer.canvas === before.canvases[index]) &&
       d.revision === before.revision && d._undo === before.undo && d._redo === before.redo && d.dirty === before.dirty;
-    const materialize = d => d._edit('Commit pending shape', () => { d._stampSelection(); paint(d.activeLayer.canvas.getContext('2d')); });
+    const materialize = d => { d.commitSelection(); d.begin('Commit pending shape'); paint(d.activeLayer.canvas.getContext('2d')); d.commit(); };
     const comparisons = [];
     for (const background of [null, '#ffffff']) for (const opacity of [1, 0.5]) for (const selection of [false, true]) {
       const d = fixture(background, opacity, selection), before = capture(d);

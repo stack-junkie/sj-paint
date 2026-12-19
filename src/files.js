@@ -1,4 +1,5 @@
-import { PAINT_LIMITS, assertDocumentBudget } from './engine.js';
+import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
+import { LARGE_PIXELS } from './brushes.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint, writePaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
@@ -7,15 +8,20 @@ import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
 import { readPsd, writePsd } from './sj-psd.js';
 import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
 
-const MAX_BYTES = 64 * 1024 * 1024;
+// Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
+const MAX_BYTES = PAINT_LIMITS.maxFileBytes;
+const MAX_PROJECT_TEXT = PAINT_LIMITS.maxEncodedProjectBytes;
+// SVG is plain text drawn from shapes, so it keeps a smaller limit of its own. The desktop process holds the same number.
+const MAX_SVG_BYTES = 64 * 1024 * 1024;
 const MAX_SIDE = PAINT_LIMITS.maxDimension;
 const MAX_PIXELS = PAINT_LIMITS.maxPixels;
 const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif', tiff: 'image/tiff' };
 
+const fitsPicture = (width, height) => Number.isInteger(width) && Number.isInteger(height) && width >= 1 && height >= 1 &&
+  width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_PIXELS;
 function dimensions(width, height) {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-      width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) {
-    throw new Error('Images must fit within 16384 pixels per side and 32 million total pixels.');
+  if (!fitsPicture(width, height)) {
+    throw new Error(`Images must fit within ${MAX_SIDE} pixels per side and ${MAX_PIXELS.toLocaleString('en-US')} pixels in total.`);
   }
 }
 
@@ -69,7 +75,7 @@ function download(blob, name) {
 }
 
 function rgbaCanvas(rgba, width, height) {
-  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  const canvas = createCanvas(width, height);
   canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
   return canvas;
 }
@@ -79,15 +85,17 @@ function decodePsd(bytes, name, encodedBytes) {
   const psd = readPsd(bytes, { admit: dimensions, fits, maxLayers: PAINT_LIMITS.maxLayers }), resolution = normalizeResolution(psd.resolution);
   if (!psd.layers.length) return { canvas: rgbaCanvas(psd.composite, psd.width, psd.height), name, resolution, encodedBytes };
   const layers = psd.layers.map((layer, index) => ({ ...layer, id: `psd-${index}` }));
-  const canvas = document.createElement('canvas'); canvas.width = psd.width; canvas.height = psd.height;
+  const canvas = createCanvas(psd.width, psd.height);
   const context = canvas.getContext('2d');
   for (const layer of layers) if (layer.visible) { context.globalAlpha = layer.opacity; context.drawImage(rgbaCanvas(layer.rgba, psd.width, psd.height), 0, 0); }
   return { canvas, name, format: PROJECT.extension, raster: true, resolution, encodedBytes,
     data: { width: psd.width, height: psd.height, resolution, background: null, layers, activeLayerId: layers.at(-1).id } };
 }
 
-async function decode(blob, name) {
-  if (!blob.size || blob.size > MAX_BYTES) throw new Error('Choose an image smaller than 64 MiB.');
+// With `oversize`, a picture the browser can decode but the drawing cannot hold comes back as `bitmap`, with no canvas,
+// so Paste can offer a smaller size. The caller closes the bitmap.
+async function decode(blob, name, { oversize = false } = {}) {
+  if (!blob.size || blob.size > MAX_BYTES) throw new Error(`Choose an image of at most ${describeBytes(MAX_BYTES)}.`);
   const bytes = new Uint8Array(await blob.arrayBuffer()), header = bytes;
   const tiffHeader = (header[0] === 73 && header[1] === 73 && [42, 43].includes(header[2]) && header[3] === 0) ||
     (header[0] === 77 && header[1] === 77 && header[2] === 0 && [42, 43].includes(header[3]));
@@ -95,8 +103,7 @@ async function decode(blob, name) {
     // Validate TIFF dimensions, strip expansion and supported interpretations
     // before allocating a browser canvas. Magic takes precedence over names.
     const { width, height, rgba, resolution } = await readTiff(bytes);
-    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
-    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
+    const canvas = rgbaCanvas(rgba, width, height);
     return { canvas, name, format: 'tiff', resolution, encodedBytes: blob.size };
   }
   if (header[0] === 0x38 && header[1] === 0x42 && header[2] === 0x50 && header[3] === 0x53) return decodePsd(bytes, name, blob.size);
@@ -109,53 +116,62 @@ async function decode(blob, name) {
   let bitmap;
   try { bitmap = await createImageBitmap(blob); }
   catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD or supported TIFF.'); }
+  let handedOver = false;
   try {
+    if (oversize && !fitsPicture(bitmap.width, bitmap.height)) { handedOver = true; return { bitmap, name, resolution, encodedBytes: blob.size }; }
     dimensions(bitmap.width, bitmap.height);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+    // Dragging a paste draws it in every frame, which is quick only from the graphics card. Large pictures are drawn in main
+    // memory, and an opened picture becomes a layer, which belongs there too.
+    const pasted = oversize && bitmap.width * bitmap.height <= LARGE_PIXELS;
+    const canvas = pasted ? Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }) : createCanvas(bitmap.width, bitmap.height);
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
     return { canvas, name, resolution, encodedBytes: blob.size };
-  } finally { bitmap.close(); }
+  } finally { if (!handedOver) bitmap.close(); }
 }
 
-export async function readImageFile(file) {
-  return decode(file, file.name || 'Clipboard.png');
+export async function readImageFile(file, options) {
+  return decode(file, file.name || 'Clipboard.png', options);
 }
 
 export function isProjectFile(name) {
   return ['paint', ...PROJECT.readableExtensions].includes(String(name).split('.').at(-1).toLowerCase());
 }
 
-async function decodeDesktopFile(result, allowProjects) {
+async function decodeDesktopFile(result, allowProjects, options) {
   const file = new File([result.bytes], result.name);
-  const decoded = await (allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file));
+  const decoded = await (allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, options));
   return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
 }
 
-export async function openImageFile({ allowProjects = false } = {}) {
+export async function openImageFile({ allowProjects = false, oversize = false } = {}) {
   if (window.paintDesktop) {
     const result = await window.paintDesktop.openImage({ allowProjects });
-    return result ? decodeDesktopFile(result, allowProjects) : null;
+    return result ? decodeDesktopFile(result, allowProjects, { oversize }) : null;
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';
   const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd${projects}`);
-  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file) : null;
+  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize }) : null;
+}
+
+// The longest side each format holds. Chromium cuts a longer picture off without an error when it encodes JPEG or WebP.
+// PSD: https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/
+const MAX_SIDES = { jpeg: 65500, webp: 16383, psd: 30000 };
+function assertFormatSize({ width, height }, format) {
+  const limit = MAX_SIDES[format];
+  if (Math.max(width, height) > limit) throw new Error(`A ${{ jpeg: 'JPEG', webp: 'WebP', psd: 'PSD' }[format]} picture can have up to ${limit} pixels per side. Save this one as PNG or as a project.`);
 }
 
 function canvasBlob(canvas, type, quality = 0.92) {
   dimensions(canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
     if (!blob || blob.type !== type) reject(new Error(`This browser cannot encode ${type}.`));
-    else if (blob.size > MAX_BYTES) reject(new Error('The encoded image exceeds the 64 MiB file limit.'));
+    else if (blob.size > MAX_BYTES) reject(new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`));
     else resolve(blob);
   }, type, quality));
 }
 
 function flattenedCanvas(canvas) {
-  const flat = document.createElement('canvas');
-  flat.width = canvas.width;
-  flat.height = canvas.height;
+  const flat = createCanvas(canvas.width, canvas.height);
   const context = flat.getContext('2d');
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, flat.width, flat.height);
@@ -168,7 +184,7 @@ export function exportBmp(canvas, { resolution: requestedResolution } = {}) {
   const { width, height } = canvas;
   const stride = Math.ceil(width * 3 / 4) * 4;
   const imageBytes = stride * height;
-  if (54 + imageBytes > MAX_BYTES) throw new Error('The BMP exceeds the 64 MiB file limit.');
+  if (54 + imageBytes > MAX_BYTES) throw new Error(`The BMP exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const bytes = new Uint8Array(54 + imageBytes);
   const view = new DataView(bytes.buffer);
   bytes[0] = 0x42;
@@ -226,15 +242,16 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   if (format === 'jpg') format = 'jpeg';
   if (format === 'tif') format = 'tiff';
   if (!Object.hasOwn(MIME, format)) throw new Error('Supported exports are PNG, JPEG, GIF, TIFF, WebP and BMP.');
+  assertFormatSize(canvas, format);
   const resolution = normalizeResolution(requestedResolution);
   let blob = format === 'bmp' ? exportBmp(canvas, { resolution }) : format === 'gif' ? exportGif(canvas) :
     format === 'tiff' ? await exportTiffAsync(canvas, { resolution }) :
     await canvasBlob(format === 'jpeg' ? flattenedCanvas(canvas) : canvas, MIME[format]);
   if (format === 'png' || format === 'jpeg') blob = new Blob([writeImageResolution(new Uint8Array(await blob.arrayBuffer()), format, resolution)], { type: MIME[format] });
-  if (blob.size > MAX_BYTES) throw new Error('The encoded image exceeds the 64 MiB file limit.');
+  if (blob.size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format === 'jpeg' ? 'jpg' : format);
   if (window.paintDesktop) {
-    const result = await window.paintDesktop.saveImage({ bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), suggestedName, format, ...(target !== undefined ? { target } : {}) });
+    const result = await window.paintDesktop.saveImage({ bytes: new Uint8Array(await blob.arrayBuffer()), suggestedName, format, ...(target !== undefined ? { target } : {}) });
     return result ? { ...result, encodedBytes: blob.size } : null;
   }
   return { ...download(blob, suggestedName), encodedBytes: blob.size };
@@ -243,7 +260,7 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
 /** Export SVG text. SVG is export only; the app does not open it. */
 export async function saveSvgFile(text, name = 'Untitled') {
   const blob = new Blob([text], { type: 'image/svg+xml' });
-  if (blob.size > MAX_BYTES) throw new Error('The SVG exceeds the 64 MiB file limit.');
+  if (blob.size > MAX_SVG_BYTES) throw new Error(`The SVG exceeds the ${describeBytes(MAX_SVG_BYTES)} file limit.`);
   const suggestedName = filename(name, 'svg');
   if (window.paintDesktop) return (await window.paintDesktop.exportSvg({ text, suggestedName })) || null;
   return download(blob, suggestedName);
@@ -264,6 +281,7 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
 }
 /** Export the layers as a Photoshop document. */
 export async function savePsdFile(doc, name = 'Untitled') {
+  assertFormatSize(doc, 'psd');
   const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
   const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
   return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
@@ -271,9 +289,9 @@ export async function savePsdFile(doc, name = 'Untitled') {
 /** Save a WAV recording. */
 export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
 async function saveExport(bytes, format, name) {
-  if (bytes.length > MAX_BYTES) throw new Error('The exported file exceeds the 64 MiB file limit.');
+  if (bytes.length > MAX_BYTES) throw new Error(`The exported file exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format);
-  if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes: Array.from(bytes), suggestedName, format })) || null;
+  if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes, suggestedName, format })) || null;
   return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
@@ -335,7 +353,7 @@ export async function openProjectFile() {
 }
 
 function parseProject(text, name) {
-  if (new Blob([text]).size > PAINT_LIMITS.maxEncodedProjectBytes) throw new Error('The project exceeds the 64 MiB file limit.');
+  if (new Blob([text]).size > MAX_PROJECT_TEXT) throw new Error(`The project exceeds the ${describeBytes(MAX_PROJECT_TEXT)} file limit.`);
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('The project does not contain valid JSON.'); }
   return { data: validateProject(data), name, format: PROJECT.extension, resolution: normalizeResolution(data.resolution) };
@@ -343,8 +361,9 @@ function parseProject(text, name) {
 
 export async function readProjectFile(file) {
   if (!file || typeof file.text !== 'function' || !Number.isFinite(file.size) || file.size < 0) throw new Error('Choose a project file.');
-  if (file.size > PAINT_LIMITS.maxEncodedProjectBytes) throw new Error('The project exceeds the 64 MiB file limit.');
-  if (/\.paint$/i.test(file.name)) {
+  const paint = /\.paint$/i.test(file.name), limit = paint ? MAX_BYTES : MAX_PROJECT_TEXT;
+  if (file.size > limit) throw new Error(`The project exceeds the ${describeBytes(limit)} file limit.`);
+  if (paint) {
     const decoded = await readPaint(new Uint8Array(await file.arrayBuffer()));
     const layers = decoded.layers.map((layer, index) => ({ ...layer, id: `paint-${index}` }));
     const background = `#${decoded.background.map(value => value.toString(16).padStart(2, '0')).join('')}`;
@@ -378,11 +397,12 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
   return result ? { ...result, encodedBytes: bytes.length } : null;
 }
 
+// `data` is a project object, or the text of one that the document encoded itself.
 export async function saveProjectFile(data, name = 'Untitled', { target } = {}) {
-  validateProject(data);
-  const text = JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion });
+  if (typeof data !== 'string') validateProject(data);
+  const text = typeof data === 'string' ? data : JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion });
   const blob = new Blob([text], { type: 'application/json' });
-  if (blob.size > PAINT_LIMITS.maxEncodedProjectBytes) throw new Error('The project exceeds the 64 MiB file limit.');
+  if (blob.size > MAX_PROJECT_TEXT) throw new Error(`The project exceeds the ${describeBytes(MAX_PROJECT_TEXT)} file limit.`);
   const suggestedName = filename(name, PROJECT.extension);
   const result = window.paintDesktop ? await window.paintDesktop.saveProject({ text, suggestedName, ...(target !== undefined ? { target } : {}) }) : download(blob, suggestedName);
   return result ? { ...result, encodedBytes: blob.size } : null;
@@ -399,7 +419,7 @@ export async function pasteImage() {
   if (!navigator.clipboard?.read) throw new Error('Use the keyboard Paste command or open an image file in this browser.');
   for (const item of await navigator.clipboard.read()) {
     const type = item.types.find(value => value.startsWith('image/'));
-    if (type) return (await decode(await item.getType(type), 'Clipboard.png')).canvas;
+    if (type) { const picture = await decode(await item.getType(type), 'Clipboard.png', { oversize: true }); return picture.canvas ?? picture.bitmap; }
   }
   return null;
 }

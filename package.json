@@ -1,6 +1,6 @@
 {
   "name": "sj-paint",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "type": "module",
   "description": "Stack Junkie Paint: an independent Microsoft Paint-inspired editor for Windows and Linux.",
@@ -16,7 +16,7 @@
     "test:verification": "node --test scripts/recovery.test.mjs scripts/preferences.test.mjs scripts/custom-shortcuts.test.mjs scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs scripts/sj-palette.test.mjs scripts/brush-types.test.mjs scripts/brush-sets.test.mjs scripts/brush-picker.test.mjs scripts/brush-previews.test.mjs scripts/sj-color-effects.test.mjs scripts/sj-art-effects.test.mjs scripts/sj-spatial-effects.test.mjs",
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
     "test:linux": "node scripts/verify-linux.mjs",
-    "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs electron/update-install.test.cjs electron/suggested-name.test.cjs electron/recent-files.test.cjs",
+    "test:files": "node --test electron/recovery-store.test.cjs electron/atomic-write.test.cjs electron/file-targets.test.cjs electron/save-file.test.cjs electron/update-check.test.cjs electron/update-install.test.cjs electron/suggested-name.test.cjs electron/recent-files.test.cjs electron/file-limits.test.cjs",
     "test:store": "node --test packaging/store/store.test.mjs",
     "test:display": "node --test electron/owned-query.test.cjs electron/display-metrics.test.cjs scripts/verify-default-dimensions.mjs",
     "test:paint-format": "node --test scripts/verify-paint-format.mjs",

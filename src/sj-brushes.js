@@ -1,5 +1,5 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
-import { randomSource, makeSurface, sjStrokeOptions } from './brushes.js';
+import { randomSource, makeSurface, strokeSurface, sjStrokeOptions } from './brushes.js';
 import { approach, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
@@ -379,8 +379,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   // Accelerated rasterization can give reflected subpixel splatters different coverage.
   const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
   function initialize() {
-    base = makeSurface(ctx.canvas);
-    paint = makeSurface(ctx.canvas, steadyDrops);
+    base = strokeSurface(ctx.canvas);
+    paint = strokeSurface(ctx.canvas, steadyDrops);
     base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
   }
   function markDirty(x, y, radius, mirror, tall = radius) {
@@ -466,7 +466,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
 
   /** The surface for the details of a stamp, which show over the paint. It draws where `context` draws, also when that is a loose stamp. */
   function detailsOver(context) {
-    details ??= makeSurface(ctx.canvas);
+    details ??= strokeSurface(ctx.canvas);
     const place = context.getTransform();
     details.context.setTransform(mobileTexture ? new DOMMatrix().translate(spot.left, spot.top).multiply(place) : place);
     return details.context;
@@ -621,7 +621,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     let shown = paint;
     if (sprigs) {
       // A surface that lines up with the canvas, so a sprig is sampled the same whichever area is redrawn.
-      shown = grown ??= makeSurface(ctx.canvas);
+      shown = grown ??= strokeSurface(ctx.canvas);
       shown.context.resetTransform(); shown.context.clearRect(left, top, width, height); shown.context.drawImage(paint.canvas, left, top, width, height, left, top, width, height);
       shown.context.setTransform(transform); sprigs.drawGrowing(shown.context, mirrors, travel);
     }

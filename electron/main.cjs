@@ -22,8 +22,14 @@ const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), curr
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
-const MAX_BYTES = 64 * 1024 * 1024;
-const recovery = createRecoveryStore(app.getPath('userData'), MAX_BYTES);
+// These match PAINT_LIMITS.maxFileBytes and maxEncodedProjectBytes in src/engine.js. A test checks that they do.
+// Image files, .paint files and exports share the file limit; a project's JSON text and a recovery copy have the project limit.
+const MAX_FILE_BYTES = 1024 ** 3;
+const MAX_PROJECT_BYTES = 500 * 1024 * 1024;
+// SVG and palette exports are plain text and keep a smaller limit of their own.
+const MAX_TEXT_BYTES = 64 * 1024 * 1024;
+const size = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(2)} GiB` : `${+(bytes / 1024 ** 2).toFixed(2)} MiB`;
+const recovery = createRecoveryStore(app.getPath('userData'), MAX_PROJECT_BYTES);
 // Setup programs for in-app updates live in their own folder under the app's data, never in Downloads.
 const updateInstaller = createUpdateInstaller({
   platform: process.platform, arch: process.arch, isPackaged: app.isPackaged, storeManaged: isStoreManaged(), execPath: process.execPath,
@@ -68,6 +74,9 @@ function handle(name, callback) {
   });
 }
 
+// The bytes themselves, not a copy of them.
+const bufferOf = bytes => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
 async function withDialog(callback) {
   if (dialogBusy) throw new Error('Finish the current dialog first.');
   dialogBusy = true;
@@ -78,21 +87,22 @@ async function readBounded(filePath) {
   const file = await fs.open(filePath, 'r');
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('Choose a regular file smaller than 64 MiB.');
-    const bytes = Buffer.alloc(stat.size + 1);
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) throw new Error(`Choose a regular file of at most ${size(MAX_FILE_BYTES)}.`);
+    // Never pooled, so the buffer's own memory holds the file and nothing else.
+    const bytes = Buffer.allocUnsafeSlow(stat.size);
     let total = 0;
     while (total < bytes.length) {
       const result = await file.read(bytes, total, bytes.length - total, total);
       if (!result.bytesRead) break;
       total += result.bytesRead;
     }
-    if (total > stat.size) throw new Error('The file changed while being opened. Try again.');
-    return bytes.subarray(0, total);
+    if (total !== stat.size || (await file.read(Buffer.alloc(1), 0, 1, stat.size)).bytesRead) throw new Error('The file changed while being opened. Try again.');
+    return bytes;
   } finally { await file.close(); }
 }
 
 async function openedFile(filePath, owner, { remember = false } = {}) {
-  const bytes = new Uint8Array(await readBounded(filePath));
+  const buffer = await readBounded(filePath), bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   if (!owner || mainWindow !== owner || owner.isDestroyed()) return null;
   if (remember) await recent.record(filePath);
   const name = path.basename(filePath), format = fileTargets.formatForName(name);
@@ -146,20 +156,19 @@ function registerHandlers() {
   }));
   handle('save-image', (request) => withDialog(async () => {
     if (!request || !['png', 'jpeg', 'webp', 'bmp', 'gif', 'tiff'].includes(request.format) ||
-        !Array.isArray(request.bytes) || request.bytes.length === 0 || request.bytes.length > MAX_BYTES ||
-        !request.bytes.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) {
-      throw new Error('Invalid image data or unsupported format. Maximum encoded size is 64 MiB.');
+        !(request.bytes instanceof Uint8Array) || request.bytes.length === 0 || request.bytes.length > MAX_FILE_BYTES) {
+      throw new Error(`Invalid image data or unsupported format. Maximum encoded size is ${size(MAX_FILE_BYTES)}.`);
     }
     const extension = request.format === 'jpeg' ? 'jpg' : request.format;
     return saveFile(request, request.format, {
       title: 'Save image', defaultPath: suggestedName(request.suggestedName, extension),
       filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
-    }, Buffer.from(request.bytes));
+    }, bufferOf(request.bytes));
   }));
   handle('export-svg', (request) => withDialog(async () => {
-    if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES ||
+    if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_TEXT_BYTES ||
         !/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(request.text) || !request.text.endsWith('</svg>') || /<script|<foreignObject|\son\w+=|href=/i.test(request.text)) {
-      throw new Error('Invalid SVG data. Maximum size is 64 MiB.');
+      throw new Error(`Invalid SVG data. Maximum size is ${size(MAX_TEXT_BYTES)}.`);
     }
     return saveFile({}, 'svg', {
       title: 'Save SVG', defaultPath: suggestedName(request.suggestedName, 'svg'),
@@ -167,8 +176,8 @@ function registerHandlers() {
     }, request.text, { reusable: false });
   }));
   handle('export-palette', (request) => withDialog(async () => {
-    if (typeof request?.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES) {
-      throw new Error('Choose a smaller palette. Maximum export size is 64 MiB.');
+    if (typeof request?.text !== 'string' || Buffer.byteLength(request.text) > MAX_TEXT_BYTES) {
+      throw new Error(`Choose a smaller palette. Maximum export size is ${size(MAX_TEXT_BYTES)}.`);
     }
     const data = JSON.parse(request.text);
     if (data?.format !== 'sj-palette' || data.version !== 1 || !Array.isArray(data.rows)) throw new Error('Invalid palette.');
@@ -179,14 +188,14 @@ function registerHandlers() {
   }));
   handle('export-file', (request) => withDialog(async () => {
     const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1], wav: [0x52, 0x49, 0x46, 0x46] }[request?.format];
-    if (!request || !magic || !Array.isArray(request.bytes) || request.bytes.length < 22 || request.bytes.length > MAX_BYTES ||
-        !request.bytes.every(value => Number.isInteger(value) && value >= 0 && value <= 255) || !magic.every((value, index) => request.bytes[index] === value)) {
-      throw new Error('Invalid export data or unsupported format. Maximum size is 64 MiB.');
+    if (!request || !magic || !(request.bytes instanceof Uint8Array) || request.bytes.length < 22 || request.bytes.length > MAX_FILE_BYTES ||
+        !magic.every((value, index) => request.bytes[index] === value)) {
+      throw new Error(`Invalid export data or unsupported format. Maximum size is ${size(MAX_FILE_BYTES)}.`);
     }
     return saveFile({}, request.format, {
       title: { ico: 'Export icon', wav: 'Save audio' }[request.format] ?? 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
       filters: [{ name: request.format.toUpperCase(), extensions: [request.format] }],
-    }, Buffer.from(request.bytes), { reusable: false });
+    }, bufferOf(request.bytes), { reusable: false });
   }));
   handle('open-project', () => withDialog(async () => {
     const owner = mainWindow;
@@ -215,8 +224,8 @@ function registerHandlers() {
     }
   }));
   handle('save-project', (request) => withDialog(async () => {
-    if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES) {
-      throw new Error('Invalid project data. Maximum project size is 64 MiB.');
+    if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_PROJECT_BYTES) {
+      throw new Error(`Invalid project data. Maximum project size is ${size(MAX_PROJECT_BYTES)}.`);
     }
     const data = JSON.parse(request.text);
     if (!PROJECT.readableFormats.includes(data?.format) || data.version !== PROJECT.schemaVersion || !Array.isArray(data.layers)) {
@@ -225,7 +234,8 @@ function registerHandlers() {
     return saveFile(request, PROJECT.extension, {
       title: 'Save layered project', defaultPath: suggestedName(request.suggestedName, PROJECT.extension),
       filters: [{ name: `${PROJECT.productName} project`, extensions: [PROJECT.extension] }],
-    }, JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
+    // The editor already writes the current format, so its text is saved as it came. Holding a second copy of a very large project is avoided.
+    }, data.format === PROJECT.format ? request.text : JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion }));
   }));
   handle('check-for-update', () => updateCheck.check());
   handle('update-managed-by-store', () => updateCheck.storeManaged);
@@ -283,13 +293,13 @@ function registerHandlers() {
     mainWindow.setTitle(title);
   });
   handle('save-paint', (request) => withDialog(async () => {
-    if (!request || !(request.bytes instanceof Uint8Array) || !request.bytes.length || request.bytes.length > MAX_BYTES) {
-      throw new Error('Invalid .paint bytes. Maximum project size is 64 MiB.');
+    if (!request || !(request.bytes instanceof Uint8Array) || !request.bytes.length || request.bytes.length > MAX_FILE_BYTES) {
+      throw new Error(`Invalid .paint bytes. Maximum project size is ${size(MAX_FILE_BYTES)}.`);
     }
     return saveFile(request, 'paint', {
       title: 'Save Paint project', defaultPath: suggestedName(request.suggestedName, 'paint'),
       filters: [{ name: 'Paint project', extensions: ['paint'] }],
-    }, Buffer.from(request.bytes));
+    }, bufferOf(request.bytes));
   }));
   handle('print', () => withDialog(() => new Promise((resolve, reject) => {
     mainWindow.webContents.print({ silent: false, printBackground: true }, (success, reason) => {
