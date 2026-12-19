@@ -11,10 +11,6 @@ import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
 import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
 import { createDocumentView } from './document-view.js';
-import { removeBackground } from './background-removal.js';
-import { selectObject } from './object-selection.js';
-import { showAiSetup, withAiUi } from './ai-setup.js';
-import { generateImage } from './generative-ai.js';
 import { imageProperties, fileSizeLabel } from './image-properties.js';
 import { drawShape } from './shapes.js';
 import { createCurve, paintCurve as paintCurveDraft } from './curve.js';
@@ -35,7 +31,12 @@ import { showEffect } from './effect-dialog.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
-import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
+// The AI features and the tracer are loaded when first used, so the editor is ready to draw sooner.
+const removeBackground=async(...args)=>(await import('./background-removal.js')).removeBackground(...args);
+const selectObject=async(...args)=>(await import('./object-selection.js')).selectObject(...args);
+const generateImage=async(...args)=>(await import('./generative-ai.js')).generateImage(...args);
+const aiUpscale=async(...args)=>(await import('./sj-upscale.js')).aiUpscale(...args);
+const showAiSetupUi=async()=>{const {showAiSetup,withAiUi}=await import('./ai-setup.js');return withAiUi(()=>showAiSetup());};
 import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
@@ -43,7 +44,6 @@ import { lineArtRegion } from './sj-fill.js';
 import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { createSprigCursor } from './sprig-cursor.js';
 import { placeApplies, settingApplies } from './natural-media.js';
-import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
@@ -891,7 +891,7 @@ const actions={
     if(doc.selection)return;
     doc.pasteCanvas(cutout,{x:Math.round(x),y:Math.round(y)});
   },
-  'ai-setup':()=>withAiUi(()=>showAiSetup()),
+  'ai-setup':showAiSetupUi,
   ...Object.fromEntries(Object.entries(releaseCapabilities.generation).map(([mode, value]) => [value.action, () => generateImage(doc, mode)])),
   new:async()=>{if(await canDiscard()){doc.newDocument();state.name='Untitled';state.project=false;state.format='png';fit();}},
   open:()=>withFileOperation(()=>openDocument(()=>openImageFile({allowProjects:true}))),
@@ -1229,6 +1229,7 @@ async function openBrushEditor(mask=null){
   updateToolState();
 }
 async function openVectorize(){
+  const {VECTORIZE_PARAMS,traceSvg}=await import('./sj-vectorize.js');
   const target=doc.captureEditTarget(),canvas=doc.selection?doc.selectionCanvas():doc.composite();
   const source=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
   // Tracing every change at full size would stall on large pictures, so the preview traces a reduced copy.
