@@ -137,7 +137,13 @@ const contains = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y && i
 /** The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search. */
 function differingRect(a, b, within = null) {
   if (a === b) return null;
-  if (a.areas && !within) return a.areas.reduce((found, area) => union(found, differingRect(a, b, area)), null);
+  if (a.areas && !within) {
+    const { areas } = a, size = area => area.width * area.height, box = areas.reduce(union, null);
+    if (!box) return null;
+    // Every read waits for the graphics card, so areas that fill most of the box around them are read in one go.
+    if (size(box) <= 2 * areas.reduce((sum, area) => sum + size(area), 0)) return differingRect(a, b, box);
+    return areas.reduce((found, area) => union(found, differingRect(a, b, area)), null);
+  }
   const { x: left0, y: top0, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
   let x0 = width, x1 = -1, y0 = -1, y1 = -1;
   // Compare strips to keep comparison scratch memory independent of canvas height.
