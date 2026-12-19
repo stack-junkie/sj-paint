@@ -1,6 +1,6 @@
-// Brush previews for the Brush library. A preview is drawn when its canvas comes on or near the screen
+// Brush previews for the Brush library and the shape Outline menu. A preview is drawn when its canvas comes on or near the screen
 // and stays in that canvas, so showing the same brush again costs nothing.
-import { drawBrushSample } from './sj-brushes.js';
+import { drawBrushPreview } from './brush-preview-draw.js';
 
 /**
  * The bitmap for a preview box given in CSS pixels, or null for a box with no size.
@@ -40,10 +40,11 @@ export function pixelBudget(limit) {
 /**
  * `color()` is the stroke color for the current theme. `budget` caps the bytes of pixels the previews may hold,
  * and `margin` is how far off screen, in CSS pixels, a preview is still drawn.
+ * With `shape` set, a preview is a rectangle outlined with the brush instead of a stroke.
  * Returns `show(list, pairs)` for the canvases now in a scrolling list, each paired with its brush,
  * and `sharpen()` to redraw the ones near the screen after their boxes changed size.
  */
-export function createBrushPreviews({ color, budget = 128 * 2 ** 20, margin = 200 } = {}) {
+export function createBrushPreviews({ color, budget = 128 * 2 ** 20, margin = 200, shape = false } = {}) {
   const kept = pixelBudget(budget);
   // What each canvas is for and what it holds. Brush edits replace the brush object and its card, so old ones go together.
   const states = new WeakMap();
@@ -122,7 +123,7 @@ export function createBrushPreviews({ color, budget = 128 * 2 ** 20, margin = 20
     const canvas = pick();
     if (!canvas) return;
     queue.delete(canvas);
-    const request = { brush: states.get(canvas).brush, color: tint, ...wanted(canvas) };
+    const request = { brush: states.get(canvas).brush, color: tint, shape, ...wanted(canvas) };
     if (worker === undefined) worker = startWorker();
     if (worker) {
       pending = { canvas, request };
@@ -132,7 +133,7 @@ export function createBrushPreviews({ color, budget = 128 * 2 ** 20, margin = 20
     // Without a worker, draw one sample a frame on the page.
     const image = document.createElement('canvas');
     image.width = request.width; image.height = request.height;
-    drawBrushSample(image.getContext('2d'), request.brush, request);
+    drawBrushPreview(image.getContext('2d'), request);
     paint(canvas, request, image);
     schedule();
   }

@@ -1,6 +1,7 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
 import { createBrushPreviews } from './brush-previews.js';
+import { BRUSH_FAMILIES, brushKind } from './brush-types.js';
 import { createBrushLibrary } from './brush-picker-popup.js';
 import appLogo from '../assets/sj-paint.png';
 import { STANDARD_FONTS, bindFontPicker, fontFamilyCss } from './font-catalog.js';
@@ -1185,9 +1186,16 @@ for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
     strip.scrollLeft += e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
   }, { passive: false });
 }
+// The SJ part of the Outline menu: the brushes that lay down paint, by family, with custom brushes last.
+function sjOutlineEntries(){
+  const brushes=sjBrushes().filter(b=>!changesPaint(b)),groups=[...BRUSH_FAMILIES.map(family=>[family,brushes.filter(b=>brushKind(b)?.family===family)]),['Custom',brushes.filter(b=>!brushKind(b))]];
+  return [['','SJ brushes','sj'],...groups.filter(([,list])=>list.length).flatMap(([title,list])=>[['',title],...list.map(b=>[b.label,'outline:sj-'+b.id])])];
+}
+// The menu is built again each time it opens, so this keeps far fewer pixels than the library.
+const outlinePreviews=createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color),shape:true,budget:16*2**20});
 function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
-  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,['','SJ brushes','sj'],...sjBrushes().filter(b=>!changesPaint(b)).map(b=>[b.label,'outline:sj-'+b.id])]:name==='sj'?sjMenuEntries():menus[name];
+  const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,...sjOutlineEntries()]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
   const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
   m.innerHTML=entries.map(item=>{
@@ -1207,10 +1215,8 @@ function showMenu(name,anchor){
     const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
-  if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('.shape-style-preview')){
-    // Some brushes read the canvas back, which is what this context setting is for.
+  if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('button:not(.sj-outline) .shape-style-preview')){
     const style=preview.parentElement.dataset.command.split(':')[1],context=preview.getContext('2d',{willReadFrequently:true}),color=getComputedStyle(m).color;
-    if(style.startsWith('sj-')){drawShape(context,'rectangle',14,8,66,32,{stroke:toHex(color),lineWidth:6,outline:style,outlineBrush:sjBrushes().find(b=>'sj-'+b.id===style),fillStyle:'none'});continue;}
     if(style==='none'){
       context.strokeStyle=color;context.lineWidth=1;context.setLineDash([3,3]);context.strokeRect(12.5,7.5,55,25);context.setLineDash([]);
       context.beginPath();context.moveTo(14,31);context.lineTo(66,9);context.stroke();
@@ -1220,6 +1226,7 @@ function showMenu(name,anchor){
   if(name==='sj')m.setAttribute('aria-label','SJ Paint tools');else if(name==='sj-brushes')m.setAttribute('aria-label','Brush library');else m.removeAttribute('aria-label');
   const search=name==='sj'?installDiscovery(m):null;
   const r=anchor.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(10,Math.min(r.left,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(r.bottom+4,innerHeight-m.offsetHeight-10))+'px';
+  if(name==='outline'){const brushes=new Map(sjBrushes().map(b=>['outline:sj-'+b.id,b]));outlinePreviews.show(m,[...m.querySelectorAll('.sj-outline')].map(b=>[b.querySelector('canvas'),brushes.get(b.dataset.command)]));}
   const first = search ?? (name==='sj-brushes' ? brushLibrary.shown() : m.querySelector('button:not(:disabled)'));
   first?.focus({preventScroll:true});
   first?.scrollIntoView({block:'nearest',inline:'nearest'});

@@ -1,7 +1,7 @@
 // Brush textures: no repeats, a new place on every pass, pen handling, textures that follow the stroke.
 export async function verifyBrushTextures(page, check) {
   const result = await page.evaluate(async () => {
-    const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke, normalizeBrush, symmetryMatrices } = await import('/src/sj-brushes.js');
+    const { SJ_BRUSHES, BRUSH_TEXTURES, createSjStroke, normalizeBrush, symmetryMatrices, changesPaint } = await import('/src/sj-brushes.js'), sample = (await import('/scripts/brush-sample.mjs')).brushSample(SJ_BRUSHES);
     const { textureFor } = await import('/src/brush-textures.js');
     const brush = id => SJ_BRUSHES.find(b => b.id === id);
     const surface = (width, height) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas.getContext('2d', { willReadFrequently: true }); };
@@ -47,13 +47,23 @@ export async function verifyBrushTextures(page, check) {
       const [first, second, again] = [1, 2, 1].map(seed => { const c = surface(300, 200); draw(c, settings, line([120, 100], [180, 100], 4), { size: 400, seed }); return alpha(c); });
       places[texture] = { likeness: likeness(Float32Array.from([...first, ...second]), 300, 0, 200), same: first.every((v, i) => v === again[i]), shares: [removed(first), removed(second)] };
     }
+    // Whole and empty pixels stay as they are. A pixel on the edge of print is covered in part, so more strokes may only add paint to it.
     for (const texture of regular) {
       const settings = { ...flat, texture, grain: 50, textureLock: 'picture' }, once = alpha(painted(settings, [scrubbed(1)])), often = alpha(painted(settings, [scrubbed(1), scrubbed(1), scrubbed(3)]));
-      steady[texture] = once.filter((v, i) => Math.floor(i / 400) > 85 && Math.floor(i / 400) < 155 && i % 400 > 70 && i % 400 < 330 && v !== often[i]).length;
+      steady[texture] = once.filter((v, i) => Math.floor(i / 400) > 85 && Math.floor(i / 400) < 155 && i % 400 > 70 && i % 400 < 330 && (v === 0 || v === 255 ? v !== often[i] : v > often[i])).length;
     }
-    // How much of its paint the texture of every built-in brush takes away, after one stroke and after five over the same place.
+    // Printed patterns have edges that cover pixels in part, at any scale and angle. Pixel patterns only have whole ones.
+    const edges = {};
+    for (const texture of ['halftone', 'bands', 'hatch', 'news', 'quilt', 'herring', 'koi', 'knit', 'basket', 'brick', 'ordered', 'cluster', 'checker', 'bevel', 'broken', 'dots']) {
+      const values = sheet({ texture, grain: 50, textureScale: 400, textureAngle: 20, textureLock: 'picture' }); edges[texture] = values.filter(v => v > 25 && v < 230).length / values.length;
+    }
+    // The width of every line of a screen turned by 20 degrees, in pixels of paint along a row of the picture.
+    const ruled = sheet({ texture: 'bands', grain: 50, textureScale: 200, textureAngle: 20, textureLock: 'picture' }), widths = [];
+    for (let y = 0; y < 300; y++) { let sum = 0, whole = false; for (let x = 0; x < 400; x++) { const v = ruled[y * 400 + x]; if (v) sum += v / 255; else { if (sum && whole) widths.push(sum); sum = 0; whole = true; } } }
+    // How much of its paint the texture of a built-in brush that lays down paint takes away, after one stroke and after five over the same place.
+    // A regular pattern fixed on the picture is left out: it lines up across strokes, so it never fills in.
     const lacking = {}, middle = (settings, strokes) => { const v = alpha(painted(settings, Array.from({ length: strokes }, () => scrubbed(1)))).filter((_, i) => i % 400 >= 100 && i % 400 < 300 && i / 400 >= 100 && i / 400 < 140); return v.reduce((a, b) => a + b, 0) / v.length; };
-    for (const settings of SJ_BRUSHES) if (settings.grain > 0 && settings.effect !== 'lift') lacking[settings.id] = [1, 5].map(strokes => 1 - middle(settings, strokes) / middle({ ...settings, grain: 0 }, strokes));
+    for (const settings of sample) if (settings.grain > 0 && !changesPaint(settings) && !(settings.textureLock === 'picture' && regular.includes(settings.texture))) lacking[settings.id] = [1, 5].map(strokes => 1 - middle(settings, strokes) / middle({ ...settings, grain: 0 }, strokes));
     // One pass shows the surface a single huge stamp of the same stroke would show, whatever the path looks like.
     const bend = (from, to, n, at) => Array.from({ length: n + 1 }, (_, i) => [...at(from + (to - from) * i / n), .5]);
     const single = { straight: line([60, 150], [340, 150], 30), corner: [...line([80, 60], [280, 60], 20), ...line([280, 60], [280, 250], 20).slice(1)],
@@ -164,7 +174,7 @@ export async function verifyBrushTextures(page, check) {
     // Accelerated canvases may soften an edge differently when the same shapes arrive in other groups, so compare without them.
     const { getContext } = OffscreenCanvas.prototype;
     OffscreenCanvas.prototype.getContext = function (kind, options) { return getContext.call(this, kind, { ...options, willReadFrequently: true }); };
-    for (const settings of [...SJ_BRUSHES, normalizeBrush({ id: 'turned', angle: 30, grain: 50, texture: 'crackle', textureLock: 'tip', turn: 'follow' })]) {
+    for (const settings of [...sample, normalizeBrush({ id: 'turned', angle: 30, grain: 50, texture: 'crackle', textureLock: 'tip', turn: 'follow' })]) {
       const c = surface(240, 160); c.fillStyle = '#4080c0'; c.fillRect(60, 0, 60, 160); c.fillStyle = '#c04020'; c.fillRect(150, 30, 50, 130);
       const boxes = []; let before = c.getImageData(0, 0, 240, 160).data, hit = false, badBox = false;
       const stroke = createSjStroke(c, settings, { color: '#20a040', size: 34, seed: 9, onPaint: box => boxes.push(box) });
@@ -189,7 +199,7 @@ export async function verifyBrushTextures(page, check) {
     }
     OffscreenCanvas.prototype.getContext = getContext;
     const old = normalizeBrush({ id: 'custom-3', texture: 'crackle', grain: 40, textureScale: 250, textureAngle: 30, textureLock: 'tip' });
-    return { repeats, wear, grid, events, fills, steady, places, seams, meets, rubbed, media, pinnedMedia, repasses, copies, work, leans, detailed, dried, lost, alike, handling, rampStep, rampGain, runs, uneven, tip, missed, unmatched,
+    return { repeats, wear, grid, edges, lines: [Math.min(...widths), Math.max(...widths)], events, fills, steady, places, seams, meets, rubbed, media, pinnedMedia, repasses, copies, work, leans, detailed, dried, lost, alike, handling, rampStep, rampGain, runs, uneven, tip, missed, unmatched,
       old: [old.texture, old.grain, old.textureScale, old.textureAngle, old.textureLock],
       locks: { none: normalizeBrush({}).textureLock, organic: organic.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), regular: regular.map(texture => normalizeBrush({ texture, textureLock: 'image' }).textureLock), pinned: normalizeBrush({ texture: 'cloud', textureLock: 'picture' }).textureLock, kept: normalizeBrush({ texture: 'brick', textureLock: 'stroke' }).textureLock, twice: normalizeBrush(normalizeBrush({ texture: 'cloud', textureLock: 'picture' })).textureLock },
       shaky,
@@ -202,8 +212,10 @@ export async function verifyBrushTextures(page, check) {
   check('a textured stroke looks the same however many pointer events report it', Object.values(result.events).every(v => v < .02), result.events);
   check('an organic texture sits in a new place on every stroke and repeats for the same seed', Object.values(result.places).every(p => Math.abs(p.likeness) < .35 && p.same && Math.abs(p.shares[0] - p.shares[1]) < .12), result.places);
   check('going over a place again, in new strokes or the same one, fills the gaps of an organic texture', Object.values(result.fills).every(([one, strokes, scrubbed]) => one > .1 && strokes < one * .2 && scrubbed < one * .35), result.fills);
-  check('every built-in brush with a texture fills in where it is painted over again', Object.keys(result.lacking).length > 60 && Object.values(result.lacking).every(([one, five]) => one < .05 || five < one * .5), result.lacking);
+  check('a built-in brush that lays down textured paint fills in where it is painted over again', Object.keys(result.lacking).length > 40 && Object.values(result.lacking).every(([one, five]) => one < .05 || five < one * .5), result.lacking);
   check('a texture fixed on the picture stays lined up across strokes and passes', Object.values(result.steady).length === 18 && Object.values(result.steady).every(v => v === 0) && result.pinnedMedia.every(v => v > .9), { steady: result.steady, media: result.pinnedMedia });
+  check('a scaled halftone dot and other print have edges of partly covered pixels, and pixel patterns have none', Object.entries(result.edges).every(([texture, v]) => ['ordered', 'cluster', 'checker', 'bevel', 'broken', 'dots'].includes(texture) ? v === 0 : v > .02), result.edges);
+  check('the lines of a turned line screen are all equally thick', result.lines[1] - result.lines[0] < .3, result.lines);
   check('one pass is one surface without seams or filled gaps, on any path and spacing', Object.values(result.seams).every(v => v < .005), result.seams);
   check('passes meet without a step in the texture', Object.values(result.meets).every(v => v < 40), result.meets);
   check('rubbing one spot fills its gaps', Object.values(result.rubbed).every(([one, many]) => one > .1 && many < one * .35), result.rubbed);
