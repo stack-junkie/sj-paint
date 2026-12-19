@@ -401,6 +401,13 @@ function flood(values, value, width, height, seed) {
   }
   return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
+/** Give the pixels of RGBA `after` the transparency they have in `before`, and their old color where one of the two shows none. */
+function keepAlpha(before, after) {
+  for (let i = 0; i < after.length; i += 4) {
+    if (!after[i + 3] || !before[i + 3]) { after[i] = before[i]; after[i + 1] = before[i + 1]; after[i + 2] = before[i + 2]; }
+    after[i + 3] = before[i + 3];
+  }
+}
 /** Set the pixels of a mask to `value`. Returns the bounds of those that changed, or null. */
 function paintMask(values, mask, value, width, height) {
   let x0 = width, x1 = -1, y0 = -1, y1 = -1;
@@ -677,7 +684,7 @@ export class PaintDocument extends EventTarget {
     if (this._transaction || this.selection || this._selectionSession) { this.begin(label, { paint: true }); return createKeptPixels(canvas, options); }
     this._open(label, { paint: true });
     const kept = createKeptPixels(canvas, options), { before } = this._transaction;
-    Object.assign(this._transaction, { outside: true, kept });
+    Object.assign(this._transaction, { outside: true, kept, still: options?.still });
     this._touch(canvas); this._forget(canvas);
     for (const held of before.layers) for (const key of SURFACES) if (held[key] === canvas) held[key] = kept;
     return kept;
@@ -772,11 +779,8 @@ export class PaintDocument extends EventTarget {
     const changed = differing(base, layer.canvas);
     if (!changed) return;
     const { x, y, width, height } = changed, ctx = context(this._writable(layer, 'canvas', changed));
-    const before = readSurface(base, x, y, width, height).data, image = ctx.getImageData(x, y, width, height), after = image.data;
-    for (let i = 0; i < after.length; i += 4) {
-      if (!after[i + 3] || !before[i + 3]) { after[i] = before[i]; after[i + 1] = before[i + 1]; after[i + 2] = before[i + 2]; }
-      after[i + 3] = before[i + 3];
-    }
+    const image = ctx.getImageData(x, y, width, height);
+    keepAlpha(readSurface(base, x, y, width, height).data, image.data);
     ctx.putImageData(image, x, y);
   }
   /** The layer a clipped layer is clipped to: the nearest layer below that is not itself clipped. */
@@ -932,11 +936,13 @@ export class PaintDocument extends EventTarget {
   }
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
-    const canvas = createCanvas(this.width, this.height), held = this._compositeScratch;
+    const canvas = createCanvas(this.width, this.height), held = { _compositeScratch: this._compositeScratch, _maskScratch: this._maskScratch }, owner = this._scratchLayer;
+    Object.assign(this, { _compositeScratch: undefined, _maskScratch: undefined });
     try { this.renderTo(context(canvas), { includeSelection, onlyActive }); }
     finally {
-      // Keep the scratch surface of the display. One made for this copy has the size of the document, so free it.
-      if (this._compositeScratch !== held) { this._compositeScratch.width = this._compositeScratch.height = 0; this._compositeScratch = held; }
+      // Keep the scratch surfaces of the display. One made for this copy has the size of the document, so free it.
+      for (const name of Object.keys(held)) if (this[name]) this[name].width = this[name].height = 0;
+      Object.assign(this, held, { _scratchLayer: owner });
     }
     return canvas;
   }
@@ -945,6 +951,8 @@ export class PaintDocument extends EventTarget {
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
+   * `layerPreview` draws more on one layer with its `paint`, inside its `box`: { left, top, right, bottom }, null when
+   * that is not known.
    * `drag` is a caller-owned object that keeps the surfaces of one `selectionDrag` from frame to frame. `count` renders
    * only that many of the lowest layers.
    * Returns the canvas pixels drawn as { x, y, width, height }, or null when the region is out of sight.
@@ -966,6 +974,10 @@ export class PaintDocument extends EventTarget {
     const place = target => target.setTransform(scale, 0, 0, scale, -x, -y);
     const still = part && drag ? this._stillSurfaces(drag, part, place) : null;
     const frameCanvas = part ? createCanvas : createFrameCanvas;
+    // The graphics card keeps what it was sent until that changes, and is always sent a whole surface. So of a surface that
+    // changes from frame to frame it gets the region as a surface of its own.
+    const apart = region && !part && !drag && !ctx.getContextAttributes().willReadFrequently, { kept, still: inMemory } = this._transaction ?? {};
+    const changes = surface => inMemory && surface === kept?.canvas || surface === this._compositeScratch || surface === this._maskScratch;
     const paintReduced = (target, surface, draw) => {
       place(target);
       if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
@@ -976,7 +988,54 @@ export class PaintDocument extends EventTarget {
     };
     const paintSurface = (target, surface) => {
       if (still) { target.resetTransform(); target.drawImage(still.shown(surface), 0, 0); }
+      else if (apart && changes(surface)) {
+        const piece = createCanvas(drawn.width, drawn.height);
+        context(piece).drawImage(surface, -drawn.x, -drawn.y);
+        target.resetTransform(); target.drawImage(piece, drawn.x, drawn.y);
+        piece.width = piece.height = 0;
+      }
       else paintReduced(target, surface, to => to.drawImage(surface, 0, 0));
+    };
+    const selectionOn = layer => includeSelection && this.selection?.layerId === layer.id ? this.selection : null;
+    const previewOn = layer => layerPreview?.layerId === layer.id ? layerPreview : null;
+    const temporary = layer => layer && (previewOn(layer) || selectionOn(layer) || this._lockedBase(layer));
+    /**
+     * A scratch surface for a layer. What is drawn on a layer comes out smoothed like on the layer itself only when both are
+     * in main memory or both on the graphics card. Drawing the layer takes the scratch surface where the layer is, and it
+     * stays there, so each layer with temporary content gets a new one. Other layers share a second one.
+     */
+    const scratchFor = layer => {
+      const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name];
+      if (drag) return drag[own || !temporary(this._clipBase(layer)) ? 'scratch' : 'second'] ??= frameCanvas(width, height);
+      if (held?.width === width && held.height === height && (!own || this._scratchLayer === layer.canvas)) return held;
+      if (held) held.width = held.height = 0;
+      if (own) this._scratchLayer = layer.canvas;
+      return this[name] = createCanvas(width, height);
+    };
+    /** Draw a layer on an empty surface as it is now, with its mask applied. */
+    const paintContent = (scratch, layer) => {
+      const selection = selectionOn(layer), preview = previewOn(layer), lockBase = this._lockedBase(layer);
+      scratch.resetTransform();
+      // Clipping a rotated selection changes how its edges are smoothed, so temporary content is drawn whole. Where the
+      // canvas holds part of the document, its sides clip the selection already, and a drag may clip it further.
+      const wholly = preview || selection && !(part && drag);
+      if (wholly) scratch.save();
+      limit(scratch);
+      scratch.globalAlpha = 1;
+      scratch.globalCompositeOperation = 'source-over';
+      scratch.clearRect(0, 0, width, height);
+      paintSurface(scratch, layer.canvas);
+      if (wholly) scratch.restore();
+      if (selection) {
+        const source = still ? still.lighter(selection, scale) : selection;
+        paintReduced(scratch, source.canvas, to => paintSelection(to, source));
+      }
+      place(scratch);
+      if (preview) preview.paint(scratch);
+      if (wholly) { scratch.resetTransform(); limit(scratch); }
+      if (lockBase) this._showLocked(scratch, lockBase, layer.canvas, preview, drawn, { x, y, scale }, paintReduced);
+      scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-out';
+      if (layer.mask) paintSurface(scratch, layer.mask);
     };
     ctx.save();
     try {
@@ -1001,57 +1060,61 @@ export class PaintDocument extends EventTarget {
         ctx.globalAlpha = this.layerOpacity(layer);
         // A layer shown alone has nothing below it to blend with.
         ctx.globalCompositeOperation = onlyActive ? 'source-over' : blendOperation(layer.blend);
-        const selection = includeSelection && this.selection?.layerId === layer.id ? this.selection : null;
-        const preview = layerPreview?.layerId === layer.id ? layerPreview : null;
-        const lockBase = this._lockedBase(layer), clipBase = onlyActive ? null : this._clipBase(layer);
+        const clipBase = onlyActive ? null : this._clipBase(layer);
         if (clipBase && !this.layerShown(clipBase)) continue;
-        if (preview || selection || lockBase || clipBase || layer.mask) {
+        if (temporary(layer) || clipBase || layer.mask) {
           // Rasterize temporary content within its layer before compositing.
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
-          // Share one scratch surface between selections and pending shape previews.
-          if (drag) drag.scratch ??= frameCanvas(width, height);
-          else if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
-            this._compositeScratch = createCanvas(width, height);
-          }
-          const combined = drag ? drag.scratch : this._compositeScratch;
-          const scratch = combined.getContext('2d');
+          const combined = scratchFor(layer), scratch = combined.getContext('2d');
           scratch.save();
           try {
-            scratch.resetTransform();
-            // Clipping a rotated selection changes how its edges are smoothed, so temporary content is drawn whole. Where the
-            // canvas holds part of the document, its sides clip the selection already, and a drag may clip it further.
-            const wholly = preview || selection && !(part && drag);
-            if (wholly) scratch.save();
-            limit(scratch);
+            paintContent(scratch, layer);
             scratch.globalAlpha = 1;
-            scratch.globalCompositeOperation = 'source-over';
-            scratch.clearRect(0, 0, width, height);
-            paintSurface(scratch, layer.canvas);
-            if (wholly) scratch.restore();
-            if (selection) {
-              const source = still ? still.lighter(selection, scale) : selection;
-              paintReduced(scratch, source.canvas, to => paintSelection(to, source));
+            if (temporary(clipBase)) {
+              // That layer lies below this one, so its scratch surface still has what was shown of it.
+              scratch.resetTransform(); scratch.globalCompositeOperation = 'destination-in'; scratch.drawImage(scratchFor(clipBase), 0, 0);
+            } else if (clipBase) {
+              scratch.globalCompositeOperation = 'destination-in'; paintSurface(scratch, clipBase.canvas);
+              scratch.globalCompositeOperation = 'destination-out';
+              if (clipBase.mask) paintSurface(scratch, clipBase.mask);
             }
-            place(scratch);
-            if (preview) preview.paint(scratch);
-            if (wholly) { scratch.resetTransform(); limit(scratch); }
-            scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
-            if (lockBase?.picture) this._paintKept(scratch, lockBase, layer.canvas, drawn, { x, y, scale }, paintReduced);
-            else if (lockBase) paintSurface(scratch, lockBase);
-            if (clipBase) paintSurface(scratch, clipBase.canvas);
-            scratch.globalCompositeOperation = 'destination-out';
-            if (layer.mask) paintSurface(scratch, layer.mask);
-            if (clipBase?.mask) paintSurface(scratch, clipBase.mask);
           } finally { scratch.restore(); }
           ctx.resetTransform();
-          ctx.drawImage(combined, 0, 0);
+          if (apart) paintSurface(ctx, combined); else ctx.drawImage(combined, 0, 0);
         } else {
           paintSurface(ctx, layer.canvas);
         }
       }
-    } finally { ctx.restore(); }
+    } finally {
+      ctx.restore();
+      // A brush outline can have taken the scratch surface to the graphics card, where the layer may not be.
+      if (layerPreview?.box === null) this._scratchLayer = null;
+    }
     return drawn;
+  }
+  /** Give the layer on `target` the transparency it has in `base`, the way `_applyAlphaLock` does when the open edit ends. */
+  _showLocked(target, base, live, preview, drawn, { x, y, scale }, paintReduced) {
+    let area = drawn;
+    // Kept pixels and a preview say where the layer differs from what it was.
+    if (base.areas && (!preview || preview.box)) {
+      const changed = base.areas.reduce(union, preview ? this._pixelRect(preview.box) : null), reach = scale < 1 ? 2 : 0;
+      if (!changed) return;
+      const left = Math.max(drawn.x, Math.floor(changed.x * scale) - reach - x), top = Math.max(drawn.y, Math.floor(changed.y * scale) - reach - y);
+      area = { x: left, y: top, width: Math.min(drawn.x + drawn.width, Math.ceil((changed.x + changed.width) * scale) + reach - x) - left, height: Math.min(drawn.y + drawn.height, Math.ceil((changed.y + changed.height) * scale) + reach - y) - top };
+    }
+    const { x: left, y: top, width, height } = area;
+    if (width < 1 || height < 1) return;
+    let before;
+    if (scale === 1) before = readSurface(base, left + x, top + y, width, height).data;
+    else {
+      const { canvas } = target, old = createCanvas(canvas.width, canvas.height), ctx = context(old);
+      if (base.picture) this._paintKept(ctx, base, live, area, { x, y, scale }, paintReduced); else paintReduced(ctx, base, to => to.drawImage(base, 0, 0));
+      before = ctx.getImageData(left, top, width, height).data; old.width = old.height = 0;
+    }
+    const image = target.getImageData(left, top, width, height);
+    keepAlpha(before, image.data);
+    target.putImageData(image, left, top);
   }
   /** Draw what a layer looked like before a stroke: the old pixels around what is painted by now, and the layer itself elsewhere. */
   _paintKept(target, kept, live, drawn, { x, y, scale }, paintReduced) {
@@ -1814,6 +1877,17 @@ export class PaintDocument extends EventTarget {
     if (!this.selection) return null;
     const { x, y, width, height } = selectionReach(this.selection, this);
     return { left: x, top: y, right: x + width, bottom: y + height };
+  }
+  /**
+   * Everything that decides how the picture looks besides the place, size and angle of the floating selection, as a list of
+   * values. The picture did not change otherwise while it stays equal. Null without a selection, and while code outside the engine may write.
+   */
+  get restingPicture() {
+    if (!this.selection || this._transaction?.outside) return null;
+    const surface = canvas => [canvas, canvas && (this._surfaceVersions.get(canvas) ?? 0)];
+    return [this.width, this.height, this.background, this.selection.canvas, this.selection.layerId,
+      ...this.groups.flatMap(({ id, visible, opacity }) => [id, visible, opacity]),
+      ...this.layers.flatMap(({ id, visible, opacity, blend, clip, group, canvas, mask }) => [id, visible, opacity, blend, clip, group, ...surface(canvas), ...surface(mask)])];
   }
   beginSelectionTransform(hit, point) {
     if (!this.selection || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite) ||

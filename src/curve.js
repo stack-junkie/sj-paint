@@ -1,4 +1,4 @@
-import { drawShape } from './shapes.js';
+import { drawShape, shapeBox } from './shapes.js';
 
 /** Initial endpoint constraints become document geometry before bending begins. */
 export function createCurve(start, end, { constrain = false } = {}) {
@@ -15,11 +15,14 @@ export function createCurve(start, end, { constrain = false } = {}) {
   return { start, end, controls: [] };
 }
 
-/** Held, released and accepted curves use the same geometry and raster path. */
-export function paintCurve(context, curve, options = {}) {
+function curveShape(curve, options) {
   const controls = [...curve.controls];
   if (controls.length < 2 && curve.hover) controls.push(curve.hover);
-  drawShape(context, controls.length ? 'curve' : 'line', ...curve.start, ...curve.end, {
+  return [controls.length ? 'curve' : 'line', ...curve.start, ...curve.end, {
     ...options, constrain: false, controlPoints: controls.map(([x, y]) => ({ x, y })),
-  });
+  }];
 }
+/** Held, released and accepted curves use the same geometry and raster path. */
+export function paintCurve(context, curve, options = {}) { drawShape(context, ...curveShape(curve, options)); }
+/** A box around the pixels of a curve, or null when that is not known. See `shapeBox`. */
+export const curveBox = (curve, options = {}) => shapeBox(...curveShape(curve, options));
