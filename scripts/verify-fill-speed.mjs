@@ -253,6 +253,7 @@ export async function verifyFillSpeed(page, check) {
     await ended(); Object.assign(fresh, await page.evaluate(() => { const d = paintApp.doc; return { size: [d.width, d.height], steps: d.history.labels.length, selection: Boolean(d.selection), dirty: d.dirty }; }));
     check('a new document ends a search and stays as it is', fresh.open && fresh.size.join() === '40,30' && !fresh.steps && !fresh.selection && !fresh.dirty, fresh);
   } finally {
-    await page.evaluate(async ({ project, state }) => { await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.setZoom(state.zoom); paintApp.doc.markSaved(); }, initial);
+    // The scripted clicks have no pointer to capture. The suites after this one do.
+    await page.evaluate(async ({ project, state }) => { delete document.querySelector('#overlay').setPointerCapture; for (const name of ['largeState', 'clickLarge', 'searching', 'readFailed']) delete window[name]; await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.setZoom(state.zoom); paintApp.doc.markSaved(); }, initial);
   }
 }
