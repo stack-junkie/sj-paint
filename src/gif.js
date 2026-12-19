@@ -1,5 +1,6 @@
 // Independent GIF89a encoder: adaptive palette, one frame, binary transparency.
 // https://www.w3.org/Graphics/GIF/spec-gif89a.txt (color tables and Appendix F).
+import { describeBytes } from './engine.js';
 // Palette work is bounded to 32768 histogram bins and 256 colors; LZW retains
 // at most 4096 entries. Hidden RGB never participates in palette construction.
 const rgbKey = (pixels, offset) => pixels[offset] * 65536 + pixels[offset + 1] * 256 + pixels[offset + 2];
@@ -92,7 +93,7 @@ export function writeGif({ width, height, rgba }, maximumBytes) {
   const colorBits = Math.max(1, Math.ceil(Math.log2(colors.length))), minimumCodeSize = Math.max(2, colorBits);
   const parts = []; let chunk = new Uint8Array(16384), position = 0, length = 0;
   const byte = value => {
-    if (++length > maximumBytes) throw new Error('The GIF exceeds the 64 MiB file limit.');
+    if (++length > maximumBytes) throw new Error(`The GIF exceeds the ${describeBytes(maximumBytes)} file limit.`);
     if (position === chunk.length) { parts.push(chunk); chunk = new Uint8Array(16384); position = 0; }
     chunk[position++] = value;
   };

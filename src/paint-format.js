@@ -1,4 +1,4 @@
-import { PAINT_LIMITS, assertDocumentBudget } from './engine.js';
+import { PAINT_LIMITS, assertDocumentBudget, describeBytes } from './engine.js';
 import { normalizeResolution, readTiffMetadata, writeExifResolution } from './image-metadata.js';
 
 // Independent implementation of the subset observed in owned Paint 11.2605.81.0
@@ -6,7 +6,7 @@ import { normalizeResolution, readTiffMetadata, writeExifResolution } from './im
 // No third-party source is included. This is not a general HEIF reader. Exif
 // physical resolution is retained; unrelated Exif fields are not preserved.
 // Layer arrays are bottom-to-top; background is straight RGBA8, separate from pixels.
-const MAX_FILE = PAINT_LIMITS.maxEncodedProjectBytes;
+const MAX_FILE = PAINT_LIMITS.maxFileBytes;
 const MAX_ITEMS = PAINT_LIMITS.maxLayers + 2;
 const MAX_BOXES = MAX_ITEMS * 16;
 const encoder = new TextEncoder();
@@ -165,7 +165,7 @@ function imageProperties(properties, associations, itemId, layer) {
 /** Decode the observed full-canvas, visible, full-opacity .paint profile. */
 export async function readPaint(input, { inflate } = {}) {
   const bytes = bytesOf(input);
-  check(bytes.length > 0 && bytes.length <= MAX_FILE, 'file exceeds the encoded project limit');
+  check(bytes.length > 0 && bytes.length <= MAX_FILE, `file exceeds the ${describeBytes(MAX_FILE)} project limit`);
   const parse = parser(bytes), top = parse(0, bytes.length);
   only(top, ['ftyp', 'meta', 'free', 'mdat']);
   const ftyp = new Cursor(one(top, 'ftyp').data), major = ftyp.text(4); ftyp.uint(4);
@@ -366,7 +366,7 @@ export async function writePaint(document, { deflate, resolution = document?.res
   for (let index = 0; index < layers.length; index++) compressed.push(new Uint8Array(0));
   const headerLength = ftyp.length + makeMeta(0).length + free.length + 8;
   const overhead = headerLength + (exif?.length ?? 0);
-  check(overhead < MAX_FILE, 'project metadata exceeds the file limit');
+  check(overhead < MAX_FILE, `project metadata exceeds the ${describeBytes(MAX_FILE)} file limit`);
   for (let index = 0; index < pixels.length; index++) {
     const bgra = new Uint8Array(pixels[index].length), rgba = pixels[index];
     for (let pixel = 0; pixel < rgba.length; pixel += 4) {

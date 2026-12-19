@@ -12,6 +12,8 @@ export const PAINT_LIMITS = Object.freeze({
   maxDocumentBytes: MEMORY_GIB / 4 * 1024 ** 3, historyBytes: MEMORY_GIB / 32 * 1024 ** 3,
   maxEncodedProjectBytes: 500 * 1024 * 1024, maxFileBytes: 1024 ** 3,
 });
+// A byte count for messages that name a limit: 1 GiB, 500 MiB.
+export const describeBytes = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(2)} GiB` : `${+(bytes / 1024 ** 2).toFixed(2)} MiB`;
 export const DEFAULT_DOCUMENT_SIZE = Object.freeze({ width: 1152, height: 648 });
 // Native Paint 11.2605.81.0 ICommandHost.GetDefaultDimensions uses MULSS
 // with float32 0.6, then truncates. Properties owns when to request this size.
@@ -40,7 +42,7 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   if (!Number.isInteger(layerCount) || layerCount < 1 || layerCount > MAX_LAYERS ||
       !Number.isSafeInteger(selectionPixels) || selectionPixels < 0 ||
       w * h * layerCount * 4 + selectionPixels * 5 > PAINT_LIMITS.maxDocumentBytes) {
-    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1024 ** 3} GiB document pixel limit.`);
+    throw new RangeError(`The combined layers and floating selection exceed the ${describeBytes(PAINT_LIMITS.maxDocumentBytes)} document pixel limit.`);
   }
   return [w, h];
 }
@@ -1661,6 +1663,20 @@ export class PaintDocument extends EventTarget {
     });
     this._publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups: data.groups });
   }
+  /**
+   * Open a decoded picture as a one-layer document, using its canvas as the layer. Nothing is encoded or copied unless the
+   * canvas was made without the engine's read-back setting. Pass the edit target captured before decoding to refuse the
+   * open when the drawing changed meanwhile.
+   */
+  loadPicture({ canvas, resolution }, target) {
+    if (!canvas || typeof canvas.getContext !== 'function') throw new TypeError('A picture needs a canvas.');
+    const [width, height] = dimensions(canvas.width, canvas.height);
+    assertDocumentBudget(width, height, 1);
+    if (target !== undefined && !this.matchesEditTarget(target)) throw new Error('Open canceled because the drawing changed while the picture was decoding.');
+    const surface = context(canvas).getContextAttributes?.().willReadFrequently === true ? canvas : copy(canvas);
+    this._publishLoaded({ width, height, background: null, resolution: normalizeResolution(resolution), activeLayerId: 'imported',
+      layers: [{ id: 'imported', name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: surface }] });
+  }
   async load(data) {
     const target = this.captureEditTarget();
     const ensureCurrent = () => {
@@ -1677,12 +1693,12 @@ export class PaintDocument extends EventTarget {
     for (const layer of data.layers) {
       if (typeof layer.png !== 'string' || !layer.png.startsWith('data:image/png;base64,')) throw new Error('Invalid project layer PNG.');
       encodedBytes += layer.png.length;
-      if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
+      if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError(`Encoded project layers exceed the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} input limit.`);
       checkPngDimensions(layer.png, width, height);
       if (layer.mask !== undefined) {
         if (typeof layer.mask !== 'string' || !layer.mask.startsWith('data:image/png;base64,')) throw new Error('Invalid project layer mask.');
         encodedBytes += layer.mask.length;
-        if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
+        if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError(`Encoded project layers exceed the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} input limit.`);
         checkPngDimensions(layer.mask, width, height);
       }
     }

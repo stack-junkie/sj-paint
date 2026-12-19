@@ -6,6 +6,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { readTiff, writeTiff, writeTiffAsync } from '../src/tiff.js';
 import { exportTiff, exportTiffAsync, saveImageFile } from '../src/files.js';
 import { readPaint } from '../src/paint-format.js';
+import { PAINT_LIMITS, describeBytes } from '../src/engine.js';
 import { independentTiffFixtures, malformedTiffFixtures } from './tiff-fixtures.mjs';
 
 const pixels = Uint8Array.from([255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 128, 1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255]);
@@ -361,18 +362,21 @@ test('cooperative TIFF save propagates codec and destination failures without re
 
 test('TIFF encoder rejects invalid dimensions, buffers and unsupported options', () => {
   const valid = { width: 3, height: 2, rgba: pixels, resolution: { xDpi: null, yDpi: null } };
-  for (const width of [0, -1, 1.5, NaN, 16385]) assert.throws(() => writeTiff({ ...valid, width }), /dimensions/);
-  assert.throws(() => writeTiff({ ...valid, width: 16384, height: 16384 }), /dimensions/);
+  for (const width of [0, -1, 1.5, NaN, PAINT_LIMITS.maxDimension + 1]) assert.throws(() => writeTiff({ ...valid, width }), /dimensions/);
+  // One column past a square of the largest area, each side within its own limit.
+  const side = Math.ceil(Math.sqrt(PAINT_LIMITS.maxPixels));
+  assert.throws(() => writeTiff({ ...valid, width: side + 1, height: side }), /dimensions/);
   assert.throws(() => writeTiff({ ...valid, rgba: pixels.subarray(1) }), /pixel length/);
   assert.throws(() => writeTiff(valid, { compression: 'zip' }), /compression/);
 });
 
 test('TIFF encoder enforces the encoded budget for uncompressed and expanding cooperative LZW output', async () => {
-  const width = 4096, height = 4096, rgba = new Uint8Array(width * height * 4);
-  assert.throws(() => writeTiff({ width, height, rgba }, { compression: 'none' }), /file limit/);
+  // A call can lower the limit, so the budget is checked without a gigabyte of pixels.
+  const width = 4096, height = 4096, rgba = new Uint8Array(width * height * 4), maxBytes = 64 * 1024 * 1024;
+  assert.throws(() => writeTiff({ width, height, rgba }, { compression: 'none', maxBytes }), new RegExp(`${describeBytes(maxBytes)} file limit`));
   const strip = noise(65536);
   for (let offset = 0; offset < rgba.length; offset += strip.length) rgba.set(strip, offset);
-  await assert.rejects(writeTiffAsync({ width, height, rgba }), /file limit/);
+  await assert.rejects(writeTiffAsync({ width, height, rgba }, { maxBytes }), /file limit/);
 });
 
 test('RGB expands alpha and all eight orientations map asymmetric pixels correctly', async () => {
@@ -443,7 +447,8 @@ test('malformed tag counts, types, strip ranges, overlap and duplicate tags fail
 
 test('dimension limits are enforced before allocating or inflating pixels', async () => {
   const bytes = fixture({ compression: 8 }); let calls = 0;
-  for (const invalid of [change(bytes, 256, 8, 0), change(bytes, 256, 8, 16385), change(change(bytes, 256, 8, 16384), 257, 8, 16384)]) {
+  const side = Math.ceil(Math.sqrt(PAINT_LIMITS.maxPixels));
+  for (const invalid of [change(bytes, 256, 8, 0), change(bytes, 256, 8, PAINT_LIMITS.maxDimension + 1), change(change(bytes, 256, 8, side + 1), 257, 8, side)]) {
     await assert.rejects(readTiff(invalid, { inflate: () => { calls++; throw new Error('unexpected inflate'); } }), /dimensions/);
   }
   assert.equal(calls, 0);

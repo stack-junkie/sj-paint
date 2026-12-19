@@ -4,7 +4,7 @@ import { readNativeFixture } from './native-fixtures.mjs';
 import { createHash } from 'node:crypto';
 import { deflateRawSync, deflateSync, inflateRawSync } from 'node:zlib';
 import { readPaint, writePaint } from '../src/paint-format.js';
-import { PAINT_LIMITS } from '../src/engine.js';
+import { PAINT_LIMITS, describeBytes } from '../src/engine.js';
 
 // Owned native fixtures are deliberately kept outside source control. Tests of
 // generated documents and malformed inputs always run; fixture checks report skips.
@@ -106,7 +106,7 @@ test('writer rejects lossy or unrepresented document states', async () => {
 
 test('oversized UTF-8 names fail before TextEncoder allocation', async () => {
   const invalid = doc();
-  invalid.layers[0].name = '\u0800'.repeat(Math.floor(PAINT_LIMITS.maxEncodedProjectBytes / 3) + 1);
+  invalid.layers[0].name = '\u0800'.repeat(Math.floor(PAINT_LIMITS.maxFileBytes / 3) + 1);
   const encode = TextEncoder.prototype.encode;
   let attemptedOversizedEncoding = false;
   try {
@@ -175,10 +175,13 @@ test('unknown properties and boxes fail instead of discarding possible layer sem
 });
 
 test('dimension and aggregate layer limits precede decompression', async () => {
-  const three = doc(); three.layers.push({ ...three.layers[0], name: 'Third' });
-  let bytes = await writePaint(three), calls = 0;
-  bytes = edit(bytes, 'idat', 10, Uint8Array.of(0x20, 0, 0x10, 0)); // 8192x4096, three layers => 384 MiB
-  await assert.rejects(readPaint(bytes, { inflate: () => { calls++; throw Error('unexpected inflate'); } }), /256 MiB/);
+  // The largest square the area limit allows, with one layer more than the document memory limit holds.
+  const side = Math.floor(Math.sqrt(PAINT_LIMITS.maxPixels)), count = Math.floor(PAINT_LIMITS.maxDocumentBytes / (side * side * 4)) + 1;
+  assert.ok(count <= PAINT_LIMITS.maxLayers);
+  const many = doc(); while (many.layers.length < count) many.layers.push({ ...many.layers[0], name: `Layer ${many.layers.length}` });
+  let bytes = await writePaint(many), calls = 0;
+  bytes = edit(bytes, 'idat', 10, Uint8Array.of(side >> 8, side & 255, side >> 8, side & 255));
+  await assert.rejects(readPaint(bytes, { inflate: () => { calls++; throw Error('unexpected inflate'); } }), new RegExp(describeBytes(PAINT_LIMITS.maxDocumentBytes)));
   assert.equal(calls, 0);
 });
 

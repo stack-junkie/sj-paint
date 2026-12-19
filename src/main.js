@@ -9,7 +9,7 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
 import { showAiSetup, withAiUi } from './ai-setup.js';
@@ -691,10 +691,18 @@ async function copyShown(source){
   await copyCanvas(shown);
   copied=shown===source?null:{shown,source};
 }
+// Compares in strips of about a million pixels, so two full copies of a large picture are never held at once.
+function samePixels(a,b){
+  const w=a.width,rows=Math.max(1,Math.floor(2**20/w)),ca=a.getContext('2d'),cb=b.getContext('2d');
+  for(let y=0;y<a.height;y+=rows){
+    const n=Math.min(rows,a.height-y),p=new Uint32Array(ca.getImageData(0,y,w,n).data.buffer),q=new Uint32Array(cb.getImageData(0,y,w,n).data.buffer);
+    for(let i=0;i<p.length;i++)if(p[i]!==q[i])return false;
+  }
+  return true;
+}
 function ownCopy(pasted){
-  if(!pasted||!copied||pasted.width!==copied.shown.width||pasted.height!==copied.shown.height)return pasted;
-  const a=pasted.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data,b=copied.shown.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data;
-  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return pasted;
+  if(!pasted||!copied||typeof pasted.getContext!=='function'||pasted.width!==copied.shown.width||pasted.height!==copied.shown.height)return pasted;
+  if(!samePixels(pasted,copied.shown))return pasted;
   const original=createCanvas(pasted.width,pasted.height);original.getContext('2d').drawImage(copied.source,0,0);return original;
 }
 function visibleCanvasOrigin(){
@@ -703,7 +711,12 @@ function visibleCanvasOrigin(){
   return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
 // An image too large for the document limits is offered at the largest size that fits.
+// That image arrives as an ImageBitmap, which is closed here whatever the answer.
 async function placePaste(image){
+  const bitmap=typeof image.getContext==='function'?null:image;
+  try{await placeCanvas(image);}finally{bitmap?.close();}
+}
+async function placeCanvas(image){
   const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
   const growCanvas=untouched&&(image.width>doc.width||image.height>doc.height);
   const scale=doc.pasteScale(image.width,image.height,{growCanvas});
@@ -717,7 +730,7 @@ async function placePaste(image){
   }
   doc.pasteCanvas(image,growCanvas?{growCanvas}:visibleCanvasOrigin());state.tool='select';changed();
 }
-async function loadImage(result){if(!result)return;await doc.load({format:PROJECT.format,version:PROJECT.schemaVersion,width:result.canvas.width,height:result.canvas.height,background:null,resolution:result.resolution,layers:[{id:'imported',name:'Layer 1',visible:true,opacity:1,png:result.canvas.toDataURL()}],activeLayerId:'imported'});state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
+function loadImage(result,target){if(!result)return;doc.loadPicture(result,target);state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;
 const recovery = startRecovery({
   doc, desktop: window.paintDesktop, storage: localStorage, name: () => state.name,
@@ -769,7 +782,7 @@ async function openDocument(picker) {
   if (!result) return;
   if (result.missing) { toast(`${result.name ? `"${result.name}"` : 'That file'} was moved or deleted, so it was removed from Recent. Your drawing is unchanged.`); void refreshRecent(); return; }
   if (!doc.matchesEditTarget(target)) { toast('Open canceled because the drawing changed.'); return; }
-  if (!result.data) await loadImage(result);
+  if (!result.data) loadImage(result, target);
   else {
     if (result.format === 'paint' || result.raster) doc.loadRaster(result.data);
     else await doc.load(result.data);
@@ -828,7 +841,7 @@ async function colorDialog(which='primary'){
 }
 async function resizeDialog(){
   commitText();const geometry=doc.getSelectionGeometry(),w=geometry?Math.round(geometry.frameWidth):doc.width,h=geometry?Math.round(geometry.frameHeight):doc.height;
-  const pending=dialog('Resize and skew',`<fieldset><legend>Resize</legend><label>By<select name="unit" id="resize-unit"><option value="pixels">Pixels</option><option value="percent">Percentage</option></select></label><div class="two-columns"><label>Horizontal<input id="resize-width" name="width" type="number" min="1" max="16384" value="${w}" required></label><label>Vertical<input id="resize-height" name="height" type="number" min="1" max="16384" value="${h}" required></label></div><label class="check-label"><input id="aspect" type="checkbox" checked>Maintain aspect ratio</label><label class="check-label"><input name="scale" type="checkbox" checked>Scale image pixels</label></fieldset><fieldset><legend>Skew (degrees)</legend><div class="two-columns"><label>Horizontal<input name="skewX" type="number" min="-80" max="80" value="0"></label><label>Vertical<input name="skewY" type="number" min="-80" max="80" value="0"></label></div></fieldset>`);
+  const pending=dialog('Resize and skew',`<fieldset><legend>Resize</legend><label>By<select name="unit" id="resize-unit"><option value="pixels">Pixels</option><option value="percent">Percentage</option></select></label><div class="two-columns"><label>Horizontal<input id="resize-width" name="width" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${w}" required></label><label>Vertical<input id="resize-height" name="height" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${h}" required></label></div><label class="check-label"><input id="aspect" type="checkbox" checked>Maintain aspect ratio</label><label class="check-label"><input name="scale" type="checkbox" checked>Scale image pixels</label></fieldset><fieldset><legend>Skew (degrees)</legend><div class="two-columns"><label>Horizontal<input name="skewX" type="number" min="-80" max="80" value="0"></label><label>Vertical<input name="skewY" type="number" min="-80" max="80" value="0"></label></div></fieldset>`);
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
@@ -871,8 +884,8 @@ const actions={
   copy:async()=>{commitText();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
-  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas);}},
+  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){c.close?.();toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
