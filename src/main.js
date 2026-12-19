@@ -347,7 +347,7 @@ const worksOnBytes=tool=>tool==='eraser'||tool==='pixel-pen'||tool==='sj-brush'&
 function makeStroke(secondary,{steady=true}={}){
   const gradient=state.tool==='gradient'&&{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity};
   if(gradient&&isLarge(doc)){beginDraft(label(state.tool));return createGradientDraft(doc,gradient);}
-  const kept=reportsPaint(state.tool)?doc.beginStroke(label(state.tool),{still:worksOnBytes(state.tool)}):null;if(!kept)doc.begin(label(state.tool),{paint:true});
+  const kept=reportsPaint(state.tool)?doc.beginStroke(label(state.tool),{still:worksOnBytes(state.tool)}):null;if(!kept)doc.begin(label(state.tool),{paint:true,adds:Boolean(gradient)});
   const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,kept,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(gradient)return createGradientStroke(context,gradient);

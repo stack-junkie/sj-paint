@@ -410,11 +410,10 @@ function keepAlpha(before, after) {
   }
 }
 /**
- * The same for an area of a context on the graphics card, without reading it back. `before` is a canvas or kept pixels,
- * in which the context starts at (`dx`, `dy`), and nothing in the area may have become more transparent than it was.
+ * The same for an area of a context on the graphics card, without reading it back. `before` is a canvas in
+ * which the context starts at (`dx`, `dy`), and nothing in the area may have become more transparent than it was.
  */
 function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy) {
-  const old = before.picture?.({ left: x + dx, top: y + dy, right: x + dx + width, bottom: y + dy + height });
   const color = createFrameCanvas(width, height).getContext('2d'), shade = createFrameCanvas(width, height).getContext('2d');
   // A color is stored multiplied by its alpha. Color dodge divides by one minus a shade, and black paint on white has that shade.
   shade.drawImage(target.canvas, -x, -y);
@@ -422,11 +421,10 @@ function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy) {
   shade.globalCompositeOperation = 'destination-over'; shade.fillStyle = '#fff'; shade.fillRect(0, 0, width, height);
   color.fillStyle = '#000'; color.fillRect(0, 0, width, height); color.drawImage(target.canvas, -x, -y);
   color.globalCompositeOperation = 'color-dodge'; color.drawImage(shade.canvas, 0, 0);
-  color.globalCompositeOperation = 'destination-in'; if (old) color.drawImage(old.canvas, 0, 0); else color.drawImage(before, -x - dx, -y - dy);
+  color.globalCompositeOperation = 'destination-in'; color.drawImage(before, -x - dx, -y - dy);
   target.save(); target.resetTransform(); target.globalAlpha = 1; target.globalCompositeOperation = 'source-over';
   target.clearRect(x, y, width, height); target.drawImage(color.canvas, x, y); target.restore();
   for (const { canvas } of [color, shade]) canvas.width = canvas.height = 0;
-  if (old) freeSurface(old);
 }
 /** Set the pixels of a mask to `value`. Returns the bounds of those that changed, or null. */
 function paintMask(values, mask, value, width, height) {
@@ -684,10 +682,11 @@ export class PaintDocument extends EventTarget {
   /**
    * Begin an edit in which code outside the engine writes to canvases itself. `paint` marks an edit that draws on the
    * active layer, which is what alpha lock restricts. Until it ends, that code may write only to the active layer's
-   * pixels or mask. Document methods may change anything.
+   * pixels or mask. Document methods may change anything. `adds` says that nothing gets more transparent in a paint edit, so
+   * that a locked layer can be shown without reading it back from the graphics card.
    */
-  begin(label = 'Edit', { paint = false } = {}) {
-    if (!this._transaction) this._open(label, { paint });
+  begin(label = 'Edit', { paint = false, adds = false } = {}) {
+    if (!this._transaction) { this._open(label, { paint }); this._transaction.adds = adds; }
     if (this._transaction.outside && !this._transaction.kept) return;
     this._copyKept();
     this._transaction.outside = true;
@@ -1122,7 +1121,7 @@ export class PaintDocument extends EventTarget {
     }
     const { x: left, y: top, width, height } = area;
     if (width < 1 || height < 1) return;
-    if (scale === 1 && !preview && !this._transaction.still && !isLarge(this)) { keepAlphaOnCard(target, base, area, x, y); return; }
+    if (scale === 1 && !preview && this._transaction.adds && !base.areas && !isLarge(this)) { keepAlphaOnCard(target, base, area, x, y); return; }
     let before;
     if (scale === 1) before = readSurface(base, left + x, top + y, width, height).data;
     else {
