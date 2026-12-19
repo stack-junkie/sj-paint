@@ -1,6 +1,6 @@
 import PROJECT from './project-format.json' with { type: 'json' };
 import { normalizeResolution } from './image-metadata.js';
-import { createKeptPixels, freeSurface } from './stroke-surfaces.js';
+import { createKeptPixels, freeSurface, isLarge } from './stroke-surfaces.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
 // Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
@@ -404,9 +404,29 @@ function flood(values, value, width, height, seed) {
 /** Give the pixels of RGBA `after` the transparency they have in `before`, and their old color where one of the two shows none. */
 function keepAlpha(before, after) {
   for (let i = 0; i < after.length; i += 4) {
+    if (after[i + 3] === before[i + 3]) continue;
     if (!after[i + 3] || !before[i + 3]) { after[i] = before[i]; after[i + 1] = before[i + 1]; after[i + 2] = before[i + 2]; }
     after[i + 3] = before[i + 3];
   }
+}
+/**
+ * The same for an area of a context on the graphics card, without reading it back. `before` is a canvas or kept pixels,
+ * in which the context starts at (`dx`, `dy`), and nothing in the area may have become more transparent than it was.
+ */
+function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy) {
+  const old = before.picture?.({ left: x + dx, top: y + dy, right: x + dx + width, bottom: y + dy + height });
+  const color = createFrameCanvas(width, height).getContext('2d'), shade = createFrameCanvas(width, height).getContext('2d');
+  // A color is stored multiplied by its alpha. Color dodge divides by one minus a shade, and black paint on white has that shade.
+  shade.drawImage(target.canvas, -x, -y);
+  shade.globalCompositeOperation = 'source-in'; shade.fillStyle = '#000'; shade.fillRect(0, 0, width, height);
+  shade.globalCompositeOperation = 'destination-over'; shade.fillStyle = '#fff'; shade.fillRect(0, 0, width, height);
+  color.fillStyle = '#000'; color.fillRect(0, 0, width, height); color.drawImage(target.canvas, -x, -y);
+  color.globalCompositeOperation = 'color-dodge'; color.drawImage(shade.canvas, 0, 0);
+  color.globalCompositeOperation = 'destination-in'; if (old) color.drawImage(old.canvas, 0, 0); else color.drawImage(before, -x - dx, -y - dy);
+  target.save(); target.resetTransform(); target.globalAlpha = 1; target.globalCompositeOperation = 'source-over';
+  target.clearRect(x, y, width, height); target.drawImage(color.canvas, x, y); target.restore();
+  for (const { canvas } of [color, shade]) canvas.width = canvas.height = 0;
+  if (old) freeSurface(old);
 }
 /** Set the pixels of a mask to `value`. Returns the bounds of those that changed, or null. */
 function paintMask(values, mask, value, width, height) {
@@ -1102,6 +1122,7 @@ export class PaintDocument extends EventTarget {
     }
     const { x: left, y: top, width, height } = area;
     if (width < 1 || height < 1) return;
+    if (scale === 1 && !preview && !this._transaction.still && !isLarge(this)) { keepAlphaOnCard(target, base, area, x, y); return; }
     let before;
     if (scale === 1) before = readSurface(base, left + x, top + y, width, height).data;
     else {
