@@ -124,6 +124,41 @@ test('shade generation preserves the input even near black or white', () => {
     assert.equal(new Set(row.colors).size, row.colors.length);
   }
 });
+
+const channels = v => [v >> 16, (v >> 8) & 255, v & 255];
+const strength = v => Math.max(...channels(v)) - Math.min(...channels(v));
+const ruby = 0x8d2d48, teal = 0x9cc8be, blue = 0x3b82f6;
+
+test('lighter shades fade toward white and are never stronger than the original', () => {
+  for (const v of [ruby, teal, blue]) {
+    const row = shades(v, 'Base', 0, 10, 1);
+    for (const light of row.colors) assert.ok(strength(light) <= strength(v), light.toString(16));
+  }
+});
+
+test('darker shades keep the balance of red, green and blue, like the color in less light', () => {
+  const light = v => channels(v).map(c => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+  for (const v of [ruby, teal, blue]) {
+    const full = light(v), top = full.indexOf(Math.max(...full));
+    for (const dark of shades(v, 'Base', 10, 0, 0.3).colors) {
+      const dim = light(dark);
+      full.forEach((c, i) => assert.ok(Math.abs(dim[i] / dim[top] - c / full[top]) < 0.03, dark.toString(16)));
+    }
+  }
+});
+
+test('a wide range stops at a tint of the color, and grays still reach black and white', () => {
+  for (const v of [ruby, teal, blue]) {
+    const { colors } = shades(v, 'Base', 10, 10, 1);
+    assert.equal(colors.length, 21);
+    for (const end of [colors[0], colors[20]]) assert.ok(strength(end) >= 4, end.toString(16));
+  }
+  const gray = shades(0x808080, 'Base', 10, 10, 1).colors;
+  assert.deepEqual([gray[0], gray.at(-1)], [0, 0xffffff]);
+  assert.deepEqual([...shades(0xffffff, 'Base', 0, 4, 1).colors], [0xffffff]);
+  assert.deepEqual([...shades(0, 'Base', 4, 0, 1).colors], [0]);
+});
+
 test('strips accumulate, transparency is skipped and exact colors stay distinct', () => {
   for (const exact of [false, true]) {
     const bins = histogram(exact);

@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.29.1] - Unreleased
+
+- Make shades and Add colors in SJ Palette keep shades true to the original color. Lighter shades no longer turn neon or bubblegum pink, and darker shades no longer look more vivid than the original. A wide range stops at a very dark and a very light tint of the color. Grays still reach pure black and white.
+
 ## [0.29.0] - 2026-12-18
 
 - The File menu has a Recent entry under Open project. Pointing at it, clicking it, or pressing Enter or the Right arrow opens a list of the nine files opened or saved most recently, newest first. Files with the same name also show their folder. Left arrow or Escape closes the list. Picking a file opens it and asks about unsaved changes first, the same as Open. A file that was moved or deleted shows a message and leaves the list. Recent is disabled until there is a file to list, and the list is kept between sessions.
