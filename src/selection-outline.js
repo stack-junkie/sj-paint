@@ -1,35 +1,24 @@
 // The edge and area of a selection mask, as paths in the selection's own pixel space.
-const sameWords = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+import { regionOf } from './pixel-region.js';
+
 /**
  * Hands the edge and area of a selection mask to two functions: `edge(x1, y1, x2, y2)` for each straight piece and `area(x, y, length)` for
  * each run of selected pixels in a row. Any non-zero value is selected. Horizontal pieces and runs come in row order, left to right.
- * Works on the places where each row changes between selected and not (its cuts), found four pixels at a time: the horizontal pieces are
+ * Works on the places where each row changes between selected and not (its cuts): the horizontal pieces are
  * where the cuts of two rows differ in what they cover, a vertical one runs while a cut stays at the same x, and a row equal to the one
  * above adds nothing to the edge and repeats the area runs.
  */
 export function traceMask(mask, width, height, edge, area) {
-  const open = new Int32Array(width + 1).fill(-1), padded = (width + 3 >> 2) << 2, runs = [];
-  let above = { bytes: new Uint8Array(padded), cuts: new Int32Array(width + 2), count: 0 }, here = { bytes: new Uint8Array(padded), cuts: new Int32Array(width + 2), count: 0 };
-  above.words = new Uint32Array(above.bytes.buffer); here.words = new Uint32Array(here.bytes.buffer);
-  // Cuts of a row: the x where its cell differs from the one on its left, a cell outside the row being unselected.
-  const cut = row => {
-    const { bytes, words, cuts } = row;
-    let count = 0, inside = false;
-    for (let at = 0; at < words.length; at++) {
-      const word = words[at];
-      if (inside ? !((word - 0x01010101) & ~word & 0x80808080) : !word) continue;
-      for (let x = at << 2, end = x + 4; x < end; x++) if ((bytes[x] !== 0) !== inside) { inside = !inside; cuts[count++] = x; }
-    }
-    if (inside) cuts[count++] = width;
-    row.count = count;
-  };
+  const region = regionOf(mask, width, height), open = new Int32Array(width + 1).fill(-1);
+  let above = { cuts: new Int32Array(width + 2), count: 0 }, here = { cuts: new Int32Array(width + 2), count: 0 };
+  const cut = (from, to) => { here.cuts[here.count++] = from; here.cuts[here.count++] = to; };
   for (let y = 0; y <= height; y++) {
+    here.count = 0;
     if (y < height) {
-      here.bytes.set(mask.subarray(y * width, y * width + width));
       // Equal rows: the same cuts, so no piece of the edge starts or ends here.
-      if (y && sameWords(here.words, above.words)) { for (let i = 0; i < above.count; i += 2) area(above.cuts[i], y, above.cuts[i + 1] - above.cuts[i]); continue; }
-      cut(here);
-    } else here.count = 0;
+      if (region.repeats(y)) { for (let i = 0; i < above.count; i += 2) area(above.cuts[i], y, above.cuts[i + 1] - above.cuts[i]); continue; }
+      region.runs(y, cut);
+    }
     const a = above.cuts, b = here.cuts, an = above.count, bn = here.count;
     // Horizontal: the places where exactly one of the two rows has a cut bound a stretch where the rows differ.
     let i = 0, j = 0, start = -1;
