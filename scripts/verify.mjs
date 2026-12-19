@@ -82,6 +82,7 @@ import { verifySjGradient } from './verify-sj-gradient.mjs';
 import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
+import { verifyLargeEdits } from './verify-large-edits.mjs';
 import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
 import { verifySjLayerDrag } from './verify-sj-layer-drag.mjs';
@@ -182,6 +183,7 @@ try{
  await verifySjLayers(page,check);
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
+ await verifyLargeEdits(page,check);
  await verifyPaintTransaction(page,check);
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);
@@ -226,7 +228,7 @@ try{
    d.selectRect(10,10,20,20);const selected=pixel(15,15);d.begin('move');d.moveSelection(30,20);d.commit();const moved=pixel(35,25),cleared=pixel(15,15);d.deselect();d.undo();const restored=pixel(15,15);
    d.deselect();d.addLayer();d.begin('blue');const cc=d.activeLayer.canvas.getContext('2d');cc.fillStyle='#0000ff';cc.fillRect(0,0,10,10);d.commit();d.setLayer(d.activeLayerId,{opacity:.5});const before=d.composite().toDataURL();d.mergeDown();const merged=d.composite().toDataURL()===before;
    const saved=d.serialize();const e=new PaintDocument(1,1);await e.load(saved);const roundtrip=e.composite().toDataURL()===d.composite().toDataURL();
-   const f=new PaintDocument(40,40);f.setBackground(null);f.begin('border');const fc=f.activeLayer.canvas.getContext('2d');fc.strokeStyle='#000';fc.lineWidth=2;fc.strokeRect(5,5,30,30);f.commit();f.fill(20,20,'#00ff00',0);const fp=fc.getImageData(20,20,1,1).data;const outside=fc.getImageData(1,1,1,1).data;
+   const f=new PaintDocument(40,40);f.setBackground(null);f.begin('border');const fc=f.activeLayer.canvas.getContext('2d');fc.strokeStyle='#000';fc.lineWidth=2;fc.strokeRect(5,5,30,30);f.commit();f.fill(20,20,'#00ff00',0);const filled=f.activeLayer.canvas.getContext('2d'),fp=filled.getImageData(20,20,1,1).data,outside=filled.getImageData(1,1,1,1).data;
    const shapes=SHAPES.map(type=>{const s=document.createElement('canvas');s.width=s.height=60;drawShape(s.getContext('2d'),type,5,5,55,55,{stroke:'#000',fill:'#f00',lineWidth:2,outline:'solid',fillStyle:'solid'});return [type,s.getContext('2d').getImageData(0,0,60,60).data.some((v,i)=>i%4===3&&v>0)];});
    return {selected,moved,cleared,restored,merged,roundtrip,fill:[...fp],outside:[...outside],shapes};
  });
