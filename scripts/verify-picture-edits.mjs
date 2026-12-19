@@ -52,5 +52,30 @@ export async function verifyPictureEdits(page, check) {
   await page.evaluate(() => window.paintApp.doc.undo()); const undone = await size();
   check('turning a large picture keeps other commands away, and Escape leaves it as it was', canceled.shown && canceled.left === 0 && after === '3400,2600,2', { canceled, after });
   check('turning a large picture is one undo step', turned.left === 0 && done === '2600,3400,3' && undone.startsWith('3400,2600'), { turned, done, undone });
+
+  // A filter states what it changed, as the layer holds it: a faint pixel has few colors, and a small step of it can end up where it was.
+  const filtered = await page.evaluate(async () => {
+    const { doc, actions } = window.paintApp, out = {};
+    const pixels = () => doc.activeLayer.canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data;
+    const apply = async (id, values = {}) => {
+      const done = actions[id](), form = document.querySelector('#dialog[open] form');
+      for (const [name, value] of Object.entries(values)) { form.elements.namedItem(name).value = value; form.elements.namedItem(name).dispatchEvent(new Event('input', { bubbles: true })); }
+      form.requestSubmit(); await done;
+    };
+    doc.newDocument(400, 300); doc.begin('Ink'); const c = doc.activeLayer.canvas.getContext('2d'); c.clearRect(0, 0, 400, 300);
+    c.fillStyle = '#204060'; c.fillRect(50, 60, 30, 20); c.fillStyle = 'rgba(250,120,30,.02)'; c.fillRect(200, 100, 10, 10); doc.commit(); doc.markSaved();
+    const steps = () => doc.history.labels.length, bytes = () => doc._retainedSnapshotBytes().history, before = pixels(), [first, size] = [steps(), bytes()];
+    await apply('fx-brightness', { brightness: 2 }); const after = pixels();
+    const box = [400, 300, -1, -1];
+    for (let i = 0; i < before.length; i += 4) if (before[i] !== after[i] || before[i + 1] !== after[i + 1] || before[i + 2] !== after[i + 2] || before[i + 3] !== after[i + 3]) {
+      const x = i / 4 % 400, y = Math.floor(i / 1600); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+    }
+    out.step = steps() - first; out.bytes = bytes() - size; out.box = box; out.expected = (box[2] - box[0] + 1) * (box[3] - box[1] + 1) * 4;
+    doc.undo(); out.undone = pixels().every((value, i) => value === before[i]); doc.redo(); out.redone = pixels().every((value, i) => value === after[i]);
+    await apply('fx-threshold'); doc.markSaved(); const settled = steps(); await apply('fx-threshold');
+    out.again = [steps() - settled, doc.dirty]; return out;
+  });
+  check('a filter keeps only the part it changed for undo', filtered.step === 1 && filtered.bytes === filtered.expected && filtered.undone && filtered.redone, filtered);
+  check('a filter that changes nothing adds no undo step and leaves the drawing saved', filtered.again[0] === 0 && filtered.again[1] === false, filtered);
   await page.evaluate(() => window.paintApp.doc.newDocument());
 }

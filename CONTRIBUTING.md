@@ -44,6 +44,8 @@ npm run build
 
 Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files. To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
 
+To check that a change to the document engine leaves every edit as it was, run `node scripts/compare-edits.mjs <commit>`. It makes the same random edits with the code of that commit and with the working tree, and compares pixels, history, undo, redo and the saved state. Add `--background` to draw whole-picture edits on a worker.
+
 Run `npm run test:filters` to check SJ tool search, previews, worker cancellation and all full-size effects against a 1152 × 648 test pattern. It compares the pixels after Undo with the saved image.
 
 Other suites: `npm run test:formats`, `npm run test:local-ai`, `npm run test:display`, `npm run test:verification`. CI also packages the app on Windows and Linux and runs the packaged checks; see `.github/workflows/ci.yml`.

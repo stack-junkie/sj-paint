@@ -9,13 +9,6 @@ export function union(a, b) {
 export const contains = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 export const readSurface = (surface, x, y, width, height) => surface.read ? surface.read(x, y, width, height)
   : surface.getContext('2d', { willReadFrequently: true }).getImageData(x, y, width, height);
-/** An ImageData as a surface. */
-export const imageSurface = ({ data, width, height }) => ({ width, height, read(x, y, across, down) {
-  if (across === width) return { data: new Uint8ClampedArray(data.buffer, data.byteOffset + y * width * 4, across * down * 4) };
-  const part = new Uint8ClampedArray(across * down * 4);
-  for (let row = 0, from = (y * width + x) * 4; row < down; row++, from += width * 4) part.set(data.subarray(from, from + across * 4), row * across * 4);
-  return { data: part };
-} });
 /** A canvas in main memory for a worker. */
 export const makeOffscreen = (width, height) => { const canvas = new OffscreenCanvas(width, height); canvas.getContext('2d', { willReadFrequently: true }); return canvas; };
 /** An ImageBitmap as a surface. A part of it has to be drawn to be read. */
@@ -25,6 +18,17 @@ export const bitmapSurface = bitmap => ({ width: bitmap.width, height: bitmap.he
   const image = context.getImageData(0, 0, width, height);
   part.width = part.height = 0;
   return image;
+} });
+/**
+ * An ImageData as the surface it makes when it is put on a canvas, for a worker. A canvas keeps fewer colors for a faint pixel
+ * and none for a transparent one, so different bytes can be the same pixel.
+ */
+export const imageSurface = image => ({ width: image.width, height: image.height, read(x, y, width, height) {
+  const part = makeOffscreen(width, height), context = part.getContext('2d');
+  context.putImageData(image, -x, -y, x, y, width, height);
+  const stored = context.getImageData(0, 0, width, height);
+  part.width = part.height = 0;
+  return stored;
 } });
 const words = (surface, ...area) => { const { data } = readSurface(surface, ...area); return new Uint32Array(data.buffer, data.byteOffset, data.length / 4); };
 /**

@@ -222,8 +222,9 @@ function renderThumbnail(c,l){
   const edit=doc.captureEditTarget().epoch;
   if(documentView.partial&&thumbnailEdits.has(c)&&(activePointerId!==null||thumbnailEdits.get(c)===edit))return;
   thumbnailEdits.set(c,edit);
-  // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card.
-  const reduced=documentView.partial?createCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
+  // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card,
+  // where the picture needs it only when the layer is drawn there without a mask.
+  const reduced=documentView.partial||l.mask?createCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
   cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,...box);
   if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
   if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
