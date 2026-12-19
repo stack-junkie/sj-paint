@@ -51,6 +51,7 @@ import { verifyEraser } from './verify-eraser.mjs';
 import { verifyEraserInteractions } from './verify-eraser-interactions.mjs';
 import { verifyRasterImport } from './verify-raster-import.mjs';
 import { verifySaveTargets } from './verify-save-targets.mjs';
+import { verifySaveBackground } from './verify-save-background.mjs';
 import { verifyUnsavedChanges } from './verify-unsaved-changes.mjs';
 import { verifyStrikethrough } from './verify-strikethrough.mjs';
 import { verifyKeyboardCommit } from './verify-keyboard-commit.mjs';
@@ -123,6 +124,7 @@ try{
  await verifyClipboardOwnership(page,check);
  await verifyPaintProject(page,check);
  await verifySaveTargets(page,check);
+ await verifySaveBackground(page,check);
  await verifyFileInformation(page,check);
  await verifyPropertiesDefault(page,check);
  await verifyUnsavedChanges(page,check);
