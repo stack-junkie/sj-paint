@@ -56,13 +56,15 @@ export function lineArtFill(data, width, height, x, y, { tolerance = 0, gap = 0,
     // Thicken everything that is not fill color by half the gap, which closes openings up to that
     // width, flood what is left, then grow the flood back out to the lines.
     const reach = gap / 2 * 3, limit = Math.floor(reach), box = grow(bounds, Math.floor(limit / 3) + 1, width, height), count = box.width * box.height;
-    const fits = colorTest(data, pixelWords(data, width * height), x, y, width, tolerance), balls = ballReach(limit), wider = ballReach(limit + 3);
+    const words = pixelWords(data, width * height), fits = colorTest(data, words, x, y, width, tolerance), balls = ballReach(limit), wider = ballReach(limit + 3);
     const alike = new Uint8Array(count), walls = [], budget = method === 'balls' ? Infinity : method === 'distance' ? -1 : count / (2 * balls.length);
     for (let row = 0, at = 0; row < box.height; row++) {
       let from = -1;
       ready?.(box.y + row);
-      for (let column = 0, pixel = (box.y + row) * width + box.x; column < box.width; column++, pixel++, at++) {
-        if (fits(pixel)) { alike[at] = 1; if (from >= 0) { walls.push(row, from, column - 1); from = -1; } }
+      // Pixels of one color are asked about once.
+      for (let column = 0, pixel = (box.y + row) * width + box.x, word = -1, fit = false; column < box.width; column++, pixel++, at++) {
+        if (words[pixel] !== word) { word = words[pixel]; fit = fits(pixel); }
+        if (fit) { alike[at] = 1; if (from >= 0) { walls.push(row, from, column - 1); from = -1; } }
         else if (from < 0) from = column;
       }
       if (from >= 0) walls.push(row, from, box.width - 1);

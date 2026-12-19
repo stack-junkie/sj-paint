@@ -379,7 +379,12 @@ export function findRegion(data, width, height, x, y, tolerance = 0, contiguous 
   ready?.(y);
   const words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed);
   if (!contiguous) {
-    for (let pixel = 0; pixel < count; pixel++) if (fits(pixel)) mask[pixel] = 1;
+    // Without `allowed`, pixels of one color are asked about once.
+    if (allowed) { for (let pixel = 0; pixel < count; pixel++) if (fits(pixel)) mask[pixel] = 1; }
+    else for (let pixel = 0, word = -1, fit = false; pixel < count; pixel++) {
+      if (words[pixel] !== word) { word = words[pixel]; fit = fits(pixel); }
+      if (fit) mask[pixel] = 1;
+    }
     return { mask, bounds: { x: 0, y: 0, width, height } };
   }
   if (!fits(seed)) return { mask, bounds: null };
