@@ -59,6 +59,8 @@ async function compare({ old, from, to, steps, large, background }) {
     size: [d.width, d.height, d.background, d.resolution.xDpi, d.resolution.yDpi], active: d.layers.indexOf(d.activeLayer), maskEditing: d.maskEditing,
     groups: d.groups.map(({ id, ...group }) => group), layers: d.layers.map(({ id, group, canvas, mask, ...layer }) => ({ ...layer, group: d.groups.findIndex(item => item.id === group), canvas: words(canvas), mask: words(mask) })),
     selection: d.selection && { transform: d.selection.transform, outlined: d.selection.outlined, layer: d.layers.findIndex(layer => layer.id === d.selection.layerId), size: [d.selection.canvas.width, d.selection.canvas.height], canvas: words(d.selection.canvas), mask: d.selection.mask && sum(d.selection.mask) },
+    // Which steps count as the same picture and which as the saved one, whatever number each got.
+    revisions: (all => all.map(value => all.indexOf(value)))([d._savedRevision, ...d._undo.map(item => item.revision), d.revision, d._selectionSession?.before.revision, ...d._redo.map(item => item.revision)]),
     history: d.history, bytes: d._retainedSnapshotBytes().history, dirty: d.dirty, session: d.hasSelectionSession, undo: [d.canUndo, d.canRedo],
   });
   /** The places where two states differ, or null. */

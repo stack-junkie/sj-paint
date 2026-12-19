@@ -385,6 +385,8 @@ function cropMask(mask, stride, { x, y, width, height }) {
   for (let row = 0; row < height; row++) cropped.set(mask.subarray((y + row) * stride + x, (y + row) * stride + x + width), row * width);
   return cropped;
 }
+/** Parts of a height as [top, rows]. Bytes of a whole large picture take longer to get than to look at. */
+function* bands(width, height) { const most = Math.max(1, Math.floor(2 ** 20 / width)); for (let top = 0; top < height; top += most) yield [top, Math.min(most, height - top)]; }
 /** The pixels of `area` that a polygon covers at least half of. */
 function polygonMask(polygon, { x, y, width, height }) {
   const ctx = context(createCanvas(width, height)), mask = new Uint8Array(width * height);
@@ -392,8 +394,11 @@ function polygonMask(polygon, { x, y, width, height }) {
   polygon.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x - x, point.y - y));
   ctx.closePath();
   ctx.fill();
-  const { data } = ctx.getImageData(0, 0, width, height);
-  for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] = data[pixel * 4 + 3] >= 128 ? 1 : 0;
+  for (const [top, rows] of bands(width, height)) {
+    const words = new Uint32Array(ctx.getImageData(0, top, width, rows).data.buffer), start = top * width;
+    // The highest bit of a pixel is set where its alpha is 128 or more.
+    for (let pixel = 0; pixel < words.length; pixel++) mask[start + pixel] = words[pixel] >>> 31;
+  }
   return mask;
 }
 
@@ -1817,29 +1822,27 @@ export class PaintDocument extends EventTarget {
         context(rest).clearRect(x, y, width, height);
       }
     } else {
-      const pixels = context(whole).getImageData(x, y, width, height), captured = new ImageData(width, height);
-      const left = new Uint32Array(pixels.data.buffer), taken = new Uint32Array(captured.data.buffer), keyed = key && new Uint32Array(key.buffer)[0];
-      // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
-      if (key) {
-        for (let pixel = 0; pixel < mask.length; pixel++) {
-          if (!mask[pixel] || left[pixel] === keyed) continue;
-          taken[pixel] = left[pixel]; left[pixel] = 0;
+      const { canvas: rest, old } = this._write(layer, 'canvas', area), keyed = key && new Uint32Array(key.buffer)[0];
+      before = old; canvas = createCanvas(width, height);
+      for (const [top, rows] of bands(width, height)) {
+        const pixels = context(rest).getImageData(x, y + top, width, rows), captured = new ImageData(width, rows), first = top * width, last = first + width * rows;
+        const left = new Uint32Array(pixels.data.buffer), taken = new Uint32Array(captured.data.buffer);
+        // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
+        if (key) {
+          for (let pixel = 0; pixel < left.length; pixel++) {
+            if (!mask[first + pixel] || left[pixel] === keyed) continue;
+            taken[pixel] = left[pixel]; left[pixel] = 0;
+          }
+        } else {
+          // Selected pixels move in blocks, as long as they run on.
+          for (let from = mask.indexOf(1, first); from >= 0 && from < last;) {
+            const next = mask.indexOf(0, from), to = next < 0 ? last : Math.min(last, next);
+            taken.set(left.subarray(from - first, to - first), from - first); left.fill(0, from - first, to - first);
+            from = to < last ? mask.indexOf(1, to) : -1;
+          }
         }
-      } else {
-        // Long runs of selected pixels move as blocks.
-        for (let row = 0; row < height; row++) for (let x = 0, start = row * width; x < width; x++) {
-          if (!mask[start + x]) continue;
-          const from = start + x;
-          while (x + 1 < width && mask[start + x + 1]) x++;
-          const to = start + x + 1;
-          if (to - from > 16) { taken.set(left.subarray(from, to), from); left.fill(0, from, to); }
-          else for (let pixel = from; pixel < to; pixel++) { taken[pixel] = left[pixel]; left[pixel] = 0; }
-        }
+        context(canvas).putImageData(captured, 0, top); context(rest).putImageData(pixels, x, y + top);
       }
-      canvas = createCanvas(width, height);
-      context(canvas).putImageData(captured, 0, 0);
-      const { canvas: rest, old } = this._write(layer, 'canvas', area);
-      before = old; context(rest).putImageData(pixels, x, y);
     }
     this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y), outlined: options.outlined });
     if (before) this._rememberSettled(layer.canvas, this.selection, before);
