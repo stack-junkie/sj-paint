@@ -44,7 +44,7 @@ export async function verifySjWandOutline(page, check) {
       const cover = x => { const data = overlay.getContext('2d').getImageData(x * s, 500 * s, 200 * s, 200 * s).data; let on = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 60) on++; return on / (data.length / 4); };
       return { time, selected: cover(600), clear: cover(2200) };
     }, noise.at));
-    check('an area picked out of noise is marked as well', noise.selected > .9 && noise.clear === 0, noise);
+    check('an area picked out of noise is hatched, with the picture still showing between the lines', noise.selected > .3 && noise.selected < .7 && noise.clear === 0, noise);
     await page.evaluate(() => paintApp.doc.deselect());
   } finally {
     await page.evaluate(async ({ project, state }) => { await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.doc.markSaved(); }, initial);

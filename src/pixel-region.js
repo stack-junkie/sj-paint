@@ -126,25 +126,23 @@ export class Region {
     }
     return total;
   }
-  /** The region inside a box in cells of `size` by `size` pixels, as two regions with a pixel to a cell: where `some` and where `every` pixel is selected. */
+  /** The region inside a box in cells of `size` by `size` pixels, as a region with a pixel to a cell: the cells in which any pixel is selected. */
   reduced(box, size) {
-    const width = Math.ceil(box.width / size), height = Math.ceil(box.height / size), some = new Region(width, height), every = new Region(width, height);
-    const { bits, stride } = this, any = new Int32Array(stride), all = new Int32Array(stride);
+    const width = Math.ceil(box.width / size), height = Math.ceil(box.height / size), some = new Region(width, height);
+    const { bits, stride } = this, any = new Int32Array(stride);
     for (let row = 0; row < height; row++) {
-      any.fill(0); all.fill(-1);
-      for (let y = box.y + row * size, end = Math.min(box.y + box.height, y + size); y < end; y++) for (let at = y * stride, column = 0; column < stride; column++, at++) { any[column] |= bits[at]; all[column] &= bits[at]; }
+      any.fill(0);
+      for (let y = box.y + row * size, end = Math.min(box.y + box.height, y + size); y < end; y++) for (let at = y * stride, column = 0; column < stride; column++, at++) any[column] |= bits[at];
       for (let cell = 0; cell < width; cell++) {
         const from = box.x + cell * size, last = Math.min(box.x + box.width, from + size) - 1;
-        let found = 0, missing = 0;
+        let found = 0;
         for (let column = from >> 5; column <= last >> 5; column++) {
-          const held = (column === from >> 5 ? -1 << (from & 31) : -1) & (column === last >> 5 ? -1 >>> 31 - (last & 31) : -1);
-          found |= any[column] & held; missing |= ~all[column] & held;
+          found |= any[column] & (column === from >> 5 ? -1 << (from & 31) : -1) & (column === last >> 5 ? -1 >>> 31 - (last & 31) : -1);
         }
         if (found) some.bits[row * some.stride + (cell >> 5)] |= 1 << (cell & 31);
-        if (!missing) every.bits[row * every.stride + (cell >> 5)] |= 1 << (cell & 31);
       }
     }
-    return { some, every };
+    return some;
   }
   /** One byte a pixel, 1 where selected, and steps that make them. */
   *bytes() {

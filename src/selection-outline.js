@@ -43,6 +43,8 @@ function traceRegion(region, edge, area) {
 }
 // With more pieces of edge than this the paths take too long to make and to draw.
 const MOST_PIECES = 200000;
+// The side of a cell of a reduced outline, in screen pixels. The lines are 3.5 wide.
+const CELL = 4;
 // Chromium (seen in 159) draws nothing at all of one path with a million pieces, so they are spread over several.
 const IN_A_PATH = 50000;
 function pathList(place) {
@@ -51,23 +53,21 @@ function pathList(place) {
   return { paths: () => place ? paths.map(made => { const placed = new Path2D(); placed.addPath(made, place); return placed; }) : paths,
     next() { if (!(count++ % IN_A_PATH)) paths.push(path = new Path2D()); return path; } };
 }
-/** The edge and area of a region as lists of paths. `more(line)` can add lines to the edge. */
-function outlinePaths(region, place, more) {
+/** The edge and area of a region as lists of paths. */
+function outlinePaths(region, place) {
   const edge = pathList(place), area = pathList(place), line = (x1, y1, x2, y2) => { const path = edge.next(); path.moveTo(x1, y1); path.lineTo(x2, y2); };
   traceRegion(region, line, (x, y, length) => area.next().rect(x, y, length, 1));
-  more?.(line);
   return { edge: edge.paths(), area: area.paths() };
 }
 /**
- * The outline of a region with very many pieces of edge, such as a color picked out of noise, as far as a screen shows it: in cells of
- * `size` pixels, and only inside `box`. A cell that is partly selected is edge all over.
- * Cells start at half a screen pixel or less, and grow while there are still too many pieces.
+ * The outline of a region with very many pieces of edge, such as a color picked out of noise: in cells of `size` pixels, and only inside
+ * `box`. A cell counts as selected when any of it is. Lines around every pixel would hide the picture, so the hatch marks such an area.
+ * Cells grow while there are still too many pieces.
  */
 function reducedPaths(region, box, size) {
-  let { some, every } = region.reduced(box, size);
-  while (some.pieces(MOST_PIECES * 2) > MOST_PIECES * 2) { size *= 2; ({ some, every } = region.reduced(box, size)); }
-  const mixed = some.copy().subtract(every);
-  return outlinePaths(some, new DOMMatrix([size, 0, 0, size, box.x, box.y]), line => { for (let y = 0; y < mixed.height; y++) mixed.runs(y, (from, to) => line(from, y + .5, to, y + .5)); });
+  let cells = region.reduced(box, size);
+  while (cells.pieces(MOST_PIECES) > MOST_PIECES) { size *= 2; cells = region.reduced(box, size); }
+  return outlinePaths(cells, new DOMMatrix([size, 0, 0, size, box.x, box.y]));
 }
 // The paths last drawn for a mask, and what they were made for.
 const cache = new WeakMap();
@@ -77,7 +77,7 @@ function maskOutline(ctx, { mask, canvas: { width, height } }, scale) {
   if (!known) cache.set(mask, known = { dense: regionOf(mask, width, height).pieces(MOST_PIECES) > MOST_PIECES, made: '' });
   let box = null, size = 1;
   if (known.dense) {
-    size = Math.max(1, Math.floor(.5 / scale));
+    size = Math.max(1, Math.ceil(CELL / scale));
     // The part of the selection that the canvas shows, from a cell on.
     const back = ctx.getTransform().inverse(), corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x: x * ctx.canvas.width, y: y * ctx.canvas.height }));
     const reach = (key, length) => { const at = corners.map(corner => corner[key]), from = Math.max(0, Math.floor(Math.min(...at) / size) - 2) * size; return [from, Math.min(length, (Math.ceil(Math.max(...at) / size) + 2) * size) - from]; };
