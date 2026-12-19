@@ -52,13 +52,15 @@ try {
     const frame = () => new Promise(requestAnimationFrame);
     const send = (type, x, y) => { const r = document.querySelector('#stage').getBoundingClientRect(), { state } = paintApp;
       overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x * state.zoom, clientY: r.top + y * state.zoom })); };
-    const filter = id => new Promise((resolve, reject) => {
-      const { doc } = paintApp, fx = EFFECTS.find(effect => effect.id === id), target = doc.captureEditTarget(), source = doc.editableImage();
-      const values = Object.fromEntries(fx.params.map(p => [p.name, p.value])), worker = new Worker('/src/effect-worker.js', { type: 'module' });
-      worker.onmessage = ({ data }) => { worker.terminate(); data.error ? reject(new Error(data.error)) : (doc.applyEffect(target, fx.label, data.image), resolve()); };
-      worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
-      worker.postMessage({ id, source, settings: { values, mix: 100, mask: null, lockAlpha: false } }, [source.data.buffer]);
-    });
+    const filter = async id => {
+      const { doc } = paintApp, fx = EFFECTS.find(effect => effect.id === id), target = doc.captureEditTarget(), bitmap = await createImageBitmap(target.canvas);
+      await new Promise((resolve, reject) => {
+        const values = Object.fromEntries(fx.params.map(p => [p.name, p.value])), worker = new Worker('/src/effect-worker.js', { type: 'module' });
+        worker.onmessage = ({ data }) => { worker.terminate(); data.error ? reject(new Error(data.error)) : (doc.applyEffect(target, fx.label, data.image, false, data), resolve()); };
+        worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
+        worker.postMessage({ id, bitmap, settings: { values, mix: 100, mask: null, lockAlpha: false } }, [bitmap]);
+      });
+    };
     window.round = async () => {
       const { doc, state, actions } = paintApp;
       doc.newDocument(width, height); await frame();

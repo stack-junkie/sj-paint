@@ -624,7 +624,7 @@ export class PaintDocument extends EventTarget {
    */
   _writable(layer, key, area, options) { return this._write(layer, key, area, options).canvas; }
   /** `_writable` as { canvas, old }: `old` has the pixels from before the edit, when something still refers to them. */
-  _write(layer, key, area = null, { keep = true, exact = false, pixels } = {}) {
+  _write(layer, key, area = null, { keep = true, exact = false, pixels, made } = {}) {
     const current = layer[key], states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
     const chosen = [this.selection, ...states.map(state => state.selection)].some(selection => selection?.canvas === current);
     const referring = states.filter(state => refersTo(state, current)), held = new Set(states.flatMap(state => state.layers.flatMap(item => SURFACES.map(name => item[name]))).filter(surface => surface?.canvas === current));
@@ -637,7 +637,7 @@ export class PaintDocument extends EventTarget {
         if (referring.length) { old = keptBoxes(current); held.add(old); }
         for (const kept of held) kept.keep(box);
         for (const state of referring) for (const item of state.layers) for (const name of SURFACES) if (item[name] === current) item[name] = old;
-      } else { next = layer[key] = keep ? copy(current) : createCanvas(current.width, current.height); old = current; }
+      } else { next = layer[key] = keep ? copy(current) : made ?? createCanvas(current.width, current.height); old = current; }
     }
     const later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
     const painted = this._maskBoxes.get(current);
@@ -1587,9 +1587,10 @@ export class PaintDocument extends EventTarget {
   /**
    * A delayed filter must still refer to the same drawing, selection and layer. `changed` is the area in which `image` differs
    * from the pixels it was made of, null when it does not, and undefined when nobody looked. `pixels` are those it was made of
-   * inside that area, when they have been read.
+   * inside that area, when they have been read. `made` is a canvas from `createCanvas` with `image` on it, which then belongs
+   * to the document.
    */
-  applyEffect(target, label, image, asCopy = false, changed, pixels) {
+  applyEffect(target, label, image, asCopy = false, { changed, pixels, made } = {}) {
     if (!this.matchesEditTarget(target) || this._transaction || this.maskEditing || !this.layerShown(this.activeLayer))
       throw new Error('The drawing changed. Reopen the filter to update its preview.');
     const canvas = this.selection?.canvas ?? this.activeLayer.canvas;
@@ -1610,7 +1611,8 @@ export class PaintDocument extends EventTarget {
       if (changed === null) return;
       // A new surface that takes the whole image is quicker than a copy of the old one that takes most of it.
       const part = changed && changed.width * changed.height * 2 <= canvas.width * canvas.height ? changed : null;
-      const edited = this._writable(this.activeLayer, 'canvas', part ?? changed, { keep: Boolean(part), exact: Boolean(changed), pixels });
+      const edited = this._writable(this.activeLayer, 'canvas', part ?? changed, { keep: Boolean(part), exact: Boolean(changed), pixels, made });
+      if (edited === made) return;
       if (part) context(edited).putImageData(image, 0, 0, part.x, part.y, part.width, part.height); else context(edited).putImageData(image, 0, 0);
     }, { selection: Boolean(selected), paint: !selected });
   }

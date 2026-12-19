@@ -20,7 +20,7 @@ execFileSync('tar', ['-xf', 'src.tar'], { cwd: folder });
 /** Runs in the page. Returns the first difference of each document that has one, as text. */
 async function compare({ old, from, to, steps, large, background }) {
   const engines = [await import(`${old}/engine.js`), await import('/src/engine.js')];
-  const { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs'), { differingRect, imageSurface } = await import('/src/surface-diff.js');
+  const { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs'), { differingRect, imageSurface } = await import('/src/surface-diff.js'), { createCanvas } = engines[1];
   const transforms = {
     turn(d, pick) { d.rotate([90, 180, 270, 17, 45, 359.5, 90.5][pick(7)]); },
     flip(d, pick) { d.flip(pick(2) === 0); },
@@ -46,7 +46,8 @@ async function compare({ old, from, to, steps, large, background }) {
       for (let i = count * 4; i < Math.min(image.data.length, count * 4 + pick(400)); i++) image.data[i] = pick(256);
       // As the filter dialog does. The other commit may take less.
       const changed = pick(4) ? differingRect(was, imageSurface(image)) : undefined, pixels = changed && pick(3) ? was.read(changed.x, changed.y, changed.width, changed.height) : undefined;
-      d.applyEffect(d.captureEditTarget(), 'Filter', image, pick(5) === 0 && !d.selection && d.layers.length < 5, changed, pixels);
+      let made; if (pick(2)) { made = createCanvas(image.width, image.height); made.getContext('2d').putImageData(image, 0, 0); }
+      d.applyEffect(d.captureEditTarget(), 'Filter', image, pick(5) === 0 && !d.selection && d.layers.length < 5, { changed, pixels, made });
     },
   };
   const edits = { ...EDITS, ...transforms }, names = [...Object.keys(edits), ...Object.keys(transforms)];

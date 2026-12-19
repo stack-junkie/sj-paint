@@ -1,4 +1,6 @@
 import { renderEffect } from './effect-render.js';
+import { createCanvas } from './engine.js';
+import { isLarge } from './stroke-surfaces.js';
 
 const previous = new Map();
 const blend = { name: 'effectMix', label: 'Effect opacity', min: 0, max: 100, value: 100, unit: '%' };
@@ -194,9 +196,9 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     if (!painted || busy) return;
     const values = read(), asCopy = field('copyLayer')?.checked;
     const settings = { values, mix: values.effectMix ?? 100, mask: target.mask, lockAlpha };
-    function commit(image, changed, pixels) {
+    function commit(image, known) {
       if (!form.isConnected || !form.closest('dialog[open]')) return;
-      doc.applyEffect(target, fx.label, image, asCopy, changed, pixels);
+      doc.applyEffect(target, fx.label, image, asCopy, known);
       previous.set(fx.id, values);
       finish(event);
     }
@@ -208,10 +210,17 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
       const bitmap = await createImageBitmap(canvas);
       if (!form.isConnected || !form.closest('dialog[open]')) return bitmap.close();
       worker = new Worker(new URL('./effect-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = ({ data }) => {
+      worker.onmessage = async ({ data }) => {
         try {
           if (data.error) throw new Error(data.error);
-          commit(data.image, data.changed, data.pixels);
+          const { image, changed, pixels } = data;
+          let made;
+          if (isLarge(image) && changed && changed.width * changed.height * 2 > width * height && !target.selection && !asCopy) {
+            // Putting all of a large result on a canvas takes long enough to be a step of its own. The dialog stays open in between.
+            made = createCanvas(width, height); made.getContext('2d').putImageData(image, 0, 0);
+            await new Promise(resolve => setTimeout(resolve));
+          }
+          commit(image, { changed, pixels, made });
         } catch (error) { fail(error); }
       };
       worker.onerror = event => { event.preventDefault(); fail(new Error('Could not run the filter.')); };
