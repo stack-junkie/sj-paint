@@ -1,8 +1,6 @@
 import { createCanvas } from './engine.js';
-import { LARGE_PIXELS } from './brushes.js';
+import { isLarge } from './stroke-surfaces.js';
 
-// Up to this size the screen canvases hold the whole picture. A larger picture gets only the part near the screen.
-const WHOLE_SIDE = 16384;
 // How far that part reaches past the visible area, in CSS pixels, so a short scroll shows finished pixels.
 const MARGIN = 256;
 
@@ -48,7 +46,8 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       right: Math.min(right, (seen.x + seen.width) / scale), bottom: Math.min(bottom, (seen.y + seen.height) / scale) };
   }
 
-  const whole = () => doc.width * doc.height <= LARGE_PIXELS && Math.max(doc.width, doc.height) <= WHOLE_SIDE;
+  // The screen canvases hold the whole picture, or only the part near the screen of a large one.
+  const whole = () => !isLarge(doc);
   /** The part to hold, and the rectangle of it that is on screen. */
   function choose() {
     const density = globalThis.devicePixelRatio || 1, scale = Math.min(1, zoom() * density), unit = zoom() / scale;

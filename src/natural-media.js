@@ -121,7 +121,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
     const point = { x, y, pressure: clamp(Number.isFinite(pressure) ? pressure : .5, 0, 1), time };
     if (!previous) {
-      surface = createMediaSurface(ctx, medium.fields); painters = copies.map(copy => medium.begin(surface, copy));
+      surface = createMediaSurface(ctx, medium.fields, options.kept); painters = copies.map(copy => medium.begin(surface, copy));
       add(x, y, point.pressure, 0, 0, 0); untilStep = spacing;
     } else {
       const dx = x - previous.x, dy = y - previous.y, distance = hypot(dx, dy);

@@ -1,5 +1,5 @@
 import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
-import { LARGE_PIXELS } from './brushes.js';
+import { LARGE_PIXELS } from './stroke-surfaces.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint, writePaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';

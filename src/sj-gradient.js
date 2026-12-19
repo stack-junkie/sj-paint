@@ -1,5 +1,5 @@
 // Gradient: drag from the first color to the second across the active layer.
-import { makeSurface } from './brushes.js';
+import { makeSurface } from './stroke-surfaces.js';
 
 export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mirror', 'Reflected']];
 

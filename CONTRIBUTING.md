@@ -42,7 +42,7 @@ npm run build
 
 `npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
 
-Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files.
+Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files. To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
 
 Run `npm run test:filters` to check SJ tool search, previews, worker cancellation and all full-size effects against a 1152 × 648 test pattern. It compares the pixels after Undo with the saved image.
 

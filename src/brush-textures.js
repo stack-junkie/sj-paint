@@ -1,5 +1,5 @@
 // Brush textures. A texture is a field over unbounded coordinates in pixels, so it never repeats as a tile does.
-import { makeSurface } from './brushes.js';
+import { makeSurface } from './stroke-surfaces.js';
 import { clamp, smooth } from './math.js';
 import { hash } from './value-noise.js';
 

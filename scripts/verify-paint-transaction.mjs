@@ -157,29 +157,30 @@ export async function verifyPaintTransaction(page, check) {
     const bounded = await page.evaluate(async () => {
       const { PaintDocument } = await import('/src/engine.js'), wrong = [];
       const shot = d => JSON.stringify(d.serialize()), dot = (canvas, x, y) => { const c = canvas.getContext('2d'); c.fillStyle = 'rgba(0,90,200,.6)'; c.fillRect(x, y, 10, 10); };
+      const said = (d, given) => { const kept = given ? d.beginStroke('Stroke') : void d.begin('Stroke', { paint: true }); return (x, y) => { kept?.keep({ left: x, top: y, right: x + 10, bottom: y + 10 }); dot(d.paintCanvas, x, y); }; };
       for (const kind of ['plain', 'alpha lock', 'mask']) for (const given of [true, false]) {
         const d = new PaintDocument(80, 60); d.begin('Base'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = 'rgba(255,0,0,.5)'; c.fillRect(0, 0, 35, 60); d.commit(); d.addLayer(); d.selectLayer(d.layers[0].id);
         if (kind === 'alpha lock') d.setLayer(d.activeLayerId, { lockAlpha: true }); if (kind === 'mask') { d.addLayerMask(); d.maskEditing = true; }
-        const start = shot(d), steps = d._undo.length; d.begin('Stroke', { paint: true }); dot(d.paintCanvas, 28, 20); dot(d.paintCanvas, 74, 55); d.commit(given ? { painted: { left: 27.5, top: 19, right: 99, bottom: 99 } } : undefined);
+        const start = shot(d), steps = d._undo.length; let ink = said(d, given); ink(28, 20); ink(74, 55); d.commit();
         const done = shot(d), alpha = d.layers[0].canvas.getContext('2d').getImageData(36, 22, 1, 1).data[3]; if (done === start || (kind === 'alpha lock' && alpha)) wrong.push(`${kind} ${given} result`);
         d.undo(); if (shot(d) !== start || d._undo.length !== steps) wrong.push(`${kind} ${given} undo`); d.redo(); if (shot(d) !== done) wrong.push(`${kind} ${given} redo`);
-        // A change by anything other than the stroke makes the box meaningless, so it must not be trusted.
-        d.undo(); d.begin('Stroke', { paint: true }); dot(d.paintCanvas, 2, 2); d.clear(); d.commit({ painted: { left: 2, top: 2, right: 12, bottom: 12 } }); if (d._undo.length > steps) d.undo(); if (shot(d) !== start) wrong.push(`${kind} ${given} nested change`);
-        const count = d._undo.length; d.begin('Nothing', { paint: true }); d.commit({ painted: { left: 0, top: 0, right: 20, bottom: 20 } }); if (d._undo.length !== count) wrong.push(`${kind} ${given} empty`);
+        // Anything other than the stroke can change pixels that the stroke never named.
+        d.undo(); ink = said(d, given); ink(2, 2); d.clear(); d.commit(); if (d._undo.length > steps) d.undo(); if (shot(d) !== start) wrong.push(`${kind} ${given} nested change`);
+        const count = d._undo.length; const kept = d.beginStroke('Nothing'); kept.keep({ left: 0, top: 0, right: 20, bottom: 20 }); d.commit(); if (d._undo.length !== count) wrong.push(`${kind} ${given} empty`);
       }
       return wrong;
     });
-    check('a stroke that reports its box commits, undoes and redoes like one that does not', bounded.length === 0, bounded);
+    check('a stroke that says where it paints commits, undoes and redoes like one that does not', bounded.length === 0, bounded);
 
     const joined = await page.evaluate(async () => {
       const { PaintDocument } = await import('/src/engine.js'), shot = d => JSON.stringify(d.serialize()), wrong = [];
-      const dot = (d, x) => { d.paintCanvas.getContext('2d').fillRect(x, 5, 10, 10); return { left: x, top: 5, right: x + 10, bottom: 15 }; };
-      for (const maskEditing of [false, true]) {
+      const dot = (d, x, kept) => { kept?.keep({ left: x, top: 5, right: x + 10, bottom: 15 }); d.paintCanvas.getContext('2d').fillRect(x, 5, 10, 10); };
+      for (const maskEditing of [false, true]) for (const says of [false, true]) {
         const d = new PaintDocument(80, 30); if (maskEditing) { d.addLayerMask(); d.maskEditing = true; }
         const start = shot(d), steps = d._undo.length;
-        // The first stroke never ended, so the second one joins its edit and knows only its own box.
-        d.begin('First', { paint: true }); dot(d, 5); d.begin('Second', { paint: true }); d.commit({ painted: dot(d, 50) });
-        const done = shot(d), added = d._undo.length - steps; d.undo(); if (added !== 1 || shot(d) !== start) wrong.push(`undo, mask ${maskEditing}`); d.redo(); if (shot(d) !== done) wrong.push(`redo, mask ${maskEditing}`);
+        // The first stroke never ended, so the second one joins its edit. It may not say where it paints.
+        dot(d, 5, d.beginStroke('First')); dot(d, 50, says ? d.beginStroke('Second') : void d.begin('Second', { paint: true })); d.commit();
+        const done = shot(d), added = d._undo.length - steps; d.undo(); if (added !== 1 || shot(d) !== start) wrong.push(`undo, mask ${maskEditing}, ${says}`); d.redo(); if (shot(d) !== done) wrong.push(`redo, mask ${maskEditing}, ${says}`);
       }
       return wrong;
     });

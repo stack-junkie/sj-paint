@@ -1,5 +1,6 @@
 // What a brush texture removes from one stroke, pixel by pixel, and how the gaps fill in where the stroke goes again.
-import { makeSurface, randomSource } from './brushes.js';
+import { randomSource } from './brushes.js';
+import { createTiles } from './stroke-surfaces.js';
 import { BATCH, batch, textureFor } from './brush-textures.js';
 import { smooth } from './math.js';
 import { TILE as CHUNK, TILE_SHIFT as BITS } from './media-surface.js';
@@ -506,17 +507,21 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
         blendRow(chunk, left, row, right - left, blend);
         for (let i = 0, at = row * CHUNK + left; i < right - left; i++, at++) pixels[at] = blend[i] * 255 + .5 << 24 | pixels[at] & FULL;
       }
-      if (surface) surface.context.putImageData(chunk.image, x, y, left, top, right - left, bottom - top);
+      if (surface) show(chunk, left, top, right, bottom);
       if (blended) visit(x + left, y + top, x + right, y + bottom);
       chunk.changed = emptyBox();
     }
     changed = [];
   }
+  /** Bring part of a chunk to the surface that removeFrom() draws. */
+  function show({ image, x, y }, left, top, right, bottom) {
+    surface.each({ left: x + left, top: y + top, right: x + right, bottom: y + bottom }, true, tile => tile.context.putImageData(image, x - tile.x, y - tile.y, left, top, right - left, bottom - top));
+  }
   /** Take the texture out of a copy of the picture area at (left, top) drawn at the context's origin. */
   function removeFrom(context, left, top, areaWidth, areaHeight) {
-    if (!surface) { surface = makeSurface({ width, height, ownerDocument: globalThis.document }); for (const chunk of chunks) if (chunk) surface.context.putImageData(chunk.image, chunk.x, chunk.y); }
+    if (!surface) { surface = createTiles({ width, height, ownerDocument: globalThis.document }); for (const chunk of chunks) if (chunk) show(chunk, 0, 0, CHUNK, CHUNK); }
     context.globalCompositeOperation = 'destination-out'; context.globalAlpha = 1;
-    context.drawImage(surface.canvas, left, top, areaWidth, areaHeight, 0, 0, areaWidth, areaHeight);
+    surface.put(context, { left, top, right: left + areaWidth, bottom: top + areaHeight }, -left, -top);
   }
   const chunkOf = (x, y) => chunks[floor(y / CHUNK) * columns + floor(x / CHUNK)];
   /** Write to `gone` how much paint goes from a row of pixels inside one chunk. */
@@ -549,6 +554,6 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
     for (const layer of chunk.layers) if (layer) readLayer(chunk, layer, x, y, count, strength);
     blendRow(chunk, x - chunk.x, y - chunk.y, count, gone);
   }
-  function release() { if (surface) surface.canvas.width = surface.canvas.height = 0; surface = undefined; chunks.length = changed.length = 0; kept.clear(); }
+  function release() { surface?.release(); surface = undefined; chunks.length = changed.length = 0; kept.clear(); }
   return { sweep, finish, clear, update, removeFrom, removedFrom, read, paintIn, passNow, release };
 }

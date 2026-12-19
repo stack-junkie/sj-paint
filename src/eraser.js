@@ -1,3 +1,5 @@
+// Rows of pixels that are read at once.
+const STRIP = 256;
 const finitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y);
 
 function eraserSize(size) {
@@ -27,15 +29,16 @@ function colorBytes(ctx, color) {
  * The owned native horizontal and diagonal fixtures match a continuous square sweep
  * with binary pixel-center coverage. Fractional coordinates and odd-size snapping
  * use floor(pointer-size/2); those cases have not yet been observed in native Paint.
- * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels.
+ * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels. `kept`, when the caller needs the
+ * old pixels, hears of each region before it changes.
  */
-export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff', opacity = 1, onPaint } = {}) {
+export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#000000', secondary = '#ffffff', opacity = 1, onPaint, kept } = {}) {
   if (!ctx || !ctx.canvas || typeof ctx.clearRect !== 'function') throw new TypeError('A 2D canvas context is required.');
   size = eraserSize(size);
   if (mode !== 'erase' && mode !== 'replace') throw new TypeError('Unknown eraser mode.');
   if (!Number.isFinite(opacity) || opacity <= 0 || opacity > 1) throw new RangeError('Eraser opacity must be above 0 and at most 1.');
-  // Below full opacity each pixel loses that share of its alpha once per stroke.
-  let faded = null;
+  // Below full opacity each pixel loses that share of its alpha once per stroke. `faded` marks those pixels, in pieces of a row.
+  const faded = new Map(), PIECE = 1024, pieces = Math.ceil(ctx.canvas.width / PIECE);
   const fromColor = mode === 'replace' ? colorBytes(ctx, primary) : null;
   const toColor = mode === 'replace' ? colorBytes(ctx, secondary) : null;
   let previous, ended = false;
@@ -62,18 +65,27 @@ export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#
 
   function paint(rows) {
     if (!rows.length) return;
+    const box = { left: Math.min(...rows.map(row => row.left)), top: rows[0].y, right: Math.max(...rows.map(row => row.right)), bottom: rows.at(-1).y+1 };
+    kept?.keep(box);
+    change(rows);
+    onPaint?.(box);
+  }
+  function change(rows) {
     if (mode === 'erase' && opacity < 1) {
-      const width = ctx.canvas.width;
-      faded ??= new Uint8Array(width*ctx.canvas.height);
-      for (let first = 0; first < rows.length; first += 32) {
-        const strip = rows.slice(first, first+32), top = strip[0].y, height = strip.at(-1).y-top+1;
+      for (let first = 0; first < rows.length; first += STRIP) {
+        const strip = rows.slice(first, first+STRIP), top = strip[0].y, height = strip.at(-1).y-top+1;
         const left = Math.min(...strip.map(row => row.left)), right = Math.max(...strip.map(row => row.right));
         const image = ctx.getImageData(left, top, right-left, height), pixels = image.data;
         let changed = false;
-        for (const row of strip) for (let x = row.left; x < row.right; x++) {
-          const seen = row.y*width+x, index = ((row.y-top)*(right-left)+x-left)*4;
-          if (faded[seen]) continue;
-          faded[seen] = 1;
+        for (const row of strip) for (let x = row.left, piece; x < row.right; x++) {
+          if (!piece || x % PIECE === 0) {
+            const key = row.y*pieces+Math.floor(x/PIECE);
+            piece = faded.get(key);
+            if (!piece) faded.set(key, piece = new Uint8Array(PIECE));
+          }
+          const index = ((row.y-top)*(right-left)+x-left)*4;
+          if (piece[x % PIECE]) continue;
+          piece[x % PIECE] = 1;
           if (!pixels[index+3]) continue;
           pixels[index+3] = Math.round(pixels[index+3]*(1-opacity)); changed = true;
         }
@@ -92,8 +104,8 @@ export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#
     // The owned red-centered native grid accepts RGB squared distances 0..6 and
     // rejects 8, 9 and 12. Other primary colors have not yet been sampled.
     // Native partial-alpha samples retain alpha. Read only small bounded strips.
-    for (let first = 0; first < rows.length; first += 32) {
-      const strip = rows.slice(first, first+32), top = strip[0].y, height = strip.at(-1).y-top+1;
+    for (let first = 0; first < rows.length; first += STRIP) {
+      const strip = rows.slice(first, first+STRIP), top = strip[0].y, height = strip.at(-1).y-top+1;
       const left = Math.min(...strip.map(row => row.left)), right = Math.max(...strip.map(row => row.right));
       const image = ctx.getImageData(left, top, right-left, height), pixels = image.data;
       let changed = false;
@@ -117,7 +129,6 @@ export function createEraserStroke(ctx, { size = 8, mode = 'erase', primary = '#
     if (previous && previous[0] === point[0] && previous[1] === point[1]) return;
     const rows = spans(previous ?? point, point);
     paint(rows);
-    if (rows.length) onPaint?.({ left: Math.min(...rows.map(row => row.left)), top: rows[0].y, right: Math.max(...rows.map(row => row.right)), bottom: rows.at(-1).y+1 });
     previous = point;
   }
   function end() { ended = true; previous = undefined; }

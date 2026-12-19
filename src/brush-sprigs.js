@@ -1,5 +1,6 @@
 // Sprig brushes: small drawn pieces that grow a plant, a flock or a chain along a stroke.
-import { randomSource, makeSurface } from './brushes.js';
+import { randomSource } from './brushes.js';
+import { makeSurface } from './stroke-surfaces.js';
 import { clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
@@ -1062,11 +1063,15 @@ export function createSprigs({ length, color, palette, scale: deviceScale }) {
   }
   return {
     add, sizeAt,
-    /** Move fully grown sprigs to the paint layer, oldest first. */
-    settle(context, mirrors, travel) {
-      while (aimed && growing.length && travel - growing[0].travel >= length) { const item = growing.shift(); drawCopies(context, mirrors, item, travel); settled.push(item); }
+    /** The sprigs that are fully grown by now, oldest first. The caller draws them on the paint layer, and they are not drawn again. */
+    settle(travel) {
+      const grown = [];
+      while (aimed && growing.length && travel - growing[0].travel >= length) grown.push(growing.shift());
+      settled.push(...grown);
+      return grown;
     },
-    drawGrowing(context, mirrors, travel) { for (const item of growing) drawCopies(context, mirrors, item, travel); },
+    /** Draw sprigs, or without `items` those that still grow. */
+    draw(context, mirrors, travel, items = growing) { for (const item of items) drawCopies(context, mirrors, item, travel); },
     /** The areas that look different from the last time this was asked. */
     changes(travel) {
       if (shown === travel && !settled.length) return [];

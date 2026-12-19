@@ -1,4 +1,5 @@
 import { clamp } from './math.js';
+import { createKeptPixels, createSheet, reachPast, resetState } from './stroke-surfaces.js';
 
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
@@ -36,26 +37,6 @@ export function randomSource(seed) {
   };
 }
 
-export function makeSurface(canvas, contextOptions) {
-  const surface = typeof OffscreenCanvas !== 'undefined'
-    ? new OffscreenCanvas(canvas.width, canvas.height)
-    : (canvas.ownerDocument ?? globalThis.document).createElement('canvas');
-  surface.width = canvas.width;
-  surface.height = canvas.height;
-  const context = surface.getContext('2d', contextOptions);
-  if (!context) throw new Error('A 2D canvas context is required to paint.');
-  return { canvas: surface, context };
-}
-
-/** A picture with more pixels than this is large: too much to send to the graphics card whole. */
-export const LARGE_PIXELS = 32 * 1024 * 1024;
-// On a large picture a stroke keeps its scratch surfaces in main memory, where the layer is. On the graphics card each
-// one is sent back and forth whole until Chromium moves it to main memory itself, which stalls the start of every stroke.
-/** A scratch surface the size of `canvas` for one stroke on it. */
-export function strokeSurface(canvas, contextOptions) {
-  return makeSurface(canvas, canvas.width * canvas.height > LARGE_PIXELS ? { ...contextOptions, willReadFrequently: true } : contextOptions);
-}
-
 function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
   context.beginPath();
   context.ellipse(x, y, radiusX, radiusY, angle, 0, TAU);
@@ -68,6 +49,7 @@ function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
  * canvas transform. The caller owns pointer capture and should call end().
  * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels.
  * With `batch`, move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
+ * `kept` holds the old pixels of the canvas when the caller needs them too. Without it the stroke keeps its own.
  */
 export function createStroke(ctx, tool, options = {}) {
   if (!BRUSHES.some((brush) => brush.id === tool)) {
@@ -82,8 +64,9 @@ export function createStroke(ctx, tool, options = {}) {
   const pressureSensitive = !['marker', 'calligraphy-pen', 'airbrush'].includes(tool);
   const spacing = Math.max(0.35, size * (tool === 'airbrush' ? 0.16 : tool === 'watercolor' ? 0.13 : 0.075));
   const pigmentOpacity = tool === 'marker' ? 0.58 : tool === 'watercolor' ? 0.28 : 1;
-  let base;
+  let kept;
   let paint;
+  let waiting = [];
   let previous;
   let lastDab;
   let distanceToDab = spacing;
@@ -91,10 +74,8 @@ export function createStroke(ctx, tool, options = {}) {
   let ended = false;
 
   function initialize() {
-    base = strokeSurface(ctx.canvas);
-    paint = strokeSurface(ctx.canvas);
-    base.context.drawImage(ctx.canvas, 0, 0);
-    paint.context.setTransform(transform);
+    kept = options.kept ?? createKeptPixels(ctx.canvas);
+    paint = createSheet(ctx, { kept });
   }
 
   function markDirty(x, y, radius) {
@@ -115,9 +96,15 @@ export function createStroke(ctx, tool, options = {}) {
     } : { left, top, right, bottom };
   }
 
+  /** Collect a dab. composite() draws it. */
   function dab(x, y, pressure, angle) {
-    const context = paint.context;
     const radius = size * (pressureSensitive ? 0.45 + pressure * 1.1 : 1) / 2;
+    waiting.push({ x, y, pressure, angle, radius });
+    markDirty(x, y, radius * 1.1);
+    lastDab = { x, y, pressure, angle };
+  }
+
+  function drawDab(context, { x, y, pressure, angle, radius }) {
     const grainCount = Math.min(240, Math.max(12, Math.ceil(radius * 5)));
     context.save();
     try {
@@ -191,8 +178,6 @@ export function createStroke(ctx, tool, options = {}) {
     } finally {
       context.restore();
     }
-    markDirty(x, y, radius * 1.1);
-    lastDab = { x, y, pressure, angle };
   }
 
   function composite() {
@@ -202,26 +187,26 @@ export function createStroke(ctx, tool, options = {}) {
     const width = clamp(dirty.right, 0, ctx.canvas.width) - left;
     const height = clamp(dirty.bottom, 0, ctx.canvas.height) - top;
     dirty = undefined;
+    // Dabs beside the picture wait for the next ones, because every dab takes its share of the random numbers.
     if (width <= 0 || height <= 0) return;
+    const box = { left, top, right: left + width, bottom: top + height };
+    kept.keep(box);
+    paint.paint(box, context => {
+      context.setTransform(transform);
+      for (const mark of waiting) drawDab(context, mark);
+    }, { reach: reachPast(size, transform) });
+    waiting = [];
     ctx.save();
     try {
-      ctx.resetTransform();
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.filter = 'none';
+      resetState(ctx);
       ctx.clearRect(left, top, width, height);
-      ctx.drawImage(base.canvas, left, top, width, height, left, top, width, height);
+      kept.put(ctx, box);
       ctx.globalAlpha = opacity * pigmentOpacity;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(paint.canvas, left, top, width, height, left, top, width, height);
+      paint.put(ctx, box);
     } finally {
       ctx.restore();
     }
-    options.onPaint?.({ left, top, right: left + width, bottom: top + height });
+    options.onPaint?.(box);
   }
 
   function move(x, y, pressure = 0.5) {
@@ -258,11 +243,10 @@ export function createStroke(ctx, tool, options = {}) {
       dab(previous.x, previous.y, previous.pressure, lastDab.angle);
     }
     composite();
-    // Release full-size backing stores as soon as the pointer is released.
-    if (base) base.canvas.width = base.canvas.height = 0;
-    if (paint) paint.canvas.width = paint.canvas.height = 0;
-    base = undefined;
-    paint = undefined;
+    // Free the surfaces as soon as the pointer is released. Whoever passed the kept pixels still needs them.
+    if (!options.kept) kept?.release();
+    paint?.release();
+    kept = paint = undefined;
   }
 
   return { move, end, flush: composite };

@@ -1,5 +1,5 @@
 // The working surface of a natural media stroke: the picture as it was, and what the stroke has laid on it, in tiles.
-import { makeSurface } from './brushes.js';
+import { makeSurface } from './stroke-surfaces.js';
 
 const { ceil, floor, max, min } = Math;
 export const TILE = 128;
@@ -9,9 +9,10 @@ export const TILE_SHIFT = Math.log2(TILE), TILE_MASK = TILE - 1;
 /**
  * A stroke only works out the tiles it reaches, so its cost follows the painted area and not the size of the picture.
  * `fields` is how many numbers a stroke keeps per pixel. A tile holds them side by side in `data`, and the untouched
- * picture as bytes in `source`. A tile is read from `ctx` before anything can be written to it.
+ * picture as bytes in `source`. A tile is read from `ctx` before anything can be written to it. `kept`, when the caller needs
+ * the old pixels too, hears of each change before it is made.
  */
-export function createMediaSurface(ctx, fields) {
+export function createMediaSurface(ctx, fields, kept) {
   const { width, height } = ctx.canvas, columns = ceil(width / TILE), rows = ceil(height / TILE), tiles = [], changed = [];
   let scratch, image;
 
@@ -70,6 +71,7 @@ export function createMediaSurface(ctx, fields) {
         tile.left = tile.top = TILE; tile.right = tile.bottom = 0;
         image.data.set(tile.source);
         shade(tile, left, top, left + across, top + down, image.data, surface);
+        kept?.keep({ left: x + left, top: y + top, right: x + left + across, bottom: y + top + down });
         scratch.context.putImageData(image, 0, 0, left, top, across, down);
         ctx.clearRect(x + left, y + top, across, down);
         ctx.drawImage(scratch.canvas, left, top, across, down, x + left, y + top, across, down);
