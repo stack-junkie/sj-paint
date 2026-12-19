@@ -2,6 +2,7 @@
 // (scripts/fill-reference.mjs) on a few hundred small random pictures. On a large picture they run in slices, which can be ended, and
 // nothing edits the drawing in between.
 export async function verifyFillSpeed(page, check) {
+  const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state } }));
   const result = await page.evaluate(async () => {
     const ref = await import('/scripts/fill-reference.mjs');
     const { matchRegion, inSlices } = await import('/src/pixel-region.js');
@@ -174,7 +175,6 @@ export async function verifyFillSpeed(page, check) {
   check('the region finder, distance transform, line art fill, outline, fill, wand and color picker match the old ones on random pictures', result.failures.length === 0, result);
 
   // A picture just over the size that is searched in slices, with noise, so that a search takes a while.
-  const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state } }));
   try {
     await page.evaluate(() => {
       const d = paintApp.doc, size = 5900, tile = document.createElement('canvas'), t = tile.getContext('2d'), image = t.createImageData(512, 512);
