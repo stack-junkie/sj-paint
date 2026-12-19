@@ -271,29 +271,23 @@ function noise(length) {
 
 test('actual TIFF save yields while encoding and keeps its captured pixels and target', async () => {
   const width = 1024, height = 2048, original = noise(width * height * 4), current = original.slice();
-  const originalWindow = globalThis.window, OriginalBlob = globalThis.Blob;
+  const originalWindow = globalThis.window;
   let ticks = 0, ticksBeforeBlob = 0, snapshotReads = 0, request;
   const canvas = { width, height, getContext: () => ({ getImageData: () => {
     snapshotReads++; return { data: new Uint8ClampedArray(current) };
   } }) };
-  globalThis.Blob = class extends OriginalBlob {
-    constructor(parts, options) {
-      if (options?.type === 'image/tiff') ticksBeforeBlob = ticks;
-      super(parts, options);
-    }
-  };
-  globalThis.window = { paintDesktop: { saveImage: value => { request = value; return { name: 'saved.tiff' }; } } };
+  globalThis.window = { paintDesktop: { saveImage: value => { request = value; ticksBeforeBlob = ticks; return { name: 'saved.tiff' }; } } };
   const timer = setInterval(() => { ticks++; if (ticks === 1) current.fill(0); }, 1);
   try {
     const saved = await saveImageFile(canvas, 'tiff', 'snapshot.png', { target: 'original-target' });
     assert.deepEqual(saved, { name: 'saved.tiff', encodedBytes: request.bytes.length });
-    assert.ok(ticksBeforeBlob > 1, 'event-loop tasks must run during encoding, before Blob/IPC conversion');
+    assert.ok(ticksBeforeBlob > 1, 'event-loop tasks must run during encoding, before the bytes are sent');
     assert.equal(snapshotReads, 1); assert.equal(request.target, 'original-target');
     assert.equal(request.suggestedName, 'snapshot.tiff'); assert.equal(request.format, 'tiff');
     assert.deepEqual((await readTiff(Uint8Array.from(request.bytes))).rgba, original);
     assert.ok(current.every(value => value === 0), 'intervening edits actually occurred');
   } finally {
-    clearInterval(timer); globalThis.Blob = OriginalBlob;
+    clearInterval(timer);
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
   }
 });

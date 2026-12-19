@@ -1,11 +1,13 @@
 import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
 import { LARGE_PIXELS } from './brushes.js';
 import PROJECT from './project-format.json' with { type: 'json' };
-import { readPaint, writePaint } from './paint-format.js';
+import { readPaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
 import { writeGif } from './gif.js';
+import { writeBmp } from './bmp.js';
+import { saveInBackground } from './save-encode.js';
 import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
-import { readPsd, writePsd } from './sj-psd.js';
+import { readPsd } from './sj-psd.js';
 import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
 
 // Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
@@ -179,39 +181,11 @@ function flattenedCanvas(canvas) {
   return flat;
 }
 
-export function exportBmp(canvas, { resolution: requestedResolution } = {}) {
+export function exportBmp(canvas, { resolution } = {}) {
   dimensions(canvas.width, canvas.height);
   const { width, height } = canvas;
-  const stride = Math.ceil(width * 3 / 4) * 4;
-  const imageBytes = stride * height;
-  if (54 + imageBytes > MAX_BYTES) throw new Error(`The BMP exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
-  const bytes = new Uint8Array(54 + imageBytes);
-  const view = new DataView(bytes.buffer);
-  bytes[0] = 0x42;
-  bytes[1] = 0x4d;
-  view.setUint32(2, bytes.length, true);
-  view.setUint32(10, 54, true);
-  view.setUint32(14, 40, true);
-  view.setInt32(18, width, true);
-  view.setInt32(22, height, true);
-  view.setUint16(26, 1, true);
-  view.setUint16(28, 24, true);
-  view.setUint32(34, imageBytes, true);
-  const resolution = normalizeResolution(requestedResolution);
-  view.setInt32(38, resolutionPixelsPerMetre(resolution.xDpi, 0x7fffffff), true);
-  view.setInt32(42, resolutionPixelsPerMetre(resolution.yDpi, 0x7fffffff), true);
   const rgba = canvas.getContext('2d').getImageData(0, 0, width, height).data;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const source = (y * width + x) * 4;
-      const target = 54 + (height - 1 - y) * stride + x * 3;
-      const alpha = rgba[source + 3] / 255;
-      bytes[target] = Math.round(rgba[source + 2] * alpha + 255 * (1 - alpha));
-      bytes[target + 1] = Math.round(rgba[source + 1] * alpha + 255 * (1 - alpha));
-      bytes[target + 2] = Math.round(rgba[source] * alpha + 255 * (1 - alpha));
-    }
-  }
-  return new Blob([bytes], { type: MIME.bmp });
+  return new Blob([writeBmp({ width, height, rgba }, { resolution })], { type: MIME.bmp });
 }
 
 export function exportGif(canvas) {
@@ -244,17 +218,19 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   if (!Object.hasOwn(MIME, format)) throw new Error('Supported exports are PNG, JPEG, GIF, TIFF, WebP and BMP.');
   assertFormatSize(canvas, format);
   const resolution = normalizeResolution(requestedResolution);
-  let blob = format === 'bmp' ? exportBmp(canvas, { resolution }) : format === 'gif' ? exportGif(canvas) :
-    format === 'tiff' ? await exportTiffAsync(canvas, { resolution }) :
-    await canvasBlob(format === 'jpeg' ? flattenedCanvas(canvas) : canvas, MIME[format]);
-  if (format === 'png' || format === 'jpeg') blob = new Blob([writeImageResolution(new Uint8Array(await blob.arrayBuffer()), format, resolution)], { type: MIME[format] });
-  if (blob.size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
+  // These formats encode on a worker. The picture is captured now, before the first wait, so later edits stay out.
+  const background = ['bmp', 'gif', 'tiff'].includes(format) ? saveInBackground({ format, width: canvas.width, height: canvas.height, ...(format === 'gif' ? {} : { options: { resolution } }) }, [canvas]) : null;
+  let blob = null, bytes = null;
+  if (background) bytes = await background; else blob = await canvasBlob(format === 'jpeg' ? flattenedCanvas(canvas) : canvas, MIME[format]);
+  if (format === 'png' || format === 'jpeg') { bytes = writeImageResolution(new Uint8Array(await blob.arrayBuffer()), format, resolution); blob = null; }
+  const size = bytes ? bytes.length : blob.size;
+  if (size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format === 'jpeg' ? 'jpg' : format);
   if (window.paintDesktop) {
-    const result = await window.paintDesktop.saveImage({ bytes: new Uint8Array(await blob.arrayBuffer()), suggestedName, format, ...(target !== undefined ? { target } : {}) });
-    return result ? { ...result, encodedBytes: blob.size } : null;
+    const result = await window.paintDesktop.saveImage({ bytes: bytes ?? new Uint8Array(await blob.arrayBuffer()), suggestedName, format, ...(target !== undefined ? { target } : {}) });
+    return result ? { ...result, encodedBytes: size } : null;
   }
-  return { ...download(blob, suggestedName), encodedBytes: blob.size };
+  return { ...download(blob ?? new Blob([bytes], { type: MIME[format] }), suggestedName), encodedBytes: size };
 }
 
 /** Export SVG text. SVG is export only; the app does not open it. */
@@ -282,9 +258,10 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
 /** Export the layers as a Photoshop document. */
 export async function savePsdFile(doc, name = 'Untitled') {
   assertFormatSize(doc, 'psd');
-  const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
-  return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip }));
+  const bytes = await saveInBackground({ format: 'psd', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers },
+    [...doc.layers.map(layer => doc.layerCanvas(layer)), doc.composite()]);
+  return saveExport(bytes, 'psd', name);
 }
 /** Save a WAV recording. */
 export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
@@ -386,11 +363,9 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
     ctx.fillStyle = doc.background; ctx.fillRect(0, 0, 1, 1);
     background = [...ctx.getImageData(0, 0, 1, 1).data];
   }
-  const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution),
-    background,
-    layers: doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer),
-      rgba: new Uint8Array(doc.layerCanvas(layer).getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer) })) };
-  const bytes = await writePaint(data);
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer) }));
+  const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution), background, layers };
+  const bytes = await saveInBackground({ format: 'paint', width: doc.width, height: doc.height, data }, doc.layers.map(layer => doc.layerCanvas(layer)));
   const suggestedName = filename(name, 'paint');
   const result = window.paintDesktop ? await window.paintDesktop.savePaint({ bytes, suggestedName, ...(target !== undefined ? { target } : {}) }) :
     download(new Blob([bytes], { type: 'application/octet-stream' }), suggestedName);
