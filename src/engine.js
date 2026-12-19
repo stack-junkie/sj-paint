@@ -353,24 +353,43 @@ export function colorTest(data, words, x, y, width, tolerance, allowed = null) {
     return same && (!allowed || allowed[pixel] !== 0);
   };
 }
+const BAND = 64;
+/**
+ * The pixels of a canvas as an ImageData whose rows are read, BAND at a time, when `ready(y)` first asks for them. A search that
+ * stays in a small area then reads only that. Untouched rows are zeros and take no memory until they are used.
+ */
+export function lazyPixels(canvas) {
+  const { width, height } = canvas, image = new ImageData(width, height), read = new Uint8Array(Math.ceil(height / BAND)), ctx = context(canvas);
+  return { image, ready(y) {
+    const band = Math.floor(y / BAND);
+    if (read[band]) return;
+    read[band] = 1;
+    const top = band * BAND;
+    image.data.set(ctx.getImageData(0, top, width, Math.min(BAND, height - top)).data, top * width * 4);
+  } };
+}
 /** Words over RGBA bytes, copying them first when they do not start on a word boundary. */
 export function pixelWords(data, count) {
   const aligned = data.byteOffset % 4 ? data.slice() : data;
   return new Uint32Array(aligned.buffer, aligned.byteOffset, count);
 }
 /** The mask of matchRegion and its bounds ({x, y, width, height}, or null when nothing matched). A contiguous search reads only what it reaches. */
-export function findRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null) {
-  const count = width * height, seed = y * width + x, words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed);
-  const mask = new Uint8Array(count);
+export function findRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null, ready = null) {
+  const count = width * height, seed = y * width + x, mask = new Uint8Array(count);
+  ready?.(y);
+  const words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed);
   if (!contiguous) {
     for (let pixel = 0; pixel < count; pixel++) if (fits(pixel)) mask[pixel] = 1;
     return { mask, bounds: { x: 0, y: 0, width, height } };
   }
   if (!fits(seed)) return { mask, bounds: null };
-  return { mask, bounds: spread(mask, width, height, seed, fits) };
+  return { mask, bounds: spread(mask, width, height, seed, fits, ready) };
 }
-/** Set the pixels that connect to `seed` through pixels `fits` accepts to 1, in a zeroed mask. Returns their bounds. */
-function spread(mask, width, height, seed, fits) {
+/**
+ * Set the pixels that connect to `seed` through pixels `fits` accepts to 1, in a zeroed mask. Returns their bounds.
+ * `ready(y)`, when given, is called before a row is read for the first time.
+ */
+function spread(mask, width, height, seed, fits, ready = null) {
   const stack = [seed];
   let x0 = width, x1 = -1, y0 = height, y1 = -1;
   while (stack.length) {
@@ -388,6 +407,7 @@ function spread(mask, width, height, seed, fits) {
     for (let side = 0; side < 2; side++) {
       const row = side ? width : -width;
       if (side ? y === height - 1 : !y) continue;
+      ready?.(y + (side ? 1 : -1));
       for (let next = left + row, end = right + row, inside = false; next <= end; next++) {
         const open = !mask[next] && fits(next);
         if (open && !inside) stack.push(next);
@@ -398,7 +418,7 @@ function spread(mask, width, height, seed, fits) {
   return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /** Set the pixels that touch `seed` and share its value to another `value`, in place. Returns their bounds. */
-function flood(values, value, width, height, seed) {
+function flood(values, value, width, height, seed, ready = null) {
   const wanted = values[seed], stack = [seed];
   let x0 = width, x1 = -1, y0 = height, y1 = -1;
   while (stack.length) {
@@ -416,6 +436,7 @@ function flood(values, value, width, height, seed) {
     for (let side = 0; side < 2; side++) {
       const row = side ? width : -width;
       if (side ? y === height - 1 : !y) continue;
+      ready?.(y + (side ? 1 : -1));
       for (let next = left + row, end = right + row, inside = false; next <= end; next++) {
         const open = values[next] === wanted;
         if (open && !inside) stack.push(next);
@@ -425,8 +446,8 @@ function flood(values, value, width, height, seed) {
   }
   return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
-function fillRegion(data, words, width, height, x, y, tolerance, allowed, replacement) {
-  const { mask, bounds } = findRegion(data, width, height, x, y, tolerance, true, allowed);
+function fillRegion(data, words, width, height, x, y, tolerance, allowed, replacement, ready) {
+  const { mask, bounds } = findRegion(data, width, height, x, y, tolerance, true, allowed, ready);
   return bounds && paintMask(words, mask, replacement, width, height, bounds);
 }
 /** Set the pixels of a mask to `value`, looking only inside `bounds`. Returns the bounds of those that changed, or null. */
@@ -943,6 +964,12 @@ export class PaintDocument extends EventTarget {
     this._nextRevision ??= 1;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
     this._changed();
+  }
+
+  /** A canvas to read the pixels a tool sees from: the picture of `composite`, or the active layer's canvas itself when drawing it alone gives the same pixels. */
+  pixelSource({ onlyActive = false } = {}) {
+    const layer = this.activeLayer;
+    return onlyActive && !this.selection && this.layerShown(layer) && this.layerOpacity(layer) === 1 && !layer.mask ? layer.canvas : this.composite({ onlyActive });
   }
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
@@ -1779,8 +1806,9 @@ export class PaintDocument extends EventTarget {
     if (mode === 'subtract' && !combine) return false;
     const run = () => {
       const { width, height } = this;
-      const data = context(this.composite({ onlyActive: !sampleAll })).getImageData(0, 0, width, height).data;
-      const found = findRegion(data, width, height, x, y, tolerance, contiguous);
+      const source = this.pixelSource({ onlyActive: !sampleAll }), lazy = contiguous ? lazyPixels(source) : null;
+      const data = lazy ? lazy.image.data : context(source).getImageData(0, 0, width, height).data;
+      const found = findRegion(data, width, height, x, y, tolerance, contiguous, null, lazy?.ready);
       let mask = found.mask, area = contiguous ? found.bounds : undefined;
       if (combine) {
         const region = mask, { transform, canvas } = this.selection, [, , , , e, f] = transform, value = mode === 'add' ? 1 : 0, box = found.bounds;
@@ -1932,13 +1960,14 @@ export class PaintDocument extends EventTarget {
     x = Math.floor(x); y = Math.floor(y);
     if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
     this._edit('Fill', () => {
-      const { width, height } = canvas, image = context(canvas).getImageData(0, 0, width, height);
+      const { width, height } = canvas, { image, ready } = lazyPixels(canvas);
       const words = new Uint32Array(image.data.buffer), replacement = new Uint32Array(colorBytes(color).buffer)[0];
       const seed = y * width + x;
+      ready(y);
       if (words[seed] === replacement) return;
       // An exact color is one value, so the picture itself can be flooded.
-      const area = tolerance < 1 && !selected?.mask ? flood(words, replacement, width, height, seed)
-        : fillRegion(image.data, words, width, height, x, y, tolerance, selected?.mask ?? null, replacement);
+      const area = tolerance < 1 && !selected?.mask ? flood(words, replacement, width, height, seed, ready)
+        : fillRegion(image.data, words, width, height, x, y, tolerance, selected?.mask ?? null, replacement, ready);
       if (!area) return;
       const edited = selected ? copy(canvas) : this._writable(this.activeLayer, 'canvas', area, { exact: true });
       context(edited).putImageData(image, 0, 0, area.x, area.y, area.width, area.height);

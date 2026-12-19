@@ -47,9 +47,10 @@ function eachRun(mask, width, box, visit) {
  * Past the flood only a box around the area is looked at, since a distance of d thirds of a pixel reaches at most d / 3 pixels.
  * Thickening and growing set the balls of a few runs of pixels (`method` 'balls'), or measure the distance to every pixel of the box
  * ('distance'), which is cheaper when there are very many runs. 'auto' takes the one that looks cheaper.
+ * `ready(y)`, when given, is called before row y of `data` is read for the first time, see lazyPixels.
  */
-export function lineArtFill(data, width, height, x, y, { tolerance = 0, gap = 0, expand = 0, method = 'auto' } = {}) {
-  const found = findRegion(data, width, height, x, y, tolerance, true);
+export function lineArtFill(data, width, height, x, y, { tolerance = 0, gap = 0, expand = 0, method = 'auto', ready = null } = {}) {
+  const found = findRegion(data, width, height, x, y, tolerance, true, null, ready);
   let region = found.mask, bounds = found.bounds;
   if (gap > 0 && bounds) {
     // Thicken everything that is not fill color by half the gap, which closes openings up to that
@@ -59,6 +60,7 @@ export function lineArtFill(data, width, height, x, y, { tolerance = 0, gap = 0,
     const alike = new Uint8Array(count), walls = [], budget = method === 'balls' ? Infinity : method === 'distance' ? -1 : count / (2 * balls.length);
     for (let row = 0, at = 0; row < box.height; row++) {
       let from = -1;
+      ready?.(box.y + row);
       for (let column = 0, pixel = (box.y + row) * width + box.x; column < box.width; column++, pixel++, at++) {
         if (fits(pixel)) { alike[at] = 1; if (from >= 0) { walls.push(row, from, column - 1); from = -1; } }
         else if (from < 0) from = column;
@@ -73,7 +75,7 @@ export function lineArtFill(data, width, height, x, y, { tolerance = 0, gap = 0,
       for (let i = 0; i < walls.length; i += 3) stamp(open, 0, box.width, box.height, walls[i], walls[i + 1], walls[i + 2], balls);
     } else {
       // Many runs: the distance to the nearest non-fill pixel of the whole box, in two passes.
-      for (let row = 0, at = 0; row < box.height; row++) for (let column = 0, pixel = (box.y + row) * width + box.x; column < box.width; column++, pixel++, at++) alike[at] = fits(pixel) ? 1 : 0;
+      for (let row = 0, at = 0; row < box.height; row++) { ready?.(box.y + row); for (let column = 0, pixel = (box.y + row) * width + box.x; column < box.width; column++, pixel++, at++) alike[at] = fits(pixel) ? 1 : 0; }
       const away = chamfer(box.width, box.height, alike, true);
       open = alike;
       for (let at = 0; at < count; at++) if (away[at] <= reach) open[at] = 0;

@@ -9,7 +9,7 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES, lazyPixels } from './engine.js';
 import { createDocumentView } from './document-view.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
@@ -407,8 +407,8 @@ const beginPointer=safe(e=>{
   if(state.tool==='wand'){doc.selectByColor(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode});return;}
   if(state.tool==='line-fill'){
     doc.deselect();const x=Math.floor(p[0]),y=Math.floor(p[1]);if(x<0||y<0||x>=doc.width||y>=doc.height)return;
-    const source=doc.composite({onlyActive:!state.fillAllLayers}).getContext('2d',{willReadFrequently:true}).getImageData(0,0,doc.width,doc.height);
-    const {mask:region,bounds}=lineArtFill(source.data,doc.width,doc.height,x,y,{tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand});
+    const {image:source,ready}=lazyPixels(doc.pixelSource({onlyActive:!state.fillAllLayers}));
+    const {mask:region,bounds}=lineArtFill(source.data,doc.width,doc.height,x,y,{tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand,ready});
     const hex=secondary?state.secondary:state.primary,ink=[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),alpha=Math.round(state.opacity*255);
     doc.editArea('Line art fill',bounds,image=>{const d=image.data,w=doc.width;for(let row=0;row<bounds.height;row++)for(let i=(bounds.y+row)*w+bounds.x,at=row*bounds.width*4,last=i+bounds.width;i<last;i++,at+=4)if(region[i]){d[at]=ink[0];d[at+1]=ink[1];d[at+2]=ink[2];d[at+3]=alpha;}});return;
   }
