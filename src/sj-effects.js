@@ -161,13 +161,45 @@ function convolve(image, kernel, bias = 0) {
 // Distance sliders are in picture pixels. `scale` shrinks them for a scaled-down preview.
 const px = (value, scale) => value * scale;
 
-/** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). */
-export function chamfer(width, height, seed) {
+/** The two passes of the 3-4 chamfer, in place: `distance` holds 0 at seeds and a large number elsewhere. */
+export function chamferPasses(distance, width, height) {
+  for (let y = 0, row = 0; y < height; y++, row += width) {
+    for (let x = 0; x < width; x++) {
+      const p = row + x;
+      let d = distance[p];
+      if (x > 0) { const v = distance[p - 1] + 3; if (v < d) d = v; }
+      if (y > 0) {
+        let v = distance[p - width] + 3; if (v < d) d = v;
+        if (x > 0) { v = distance[p - width - 1] + 4; if (v < d) d = v; }
+        if (x < width - 1) { v = distance[p - width + 1] + 4; if (v < d) d = v; }
+      }
+      distance[p] = d;
+    }
+  }
+  for (let y = height - 1, row = y * width; y >= 0; y--, row -= width) {
+    for (let x = width - 1; x >= 0; x--) {
+      const p = row + x;
+      let d = distance[p];
+      if (x < width - 1) { const v = distance[p + 1] + 3; if (v < d) d = v; }
+      if (y < height - 1) {
+        let v = distance[p + width] + 3; if (v < d) d = v;
+        if (x < width - 1) { v = distance[p + width + 1] + 4; if (v < d) d = v; }
+        if (x > 0) { v = distance[p + width - 1] + 4; if (v < d) d = v; }
+      }
+      distance[p] = d;
+    }
+  }
+}
+/**
+ * Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). `seed` is a function of the pixel index, or an
+ * array whose non-zero entries are seeds (zero entries when `inverted`). Everything is 1e9 when there is no seed.
+ */
+export function chamfer(width, height, seed, inverted = false) {
   const distance = new Float32Array(width * height);
-  for (let p = 0; p < distance.length; p++) distance[p] = seed(p) ? 0 : 1e9;
-  const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const p = y * width + x; relax(p, x, y, -1, 0, 3); relax(p, x, y, 0, -1, 3); relax(p, x, y, -1, -1, 4); relax(p, x, y, 1, -1, 4); }
-  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) { const p = y * width + x; relax(p, x, y, 1, 0, 3); relax(p, x, y, 0, 1, 3); relax(p, x, y, 1, 1, 4); relax(p, x, y, -1, 1, 4); }
+  let any = false;
+  if (typeof seed === 'function') for (let p = 0; p < distance.length; p++) { const on = seed(p); distance[p] = on ? 0 : 1e9; if (on) any = true; }
+  else for (let p = 0; p < distance.length; p++) { const on = (seed[p] !== 0) !== inverted; distance[p] = on ? 0 : 1e9; if (on) any = true; }
+  if (any) chamferPasses(distance, width, height);
   return distance;
 }
 const FILTERS = [
