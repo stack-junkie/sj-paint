@@ -9,12 +9,15 @@ export async function verifySjPaste(page, check) {
       const { maxDimension, maxPixels } = PAINT_LIMITS, side = Math.ceil(Math.sqrt(maxPixels));
       // Only sizes are compared here, so no picture of these sizes is made.
       const wide = d.pasteScale(maxDimension + 5000, 100), area = d.pasteScale(side + 1000, side + 1000);
-      return { fits: d.pasteScale(8000, 6000), wide, wideWidth: Math.floor((maxDimension + 5000) * wide), area, areaPixels: Math.floor((side + 1000) * area) * Math.floor((side + 1000) * area), maxDimension, maxPixels,
+      // As many layers as a drawing may have, at a size where they alone are past the memory limit.
+      const full = new PaintDocument(100, 100); full.layers = Array(PAINT_LIMITS.maxLayers).fill(full.layers[0]); full.width = full.height = Math.floor(Math.sqrt(maxPixels));
+      return { none: full.pasteScale(5000, 4000), fits: d.pasteScale(8000, 6000), wide, wideWidth: Math.floor((maxDimension + 5000) * wide), area, areaPixels: Math.floor((side + 1000) * area) * Math.floor((side + 1000) * area), maxDimension, maxPixels,
         huge: d.pasteScale(1e6, 1e6) };
     });
     check('the engine fits a large picture and reports the largest scale for one past the side or area limit', engine.fits === 1 &&
       engine.wide < 1 && engine.wideWidth <= engine.maxDimension && engine.wideWidth > engine.maxDimension * 0.95 &&
       engine.area < 1 && engine.areaPixels <= engine.maxPixels && engine.areaPixels > engine.maxPixels * 0.9 && engine.huge > 0, engine);
+    check('the engine reports no scale when the layers leave no room for a paste', engine.none === 0, engine.none);
 
     // A picture is pasted from a stand-in clipboard that holds this PNG.
     const stage = (width, height) => page.evaluate(async ({ width, height }) => {
