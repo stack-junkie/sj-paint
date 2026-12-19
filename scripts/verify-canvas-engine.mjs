@@ -171,6 +171,17 @@ export async function verifyCanvasEngine(page, check) {
     try { kept.loadPicture({ canvas: tooWide }); } catch (error) { wideError = error; }
     record('opening a picture is refused, with the drawing untouched, when the drawing changed meanwhile or the picture is too large',
       /drawing changed/.test(guardError) && guarded.width === 6 && guardBefore !== '' && wideError instanceof RangeError && state(kept) === keptBefore, { guardError, wideError: String(wideError) });
+    // A saved project opens to the same pixels, and one with a layer of another size or a PNG that cannot be read is refused untouched.
+    const source = fixture(), text = await source.projectText(), reopened = new PaintDocument(2, 2);
+    await reopened.load(JSON.parse(text));
+    const loadError = async data => { const target = fixture(), before = state(target); try { await target.load(data); } catch (error) { return { message: error.message, kept: state(target) === before }; } return { message: '', kept: false }; };
+    const wrongSize = JSON.parse(text); wrongSize.width += 1;
+    const unreadable = JSON.parse(text); unreadable.layers[0].png = 'data:image/png;base64,AAAA';
+    const sized = await loadError(wrongSize), broken = await loadError(unreadable);
+    record('a project opens to the same pixels, and a layer of another size or an unreadable PNG is refused with the drawing untouched',
+      reopened.width === source.width && reopened.layers.length === source.layers.length
+        && reopened.layers.every((layer, index) => layer.canvas.toDataURL() === source.layers[index].canvas.toDataURL())
+        && /do not match|exceeds|header|dimension/i.test(sized.message) && sized.kept && /unreadable PNG|PNG/i.test(broken.message) && broken.kept, { sized, broken });
     return results;
   });
   for (const result of results) check(result.name, result.ok, result.detail);
