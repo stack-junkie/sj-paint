@@ -67,6 +67,7 @@ import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
 import { verifyRecovery } from './verify-recovery.mjs';
+import { verifyRecentFiles } from './verify-recent-files.mjs';
 import { verifySjDiscovery } from './verify-sj-discovery.mjs';
 import { verifySjEffects } from './verify-sj-effects.mjs';
 import { verifySjShapeOutline } from './verify-sj-shape-outline.mjs';
@@ -166,6 +167,7 @@ try{
  await verifySjEffects(page,check);
  await verifySjDiscovery(page,check);
  await verifyRecovery(page,check);
+ await verifyRecentFiles(page,check);
  await verifyPreferences(page,check);
  await verifySjShapeOutline(page,check);
  await verifySjCrunch(page,check);

@@ -5,7 +5,7 @@ const { writeFileAtomically } = require('./atomic-write.cjs');
 // The main-process save owner chooses and confirms a destination before the
 // atomic writer sees it. Callers serialize this whole operation with withDialog.
 function createFileSaver({ getWindow, dialog, fileTargets, platform = process.platform,
-  filesystem = fs, writeFile = writeFileAtomically }) {
+  filesystem = fs, writeFile = writeFileAtomically, onSaved = () => {} }) {
   return async function saveFile(request, format, options, bytes, { reusable = true } = {}) {
     const owner = getWindow();
     const ownsWindow = () => owner && getWindow() === owner && !owner.isDestroyed();
@@ -38,6 +38,7 @@ function createFileSaver({ getWindow, dialog, fileTargets, platform = process.pl
     if (!ownsWindow()) return false;
     // An export that the app cannot open again gets no reusable target.
     if (!reusable) return { name: path.basename(destination) };
+    await onSaved(destination);
     return { name: path.basename(destination), target: request.target ?? fileTargets.grant(destination, format) };
   };
 }

@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.28.0] - Unreleased
+
+- The File menu has a Recent entry under Open project. Pointing at it, clicking it, or pressing Enter or the Right arrow opens a list of the nine files opened or saved most recently, newest first. Files with the same name also show their folder. Left arrow or Escape closes the list. Picking a file opens it and asks about unsaved changes first, the same as Open. A file that was moved or deleted shows a message and leaves the list. Recent is disabled until there is a file to list, and the list is kept between sessions.
+
 ## [0.26.0] - 2026-12-18
 
 - The Brush library is a larger window sorted by what a brush does. Eight families are listed on the left: Line, Dry media, Paint, Spray and light, Surface and print, Motifs and place, Revise, and Construct and move. A family shows its brush types as chips, such as Graphite or Halftone, and a chip narrows the brushes to that type. The 34 old groups are gone from the list, and their names still work in search.

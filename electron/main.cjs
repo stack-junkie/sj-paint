@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { createFileSaver } = require('./save-file.cjs');
 const { createRecoveryStore } = require('./recovery-store.cjs');
+const { createRecentFiles } = require('./recent-files.cjs');
 const { FileTargets } = require('./file-targets.cjs');
 const { createFontCatalog } = require('./font-catalog.cjs');
 const { createDisplayMetrics } = require('./display-metrics.cjs');
@@ -43,7 +44,8 @@ let updateDownload = null;
 let installFailureReported = false;
 let closeRequest = null;
 const fileTargets = new FileTargets();
-const saveFile = createFileSaver({ getWindow: () => mainWindow, dialog, fileTargets });
+const recent = createRecentFiles(app.getPath('userData'));
+const saveFile = createFileSaver({ getWindow: () => mainWindow, dialog, fileTargets, onSaved: destination => recent.record(destination) });
 const fontCatalog = createFontCatalog();
 const displayMetrics = createDisplayMetrics({ getPrimaryDisplay: () => screen.getPrimaryDisplay() });
 let aiQuit;
@@ -89,9 +91,10 @@ async function readBounded(filePath) {
   } finally { await file.close(); }
 }
 
-async function openedFile(filePath, owner) {
+async function openedFile(filePath, owner, { remember = false } = {}) {
   const bytes = new Uint8Array(await readBounded(filePath));
   if (!owner || mainWindow !== owner || owner.isDestroyed()) return null;
+  if (remember) await recent.record(filePath);
   const name = path.basename(filePath), format = fileTargets.formatForName(name);
   return { bytes, name, ...(format ? { target: fileTargets.grant(filePath, format), targetFormat: format } : {}) };
 }
@@ -138,7 +141,8 @@ function registerHandlers() {
       filters: [{ name: request?.allowProjects ? 'Images and layered projects' : 'Images', extensions }],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    return openedFile(result.filePaths[0], owner);
+    // Import to canvas uses this dialog without projects and stays out of Recent.
+    return openedFile(result.filePaths[0], owner, { remember: Boolean(request?.allowProjects) });
   }));
   handle('save-image', (request) => withDialog(async () => {
     if (!request || !['png', 'jpeg', 'webp', 'bmp', 'gif', 'tiff'].includes(request.format) ||
@@ -191,7 +195,24 @@ function registerHandlers() {
       filters: [{ name: 'Layered projects', extensions: ['paint', ...PROJECT.readableExtensions] }],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    return openedFile(result.filePaths[0], owner);
+    return openedFile(result.filePaths[0], owner, { remember: true });
+  }));
+  handle('list-recent', request => {
+    if (request !== undefined) throw new Error('Invalid recent files request.');
+    return recent.list();
+  });
+  handle('open-recent', id => withDialog(async () => {
+    const owner = mainWindow;
+    if (typeof id !== 'string' || id.length > 64) throw new Error('Invalid recent file request.');
+    const filePath = await recent.pathFor(id);
+    if (!filePath) return { missing: true };
+    try { return await openedFile(filePath, owner, { remember: true }); }
+    catch (error) {
+      // Only a file that is really gone leaves the list. Other failures keep it.
+      if (error.code === 'ENOENT') { await recent.forget(id); return { missing: true, name: path.basename(filePath) }; }
+      // Errors from the file system name the full path. Ours are safe to show.
+      throw error.code ? new Error('Could not open this recent file.') : error;
+    }
   }));
   handle('save-project', (request) => withDialog(async () => {
     if (!request || typeof request.text !== 'string' || Buffer.byteLength(request.text) > MAX_BYTES) {

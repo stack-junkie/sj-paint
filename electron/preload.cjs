@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('paintDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('paint:local-ai-progress', listener);
   },
   openImage: (request) => ipcRenderer.invoke('paint:open-image', request),
+  listRecent: () => ipcRenderer.invoke('paint:list-recent'),
+  openRecent: id => ipcRenderer.invoke('paint:open-recent', id),
   listRecovery: () => ipcRenderer.invoke('paint:list-recovery'),
   readRecovery: id => ipcRenderer.invoke('paint:read-recovery', id),
   writeRecovery: request => ipcRenderer.invoke('paint:write-recovery', request),
