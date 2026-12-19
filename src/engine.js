@@ -183,7 +183,8 @@ const surfaceBytes = surface => !surface || surface.same ? 0 : surface.data ? su
 const packedBytes = state => state.layers.reduce((total, layer) => total + surfaceBytes(layer.canvas) + surfaceBytes(layer.mask), 0);
 /**
  * `differingRect` between the surfaces of a snapshot and the document's. `near` in a snapshot holds what is known about
- * them: its surface and the later surface `to` differ only inside `rect`, and `exact` means that is the final answer.
+ * them: its surface and the later surface `to` differ only inside `rect`, and `exact` means that is the final answer. `pixels`
+ * are those of the surface inside that `rect`, when something has read them already.
  */
 function surfaceDiffs({ near }) {
   return (a, b, within = null) => {
@@ -195,18 +196,20 @@ function surfaceDiffs({ near }) {
     return rect;
   };
 }
-function packSurface(canvas, other, differing) {
+function packSurface(canvas, other, differing, near) {
   if (!canvas) return null;
   if (!other || other.width !== canvas.width || other.height !== canvas.height) return { canvas };
   const rect = differing(canvas, other);
   if (rect?.width === canvas.width && rect.height === canvas.height) return { canvas: canvas.read ? wholeSurface(canvas) : canvas };
-  return rect ? { x: rect.x, y: rect.y, data: readSurface(canvas, rect.x, rect.y, rect.width, rect.height) } : { same: true };
+  if (!rect) return { same: true };
+  const known = near.get(canvas);
+  return { x: rect.x, y: rect.y, data: known?.rect === rect && known.pixels || readSurface(canvas, rect.x, rect.y, rect.width, rect.height) };
 }
 /** The history entry for a snapshot: its differences from `next`, the state that follows it. */
 function packState({ near, ...state }, next, differing) {
   return { ...state, layers: state.layers.map(layer => {
     const other = next.layers.find(item => item.id === layer.id);
-    return { ...layer, canvas: packSurface(layer.canvas, other?.canvas, differing), mask: packSurface(layer.mask, other?.mask, differing) };
+    return { ...layer, canvas: packSurface(layer.canvas, other?.canvas, differing, near), mask: packSurface(layer.mask, other?.mask, differing, near) };
   }) };
 }
 
@@ -621,7 +624,7 @@ export class PaintDocument extends EventTarget {
    */
   _writable(layer, key, area, options) { return this._write(layer, key, area, options).canvas; }
   /** `_writable` as { canvas, old }: `old` has the pixels from before the edit, when something still refers to them. */
-  _write(layer, key, area = null, { keep = true, exact = false } = {}) {
+  _write(layer, key, area = null, { keep = true, exact = false, pixels } = {}) {
     const current = layer[key], states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
     const chosen = [this.selection, ...states.map(state => state.selection)].some(selection => selection?.canvas === current);
     const referring = states.filter(state => refersTo(state, current)), held = new Set(states.flatMap(state => state.layers.flatMap(item => SURFACES.map(name => item[name]))).filter(surface => surface?.canvas === current));
@@ -643,7 +646,7 @@ export class PaintDocument extends EventTarget {
     if (painted !== undefined && keep) this._maskBoxes.set(next, union(painted, rect));
     for (const [index, state] of states.entries()) {
       for (const [surface, known] of later[index]) state.near.set(surface, { to: next, rect: union(known.rect, rect), exact: false });
-      if (referring.includes(state)) state.near.set(old, { to: next, rect, exact });
+      if (referring.includes(state)) state.near.set(old, { to: next, rect, exact, pixels });
     }
     return { canvas: next, old };
   }
@@ -1583,9 +1586,10 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * A delayed filter must still refer to the same drawing, selection and layer. `changed` is the area in which `image` differs
-   * from the pixels it was made of, null when it does not, and undefined when nobody looked.
+   * from the pixels it was made of, null when it does not, and undefined when nobody looked. `pixels` are those it was made of
+   * inside that area, when they have been read.
    */
-  applyEffect(target, label, image, asCopy = false, changed) {
+  applyEffect(target, label, image, asCopy = false, changed, pixels) {
     if (!this.matchesEditTarget(target) || this._transaction || this.maskEditing || !this.layerShown(this.activeLayer))
       throw new Error('The drawing changed. Reopen the filter to update its preview.');
     const canvas = this.selection?.canvas ?? this.activeLayer.canvas;
@@ -1606,7 +1610,7 @@ export class PaintDocument extends EventTarget {
       if (changed === null) return;
       // A new surface that takes the whole image is quicker than a copy of the old one that takes most of it.
       const part = changed && changed.width * changed.height * 2 <= canvas.width * canvas.height ? changed : null;
-      const edited = this._writable(this.activeLayer, 'canvas', part ?? changed, { keep: Boolean(part), exact: Boolean(changed) });
+      const edited = this._writable(this.activeLayer, 'canvas', part ?? changed, { keep: Boolean(part), exact: Boolean(changed), pixels });
       if (part) context(edited).putImageData(image, 0, 0, part.x, part.y, part.width, part.height); else context(edited).putImageData(image, 0, 0);
     }, { selection: Boolean(selected), paint: !selected });
   }

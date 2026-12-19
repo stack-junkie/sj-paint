@@ -194,9 +194,9 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     if (!painted || busy) return;
     const values = read(), asCopy = field('copyLayer')?.checked;
     const settings = { values, mix: values.effectMix ?? 100, mask: target.mask, lockAlpha };
-    function commit(image, changed) {
+    function commit(image, changed, pixels) {
       if (!form.isConnected || !form.closest('dialog[open]')) return;
-      doc.applyEffect(target, fx.label, image, asCopy, changed);
+      doc.applyEffect(target, fx.label, image, asCopy, changed, pixels);
       previous.set(fx.id, values);
       finish(event);
     }
@@ -211,7 +211,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
       worker.onmessage = ({ data }) => {
         try {
           if (data.error) throw new Error(data.error);
-          commit(data.image, data.changed);
+          commit(data.image, data.changed, data.pixels);
         } catch (error) { fail(error); }
       };
       worker.onerror = event => { event.preventDefault(); fail(new Error('Could not run the filter.')); };
