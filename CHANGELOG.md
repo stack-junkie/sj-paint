@@ -2,6 +2,12 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.28.0] - Unreleased
+
+- Custom shortcuts: choose the key, key combination or mouse Back or Forward button that switches to a tool or brush. Open SJ Paint tools > Custom shortcuts…, add as many as you like, and use Reset to defaults to go back. Any tool, shape, Paint brush or SJ brush can have one, including custom brushes. Ctrl or Shift pressed by itself also works, for mouse software that makes a side button press one of them.
+- While held is a choice for each custom shortcut. With it on, the tool is in use only while the key or button is down, and letting go brings back the tool from before.
+- The built-in tool keys B, T, I, Z, P, E and S are the starting list, and each one can be changed or removed. A custom shortcut wins over a built-in command that uses the same keys.
+
 ## [0.27.0] - Unreleased
 
 - 662 new SJ brushes, for 881 in all: 109 in Line, 63 in Dry media, 192 in Paint, 61 in Spray and light, 77 in Surface and print, 83 in Motifs and place, 61 in Revise and 16 in Construct and move. They are rebuilt from a catalog of 887 brushes in Krita, MyPaint, Infinite Painter, Clip Studio Paint, GIMP and Harmony. Catalog brushes that paint the same share one brush.
