@@ -1,5 +1,18 @@
-// Thin SJ brushes at small sizes, where a tip is narrower than a pixel.
+// One quick stroke with every SJ brush, and thin ones at small sizes, where a tip is narrower than a pixel.
 export async function verifySmallBrushes(page, check) {
+  const idle = await page.evaluate(async () => {
+    const { SJ_BRUSHES, createSjStroke } = await import('/src/sj-brushes.js'), idle = [];
+    for (const brush of SJ_BRUSHES) {
+      // Half the canvas has paint with an edge in it, for brushes that work on paint that is already there.
+      const canvas = new OffscreenCanvas(120, 50), c = canvas.getContext('2d', { willReadFrequently: true }); c.fillStyle = '#806040'; c.fillRect(60, 0, 30, 50); c.fillStyle = '#c0d0e0'; c.fillRect(90, 0, 30, 50);
+      const before = c.getImageData(0, 0, 120, 50).data, stroke = createSjStroke(c, brush, { color: '#2060ff', size: 16, opacity: 1, seed: 'one' });
+      for (let x = 10; x <= 110; x += 5) stroke.move(x, 25, .6, x * 4);
+      stroke.end();
+      if (c.getImageData(0, 0, 120, 50).data.every((v, i) => v === before[i])) idle.push(brush.id);
+    }
+    return idle;
+  });
+  check('every built-in SJ brush changes the picture', idle.length === 0, idle);
   const marks = await page.evaluate(async () => {
     const { SJ_BRUSHES, changesPaint, createSjStroke } = await import('/src/sj-brushes.js'), least = {};
     const thin = SJ_BRUSHES.filter(b => b.tip === 'round' && b.hardness < 100 && b.tipSize <= 40 && b.scatter === 0 && b.effect === 'paint' && !b.mask && !changesPaint(b));

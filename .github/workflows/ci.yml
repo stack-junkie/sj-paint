@@ -83,6 +83,22 @@ jobs:
             test -n "$PAINT_CHROME_PATH"
           fi
           npm test
+      - name: Brush painting, when brush files changed
+        if: github.event_name != 'push' && runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            git fetch --depth=1 origin "$BASE_REF"
+            changed="$(git diff --name-only FETCH_HEAD HEAD)"
+            if ! grep -Eq '^(src|scripts)/.*(brush|media|texture|sprig|math|value-noise|hex-color)' <<< "$changed"; then
+              echo 'No brush files changed.'
+              exit 0
+            fi
+          fi
+          npm run test:brushes
       - name: Package Windows app
         if: runner.os == 'Windows'
         run: npm run package:windows

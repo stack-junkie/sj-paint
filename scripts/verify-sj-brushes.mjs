@@ -1,8 +1,4 @@
 // SJ brushes: the stamp engine, presets, textures, picker menu, stabilizer and brush editor.
-import { verifyBrushTextures } from './verify-brush-textures.mjs';
-import { verifySmallBrushes } from './verify-small-brushes.mjs';
-import { verifyNaturalMedia } from './verify-natural-media.mjs';
-import { verifyBrushSprigs } from './verify-brush-sprigs.mjs';
 
 export async function verifySjBrushes(page, check) {
   // What the Brush library keeps: favorites, recent brushes, the entry last looked at and the preview size.
@@ -70,7 +66,7 @@ export async function verifySjBrushes(page, check) {
     });
     check('the SJ brush library has the 219 Legacy SJ brushes in 34 groups, the brushes of the set files, unique ids and complete settings', unit.legacy === 219 && unit.count === 219 + unit.added && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch,Thick paint,Oils,Acrylics,Gouache,Watercolor,Ink wash,Pastels,Sponges,Palette knives,Particles,Blenders,Warp,Photo,Sprigs' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
     const colorChecks = await page.evaluate(async () => {
-      const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js'), { needsPaint } = await import('/src/natural-media.js');
+      const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js'), { needsPaint } = await import('/src/natural-media.js'), { brushSample } = await import('/scripts/brush-sample.mjs');
       function swatch(brush, color, palette) {
         const canvas = document.createElement('canvas'); canvas.width=144; canvas.height=70;
         const c=canvas.getContext('2d');
@@ -79,7 +75,7 @@ export async function verifySjBrushes(page, check) {
         for(let x=20;x<125;x+=5)s.move(x,35);
         s.end();return canvas;
       }
-      const changed = SJ_BRUSHES.slice(94).filter(b=>b.effect!=='lift' && !['blur','smudge','dodge','burn'].includes(b.effect) && !needsPaint(b)).every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
+      const changed = brushSample(SJ_BRUSHES).filter(b=>b.effect!=='lift' && !['blur','smudge','dodge','burn'].includes(b.effect) && !needsPaint(b)).every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
       const mask=selectionTip(swatch({tip:'star',spacing:150},'#ff0000'));
       const tinted=swatch(normalizeBrush({mask,spacing:65}),'#00ff00').getContext('2d').getImageData(0,0,144,70).data;
       const mixed=swatch({spacing:60},'#00ff00',[[0xff0000,0x0000ff]]).getContext('2d').getImageData(0,0,144,70).data;
@@ -108,10 +104,6 @@ export async function verifySjBrushes(page, check) {
     check('symmetry paints exact mirrored copies, also for brushes with random scatter', unit.symmetry.modes.map(m => m.join(':')).join() === 'off:0,vertical:2,horizontal:2,both:4,radial-6:6,radial-8:8,kaleidoscope:8' &&
       unit.symmetry.leftRight <= 4 && unit.symmetry.notTopBottom > 40 && unit.symmetry.four <= 8 && unit.symmetry.rightSide, unit.symmetry);
     check('saved custom brushes load sanitized and cannot replace a preset', unit.custom.length === 1 && unit.custom[0].join() === 'custom-1,Mine,Custom,star,300', unit.custom);
-    await verifyBrushTextures(page, check);
-    await verifySmallBrushes(page, check);
-    await verifyNaturalMedia(page, check);
-    await verifyBrushSprigs(page, check);
 
     await page.evaluate(() => { localStorage.removeItem('sj-brushes'); const d = paintApp.doc; d.newDocument(200, 120); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; });
     await frame();
