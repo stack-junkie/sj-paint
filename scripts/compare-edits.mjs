@@ -27,6 +27,11 @@ async function compare({ old, from, to, steps }) {
     shift(d, pick) { d.translateSelection(pick(40) / 8 - 2, pick(40) / 8 - 2); },
     turnSelection(d, pick) { if (d.selection) d.rotate(pick(360)); },
     sizeSelection(d, pick) { if (d.selection) d.resizeSelection(1 + pick(50), 1 + pick(50)); },
+    specks(d, pick) {
+      d.begin('Specks', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = `rgb(${pick(256)} 9 9)`;
+      for (let left = 1 + pick(4); left; left--) c.fillRect(pick(d.width), pick(d.height), 1, 1);
+      d.commit();
+    },
     filter(d, pick) {
       if (d.maskEditing || !d.layerShown(d.activeLayer)) return;
       const image = d.editableImage(), count = pick(image.data.length / 4);
@@ -35,13 +40,15 @@ async function compare({ old, from, to, steps }) {
     },
   };
   const edits = { ...EDITS, ...transforms }, names = [...Object.keys(edits), ...Object.keys(transforms)];
-  const words = canvas => canvas && Array.from(new Uint32Array(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.buffer));
+  /** A number that stands for the size and every value of an array. */
+  const sum = values => { let a = 1, b = values.length; for (let i = 0; i < values.length; i++) { a = Math.imul(a ^ values[i], 0x01000193); b = Math.imul(b, 31) + values[i] | 0; } return [values.length, a, b]; };
+  const words = canvas => canvas && sum(new Uint32Array(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.buffer));
   /** Everything there is to know about a document. Ids are random, so they stay out. */
   const state = d => ({
     size: [d.width, d.height, d.background, d.resolution.xDpi, d.resolution.yDpi], active: d.layers.indexOf(d.activeLayer), maskEditing: d.maskEditing,
     groups: d.groups.map(({ id, ...group }) => group), layers: d.layers.map(({ id, group, canvas, mask, ...layer }) => ({ ...layer, group: d.groups.findIndex(item => item.id === group), canvas: words(canvas), mask: words(mask) })),
-    selection: d.selection && { transform: d.selection.transform, outlined: d.selection.outlined, layer: d.layers.findIndex(layer => layer.id === d.selection.layerId), size: [d.selection.canvas.width, d.selection.canvas.height], canvas: words(d.selection.canvas), mask: d.selection.mask && [...d.selection.mask] },
-    history: d.history, bytes: d._retainedSnapshotBytes(), dirty: d.dirty, session: d.hasSelectionSession, undo: [d.canUndo, d.canRedo],
+    selection: d.selection && { transform: d.selection.transform, outlined: d.selection.outlined, layer: d.layers.findIndex(layer => layer.id === d.selection.layerId), size: [d.selection.canvas.width, d.selection.canvas.height], canvas: words(d.selection.canvas), mask: d.selection.mask && sum(d.selection.mask) },
+    history: d.history, bytes: d._retainedSnapshotBytes().history, dirty: d.dirty, session: d.hasSelectionSession, undo: [d.canUndo, d.canRedo],
   });
   /** The places where two states differ, or null. */
   const differences = (a, b) => {
@@ -51,7 +58,9 @@ async function compare({ old, from, to, steps }) {
   };
   const wrong = [];
   for (let seed = from; seed < to; seed++) {
-    const size = (pick => [8 + pick(90), 8 + pick(90)])(n => Math.floor(seeded(seed * 7919)() * n)), log = [];
+    const sizes = seeded(seed * 7919), log = [];
+    // Now and then a picture so large that it is read in more than one part.
+    const most = seed % 12 ? 90 : 1100, size = [8 + Math.floor(sizes() * most), 8 + Math.floor(sizes() * most)];
     const documents = engines.map(({ PaintDocument }) => { const d = new PaintDocument(...size), random = seeded(seed); return { d, pick: n => Math.floor(random() * n) }; });
     const choose = seeded(seed + 0x5eed);
     let problem = null;

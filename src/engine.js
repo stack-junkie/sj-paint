@@ -74,6 +74,8 @@ const drawReduced = (ctx, canvas, width, height) => {
   ctx.globalCompositeOperation = SMOOTH_REDUCTION; ctx.drawImage(canvas, 0, 0, width, height); ctx.globalCompositeOperation = 'source-over';
 };
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
+/** Chromium draws a canvas on another one only when that is used. Until then, the next write to the first one copies all of it. */
+const drawNow = canvas => context(canvas).getImageData(0, 0, 1, 1);
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
   const result = createCanvas(canvas.width, canvas.height);
@@ -128,8 +130,45 @@ const shownCanvas = layer => {
 // Snapshots refer to surfaces, they do not copy them. A surface that a snapshot refers to never changes, so one surface
 // found in two states has the same pixels in both. `_writable` and `_handOver` keep it that way.
 // While a stroke is painted, the snapshot of its edit has the kept pixels of stroke-surfaces.js in place of the painted surface.
+// An engine edit that changes a small part of a surface keeps the old pixels of that part in the same way, see `keptBoxes`.
 const SURFACES = ['canvas', 'mask'];
 const readSurface = (surface, x, y, width, height) => surface.read ? surface.read(x, y, width, height) : context(surface).getImageData(x, y, width, height);
+/**
+ * The pixels a surface had before engine edits that change parts of it: the surface itself, and what each part looked like.
+ * `keep` a part before it changes. Everything here is of use until the surface changes somewhere that was not kept.
+ */
+function keptBoxes(canvas) {
+  const pieces = [];
+  const make = (width, height) => { const piece = createCanvas(width, height); return { canvas: piece, context: context(piece) }; };
+  const cover = (ctx, left = 0, top = 0) => {
+    for (const { x, y, width, height, canvas: piece } of pieces) { ctx.clearRect(x - left, y - top, width, height); ctx.drawImage(piece, x - left, y - top); }
+  };
+  const picture = ({ left, top, right, bottom }) => {
+    const surface = make(right - left, bottom - top);
+    surface.context.drawImage(canvas, -left, -top); cover(surface.context, left, top);
+    return surface;
+  };
+  return {
+    canvas, width: canvas.width, height: canvas.height, pieces, cover, picture,
+    keep({ left, top, right, bottom }) {
+      const area = { x: left, y: top, width: right - left, height: bottom - top };
+      if (area.width <= 0 || area.height <= 0 || pieces.some(piece => contains(piece, area))) return;
+      const surface = picture({ left, top, right, bottom });
+      drawNow(surface.canvas); pieces.push({ ...area, canvas: surface.canvas });
+    },
+    /** The kept parts, which may overlap. */
+    get areas() { return pieces.map(({ x, y, width, height }) => ({ x, y, width, height })); },
+    get bytes() { return pieces.reduce((total, { width, height }) => total + width * height * 4, 0); },
+    read(x, y, width, height) {
+      const piece = pieces.find(item => contains(item, { x, y, width, height }));
+      if (piece) return context(piece.canvas).getImageData(x - piece.x, y - piece.y, width, height);
+      const surface = picture({ left: x, top: y, right: x + width, bottom: y + height }), data = surface.context.getImageData(0, 0, width, height);
+      freeSurface(surface);
+      return data;
+    },
+    restore() { cover(context(canvas)); },
+  };
+}
 /** Kept pixels as a surface of their own. */
 const wholeSurface = kept => { const whole = copy(kept.canvas); kept.cover(context(whole)); return whole; };
 const refersTo = (state, surface) => state.selection?.canvas === surface || state.layers.some(layer => SURFACES.some(key => layer[key] === surface));
@@ -143,37 +182,51 @@ function union(a, b) {
   return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 }
 const contains = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
-/** The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search. */
+/**
+ * The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search.
+ * A `b` of null stands for an empty canvas. The search comes in from each side of the area and stops where it meets a
+ * difference, so it reads all pixels only when the canvases are the same.
+ */
 function differingRect(a, b, within = null) {
   if (a === b) return null;
-  if (a.areas && !within) {
+  if (a.areas && a.canvas === b && !within) {
     const { areas } = a, size = area => area.width * area.height, box = areas.reduce(union, null);
     if (!box) return null;
     // Every read waits for the graphics card, so areas that fill most of the box around them are read in one go.
     if (size(box) <= 2 * areas.reduce((sum, area) => sum + size(area), 0)) return differingRect(a, b, box);
     return areas.reduce((found, area) => union(found, differingRect(a, b, area)), null);
   }
-  const { x: left0, y: top0, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
-  let x0 = width, x1 = -1, y0 = -1, y1 = -1;
-  // Compare strips to keep comparison scratch memory independent of canvas height.
-  // The old pixels of a stroke can be on the graphics card, where many small reads take longer than a few large ones.
-  const strip = Math.max(64, Math.floor(2 ** (a.areas ? 22 : 18) / width));
-  for (let y = 0; width && y < height; y += strip) {
-    const h = Math.min(strip, height - y);
-    const left = new Uint32Array(readSurface(a, left0, top0 + y, width, h).data.buffer);
-    const right = new Uint32Array(context(b).getImageData(left0, top0 + y, width, h).data.buffer);
-    for (let r = 0; r < h; r++) {
-      const row = r * width;
-      let lo = 0;
-      while (lo < width && left[row + lo] === right[row + lo]) lo++;
-      if (lo === width) continue;
-      let hi = width - 1;
-      while (left[row + hi] === right[row + hi]) hi--;
-      if (y0 < 0) y0 = y + r;
-      y1 = y + r; x0 = Math.min(x0, lo); x1 = Math.max(x1, hi);
+  const { x: left, y: top, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
+  if (!width || !height) return null;
+  // Most differences reach close to the sides, so the first reads are small. Where they find nothing they grow: on the graphics
+  // card many small reads take longer than a few large ones, and the old pixels of a stroke can be there.
+  const most = 2 ** 22;
+  let size = a.areas ? most : 2 ** 16, x0 = width, x1 = -1;
+  const take = length => { const count = Math.max(16, Math.floor(size / length)); size = Math.min(most, size * 2); return count; };
+  /** Widen x0 to x1 by the differences in a block. Returns its first and last row that has one, or null. */
+  const search = (x, y, w, h) => {
+    const before = new Uint32Array(readSurface(a, left + x, top + y, w, h).data.buffer), after = b && new Uint32Array(readSurface(b, left + x, top + y, w, h).data.buffer);
+    let first = -1, last = -1;
+    for (let row = 0, start = 0; row < h; row++, start += w) {
+      let lo = 0, hi = w - 1;
+      if (after) { while (lo < w && before[start + lo] === after[start + lo]) lo++; } else while (lo < w && !before[start + lo]) lo++;
+      if (lo === w) continue;
+      if (after) { while (before[start + hi] === after[start + hi]) hi--; } else while (!before[start + hi]) hi--;
+      if (first < 0) first = y + row;
+      last = y + row; x0 = Math.min(x0, x + lo); x1 = Math.max(x1, x + hi);
     }
-  }
-  return y0 < 0 ? null : { x: left0 + x0, y: top0 + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+    return first < 0 ? null : [first, last];
+  };
+  let y = 0, rows = null;
+  while (y < height && !rows) { const h = Math.min(take(width), height - y); rows = search(0, y, width, h); y += h; }
+  if (!rows) return null;
+  const [y0] = rows; let [, y1] = rows, end = height;
+  for (let below = null; end > y && !below;) { const h = Math.min(take(width), end - y); below = search(0, end -= h, width, h); if (below) [, y1] = below; }
+  // The rows between those two blocks can only add differences further left or right.
+  const between = end - y;
+  for (let x = 0; between > 0 && x < x0;) { const w = Math.min(take(between), x0 - x); search(x, y, w, between); x += w; }
+  for (let x = width - 1; between > 0 && x > x1;) { const w = Math.min(take(between), x - x1); search(x - w + 1, y, w, between); x -= w; }
+  return { x: left + x0, y: top + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /**
  * `differingRect` between the surfaces of a snapshot and the document's. `near` in a snapshot holds what is known about
@@ -246,8 +299,7 @@ function sameSavedContent(a, b, differing, settled) {
     const first = a.selection?.layerId === layer.id ? a.selection : null;
     const second = b.selection?.layerId === other.id ? b.selection : null;
     if (!first && !second) return sameCanvas(layer.canvas, other.canvas, differing);
-    // Only whole pixel places take the short way: the strips below round the edges of a turned selection in their own way.
-    const known = (canvas, selection) => !selection ? canvas : onWholePixels(selection.transform) ? settled(canvas, selection) : null;
+    const known = (canvas, selection) => selection ? settled(canvas, selection) : canvas;
     const left = known(layer.canvas, first), right = known(other.canvas, second);
     if (left && left === right) return true;
     if (layer.canvas === other.canvas && first?.canvas === second?.canvas && samePlace(first.transform, second.transform)) return true;
@@ -275,7 +327,7 @@ function sameWithSelections(a, b, reach) {
       if (strips[index].height !== stripHeight) strips[index].height = stripHeight;
       const ctx = context(strips[index]);
       ctx.clearRect(0, 0, width, stripHeight);
-      ctx.drawImage(source, 0, -y);
+      ctx.drawImage(source.canvas ?? source, 0, -y); source.cover?.(ctx, 0, y);
       paintSelection(ctx, selection, 0, -y);
       return new Uint32Array(ctx.getImageData(reach.x, 0, reach.width, stripHeight).data.buffer);
     });
@@ -603,21 +655,44 @@ export class PaintDocument extends EventTarget {
     return [...new Set([this._transaction, this._selectionSession, settlement, settlement?.session, settlement?.transaction].map(owner => owner?.before).filter(Boolean))];
   }
   /**
-   * The surface an engine edit writes to. When something else refers to the layer's surface, the layer gets a copy of
-   * its own and the original stays as it is. `area` holds every pixel the edit may change, null for all of them.
-   * Pass `keep: false` when the edit replaces them all. What the surface holds is then not defined.
+   * The surface an engine edit writes to. `area` holds every pixel the edit may change, null for all of them. When something
+   * else refers to the layer's surface, its old pixels stay: those of a small area are kept apart, see `keptBoxes`, and for
+   * a larger one the layer gets a copy of its own. Pass `keep: false` when the edit replaces all pixels. The surface is then
+   * empty when it is another one than before, and otherwise not defined.
    */
-  _writable(layer, key, area = null, { keep = true, exact = false } = {}) {
+  _writable(layer, key, area, options) { return this._write(layer, key, area, options).canvas; }
+  /** `_writable` as { canvas, old }: `old` has the pixels from before the edit, when something still refers to them. */
+  _write(layer, key, area = null, { keep = true, exact = false } = {}) {
     const current = layer[key], states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
-    if (this.selection?.canvas === current || states.some(state => refersTo(state, current))) layer[key] = keep ? copy(current) : createCanvas(current.width, current.height);
-    const next = layer[key], later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
+    const chosen = [this.selection, ...states.map(state => state.selection)].some(selection => selection?.canvas === current);
+    const referring = states.filter(state => refersTo(state, current)), held = new Set(states.flatMap(state => state.layers.flatMap(item => SURFACES.map(name => item[name]))).filter(surface => surface?.canvas === current));
+    // Two passes over the pixels cost more than one copy when most of them change.
+    const apart = keep && !chosen && area && area.width * area.height * 2 <= current.width * current.height;
+    let next = current, old = null;
+    if (chosen || referring.length || held.size) {
+      if (apart) {
+        const box = { left: rect.x, top: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height };
+        if (referring.length) { old = keptBoxes(current); held.add(old); }
+        for (const kept of held) kept.keep(box);
+        for (const state of referring) for (const item of state.layers) for (const name of SURFACES) if (item[name] === current) item[name] = old;
+      } else { next = layer[key] = keep ? copy(current) : createCanvas(current.width, current.height); old = current; }
+    }
+    const later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
     if (next === current) this._forget(current);
     this._touch(next);
     for (const [index, state] of states.entries()) {
       for (const [surface, known] of later[index]) state.near.set(surface, { to: next, rect: union(known.rect, rect), exact: false });
-      if (refersTo(state, current)) state.near.set(current, { to: next, rect, exact });
+      if (referring.includes(state)) state.near.set(old, { to: next, rect, exact });
     }
-    return next;
+    return { canvas: next, old };
+  }
+  /** Give a surface that a state refers to back to the document. Where only parts of it were kept, it gets those back. */
+  _giveBack(kept, state) {
+    const { canvas } = kept;
+    if ([state, ...this._heldStates()].some(other => refersTo(other, canvas))) return wholeSurface(kept);
+    this._touch(canvas); this._forget(canvas);
+    // A surface that cannot take its old pixels back is replaced by one that has them.
+    try { kept.restore(); return canvas; } catch (error) { console.error(error); return wholeSurface(kept); }
   }
   /**
    * Let code outside the engine write to the surfaces of these layers until the open edit ends. That code may already
@@ -631,11 +706,14 @@ export class PaintDocument extends EventTarget {
       this._touch(surface);
       (this._transaction.handed ??= new Set()).add(surface);
       let original = null;
-      const kept = () => original ??= copy(surface), replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept() }) : selection;
+      const parts = new Map(), kept = () => original ??= copy(surface), replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept() }) : selection;
       this.selection = replaced(this.selection);
       for (const state of states) {
         state.selection = replaced(state.selection);
-        for (const held of state.layers) for (const name of SURFACES) if (held[name] === surface) held[name] = kept();
+        for (const held of state.layers) for (const name of SURFACES) {
+          if (held[name] === surface) held[name] = kept();
+          else if (held[name]?.canvas === surface) { const { [name]: part } = held; if (!parts.has(part)) parts.set(part, wholeSurface(part)); held[name] = parts.get(part); }
+        }
       }
       this._forget(surface);
     }
@@ -670,8 +748,9 @@ export class PaintDocument extends EventTarget {
     this.resolution = state.resolution;
     this.activeLayerId = state.activeLayerId;
     this._revision = state.revision;
+    const given = new Map(), give = surface => { if (!surface?.canvas) return surface; if (!given.has(surface)) given.set(surface, this._giveBack(surface, state)); return given.get(surface); };
     // A restored state is removed from its stack and becomes exclusively owned by the document.
-    this.layers = state.layers;
+    this.layers = state.layers.map(layer => ({ ...layer, canvas: give(layer.canvas), mask: give(layer.mask) }));
     this.groups = state.groups;
     this.selection = state.selection;
   }
@@ -880,15 +959,8 @@ export class PaintDocument extends EventTarget {
   cancel() {
     if (!this._transaction) return;
     const { before, kept } = this._transaction;
-    if (kept) {
-      let surface = kept.canvas;
-      this._touch(surface);
-      // A surface that cannot take its old pixels back is replaced by one that has them.
-      try { kept.restore(); } catch (error) { console.error(error); surface = wholeSurface(kept); }
-      for (const held of before.layers) for (const key of SURFACES) if (held[key] === kept) held[key] = surface;
-      kept.release();
-    }
     this._restore(before);
+    kept?.release();
     this._transaction = null;
     const session = this._selectionSession;
     if (session) {
@@ -1196,11 +1268,15 @@ export class PaintDocument extends EventTarget {
     const target = this.layers.find(layer => layer.id === this.selection.layerId);
     if (target) {
       const rest = target.canvas, whole = this._settled(rest, this.selection);
-      if (whole) target.canvas = whole;
+      if (whole && !whole.canvas) target.canvas = whole;
       else {
-        const canvas = this._writable(target, 'canvas', selectionReach(this.selection, this));
-        paintSelection(context(canvas), this.selection);
-        if (canvas !== rest) this._rememberSettled(rest, this.selection, canvas);
+        const { canvas, old } = this._write(target, 'canvas', whole ? whole.areas.reduce(union) : selectionReach(this.selection, this));
+        if (whole) {
+          whole.restore();
+          // The surface has its old pixels again, so the states that had those apart can refer to it.
+          for (const state of this._heldStates()) for (const held of state.layers) for (const key of SURFACES) if (held[key] === whole) { held[key] = canvas; state.near.delete(whole); }
+        } else paintSelection(context(canvas), this.selection);
+        if (old) this._rememberSettled(old, this.selection, canvas);
       }
     }
     this.selection = null;
@@ -1802,14 +1878,18 @@ export class PaintDocument extends EventTarget {
     // Geometric ownership remains independent of pixel alpha and color keying.
     const layer = this.activeLayer, whole = layer.canvas, area = { x, y, width, height };
     const mask = providedMask ?? (polygon ? polygonMask(polygon, area) : new Uint8Array(width * height).fill(1));
-    let canvas;
+    let canvas, before;
     if (!providedMask && !polygon && !key) {
-      const all = width === whole.width && height === whole.height, rest = this._writable(layer, 'canvas', area, { keep: !all });
-      // A whole layer that a snapshot keeps can itself be what is picked up.
-      if (all && rest !== whole) canvas = whole;
+      const all = width === whole.width && height === whole.height, { canvas: rest, old } = this._write(layer, 'canvas', area, { keep: !all });
+      before = old;
+      // What a snapshot keeps can itself be what is picked up.
+      if (all && old) canvas = whole;
       else {
-        canvas = createCanvas(width, height);
-        context(canvas).drawImage(whole, -x, -y);
+        canvas = old?.pieces?.[0].canvas;
+        if (!canvas) {
+          canvas = createCanvas(width, height);
+          context(canvas).drawImage(whole, -x, -y); drawNow(canvas);
+        }
         context(rest).clearRect(x, y, width, height);
       }
     } else {
@@ -1834,10 +1914,11 @@ export class PaintDocument extends EventTarget {
       }
       canvas = createCanvas(width, height);
       context(canvas).putImageData(captured, 0, 0);
-      context(this._writable(layer, 'canvas', area)).putImageData(pixels, x, y);
+      const { canvas: rest, old } = this._write(layer, 'canvas', area);
+      before = old; context(rest).putImageData(pixels, x, y);
     }
     this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y), outlined: options.outlined });
-    if (layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole);
+    if (before) this._rememberSettled(layer.canvas, this.selection, before);
   }
   selectRect(x, y, width, height, options = {}) {
     if (![x, y, width, height].every(Number.isFinite)) return;
