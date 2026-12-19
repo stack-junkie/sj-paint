@@ -2,10 +2,15 @@ import PROJECT from './project-format.json' with { type: 'json' };
 import { normalizeResolution } from './image-metadata.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
+// Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
+// from 1 to 8 GiB, and an eighth of that for undo history. Chromium reports at most 32 GB. Without a report, assume 8.
+const MEMORY_GIB = Math.min(32, Math.max(4, globalThis.navigator?.deviceMemory ?? 8));
+// The side and area are the largest canvas that draws, reads back, encodes and decodes correctly in Electron 44.
+// A project file is JSON text, and V8 holds at most 2^29 - 24 characters in one string.
 export const PAINT_LIMITS = Object.freeze({
-  maxDimension: 16384, maxPixels: 32 * 1024 * 1024, maxLayers: 64,
-  maxDocumentBytes: 256 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
-  maxEncodedProjectBytes: 64 * 1024 * 1024,
+  maxDimension: 65535, maxPixels: 256 * 1024 * 1024, maxLayers: 64,
+  maxDocumentBytes: MEMORY_GIB / 4 * 1024 ** 3, historyBytes: MEMORY_GIB / 32 * 1024 ** 3,
+  maxEncodedProjectBytes: 500 * 1024 * 1024, maxFileBytes: 1024 ** 3,
 });
 export const DEFAULT_DOCUMENT_SIZE = Object.freeze({ width: 1152, height: 648 });
 // Native Paint 11.2605.81.0 ICommandHost.GetDefaultDimensions uses MULSS
@@ -25,7 +30,7 @@ function dimensions(width, height) {
   const h = Math.round(Number(height));
   if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1 ||
       w > MAX_DIMENSION || h > MAX_DIMENSION || w * h > MAX_PIXELS) {
-    throw new RangeError('Canvas must be 1–16384 pixels per side and at most 32 megapixels.');
+    throw new RangeError(`Canvas must be 1 to ${MAX_DIMENSION} pixels per side and at most ${Math.floor(MAX_PIXELS / 1e6)} megapixels.`);
   }
   return [w, h];
 }
@@ -35,7 +40,7 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   if (!Number.isInteger(layerCount) || layerCount < 1 || layerCount > MAX_LAYERS ||
       !Number.isSafeInteger(selectionPixels) || selectionPixels < 0 ||
       w * h * layerCount * 4 + selectionPixels * 5 > PAINT_LIMITS.maxDocumentBytes) {
-    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1048576} MiB document pixel limit.`);
+    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1024 ** 3} GiB document pixel limit.`);
   }
   return [w, h];
 }
