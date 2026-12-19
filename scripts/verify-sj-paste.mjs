@@ -14,6 +14,13 @@ export async function verifySjPaste(page, check) {
       return { none: full.pasteScale(5000, 4000), fits: d.pasteScale(8000, 6000), wide, wideWidth: Math.floor((maxDimension + 5000) * wide), area, areaPixels: Math.floor((side + 1000) * area) * Math.floor((side + 1000) * area), maxDimension, maxPixels,
         huge: d.pasteScale(1e6, 1e6) };
     });
+    // A paste kept in main memory is sent to the graphics card again in every frame of a drag.
+    const places = await page.evaluate(async () => {
+      const { readImageFile } = await import('/src/files.js'), c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 40, 30);
+      const blob = await new Promise(resolve => c.toBlob(resolve)), inMemory = async options => (await readImageFile(blob, options)).canvas.getContext('2d').getContextAttributes().willReadFrequently;
+      return { pasted: await inMemory({ oversize: true }), opened: await inMemory() };
+    });
+    check('a pasted picture of ordinary size stays on the graphics card and an opened one in main memory', places.pasted === false && places.opened === true, places);
     check('the engine fits a large picture and reports the largest scale for one past the side or area limit', engine.fits === 1 &&
       engine.wide < 1 && engine.wideWidth <= engine.maxDimension && engine.wideWidth > engine.maxDimension * 0.95 &&
       engine.area < 1 && engine.areaPixels <= engine.maxPixels && engine.areaPixels > engine.maxPixels * 0.9 && engine.huge > 0, engine);
