@@ -936,13 +936,13 @@ export class PaintDocument extends EventTarget {
   }
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
-    const canvas = createCanvas(this.width, this.height), held = { _compositeScratch: this._compositeScratch, _maskScratch: this._maskScratch }, owner = this._scratchLayer;
+    const canvas = createCanvas(this.width, this.height), held = { _compositeScratch: this._compositeScratch, _maskScratch: this._maskScratch }, { _scratchLayer, _scratchBrushed } = this;
     Object.assign(this, { _compositeScratch: undefined, _maskScratch: undefined });
     try { this.renderTo(context(canvas), { includeSelection, onlyActive }); }
     finally {
       // Keep the scratch surfaces of the display. One made for this copy has the size of the document, so free it.
       for (const name of Object.keys(held)) if (this[name]) this[name].width = this[name].height = 0;
-      Object.assign(this, held, { _scratchLayer: owner });
+      Object.assign(this, held, { _scratchLayer, _scratchBrushed });
     }
     return canvas;
   }
@@ -1002,14 +1002,15 @@ export class PaintDocument extends EventTarget {
     /**
      * A scratch surface for a layer. What is drawn on a layer comes out smoothed like on the layer itself only when both are
      * in main memory or both on the graphics card. Drawing the layer takes the scratch surface where the layer is, and it
-     * stays there, so each layer with temporary content gets a new one. Other layers share a second one.
+     * stays there, so each layer with temporary content gets a new one. Other layers share a second one. A brush outline, the
+     * kind of preview without a box, takes the surface to the graphics card, so that gets a new one too.
      */
     const scratchFor = layer => {
-      const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name];
+      const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name], brushed = previewOn(layer)?.box === null;
       if (drag) return drag[own || !temporary(this._clipBase(layer)) ? 'scratch' : 'second'] ??= frameCanvas(width, height);
-      if (held?.width === width && held.height === height && (!own || this._scratchLayer === layer.canvas)) return held;
+      if (held?.width === width && held.height === height && (!own || this._scratchLayer === layer.canvas && this._scratchBrushed === brushed)) return held;
       if (held) held.width = held.height = 0;
-      if (own) this._scratchLayer = layer.canvas;
+      if (own) { this._scratchLayer = layer.canvas; this._scratchBrushed = brushed; }
       return this[name] = createCanvas(width, height);
     };
     /** Draw a layer on an empty surface as it is now, with its mask applied. */
@@ -1086,11 +1087,7 @@ export class PaintDocument extends EventTarget {
           paintSurface(ctx, layer.canvas);
         }
       }
-    } finally {
-      ctx.restore();
-      // A brush outline can have taken the scratch surface to the graphics card, where the layer may not be.
-      if (layerPreview?.box === null) this._scratchLayer = null;
-    }
+    } finally { ctx.restore(); }
     return drawn;
   }
   /** Give the layer on `target` the transparency it has in `base`, the way `_applyAlphaLock` does when the open edit ends. */

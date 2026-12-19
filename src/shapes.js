@@ -141,8 +141,8 @@ function constrainedEnd(type, x0, y0, x1, y1) {
   return [x0 + (x1 < x0 ? -size : size), y0 + (y1 < y0 ? -size : size)];
 }
 
-// Curves of these shapes have control points outside the frame, at most this share of its size.
-const OVERHANG = { heart: .1, 'cloud-callout': .1 };
+// The curves of a cloud reach past its frame by at most this share of its size.
+const OVERHANG = { 'cloud-callout': .01 };
 /**
  * A box around everything that drawShape() paints with the same arguments, as { left, top, right, bottom }, or null when that
  * is not known. The marks of an SJ brush outline can land far from the path.
