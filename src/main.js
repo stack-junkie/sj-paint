@@ -1305,7 +1305,7 @@ function recentKeydown(e){
     return e.key==='Tab';
   }
   if(active?.matches?.('[data-submenu]')&&e.key==='ArrowRight'){e.preventDefault();openSubmenu({focus:true});return true;}
-  if(e.key==='Escape'&&!sub.hidden){e.preventDefault();closeSubmenu();return true;}
+  if((e.key==='Escape'||e.key==='ArrowLeft')&&!sub.hidden){e.preventDefault();closeSubmenu({focus:true});return true;}
   return false;
 }
 function closeMenu(){closeSubmenu();const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}

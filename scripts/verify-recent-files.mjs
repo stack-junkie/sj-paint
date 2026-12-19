@@ -176,6 +176,14 @@ export async function verifyRecentFiles(page, check) {
     await editor.keyboard.press('Escape');
     check('a second Escape closes the menu', await editor.locator('#menu').evaluate(m => m.hidden));
     await openFileMenu(editor);
+    await editor.mouse.move(t.x + t.width / 2, t.y - t.height / 2);
+    await trigger(editor).hover();
+    await editor.locator('#submenu:not([hidden])').waitFor();
+    await editor.keyboard.press('ArrowLeft');
+    check('Left arrow closes a submenu opened by hover and focuses Recent', !await submenuOpen(editor) &&
+      await editor.evaluate(() => document.activeElement.dataset.submenu === 'recent'));
+    await editor.keyboard.press('Escape');
+    await openFileMenu(editor);
     for (let i = 0; i < 3; i++) await editor.keyboard.press('ArrowDown');
     await editor.keyboard.press('Enter');
     await editor.keyboard.press('ArrowDown');
