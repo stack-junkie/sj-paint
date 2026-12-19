@@ -4,7 +4,94 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PAINT_LIMITS } from '../src/engine.js';
 
+// Helpers that run in the page. `copy(d)` takes a recovery copy and reports how many surfaces were encoded for it and
+// whether it opens to the same pixels as a fresh `serialize()`.
+const PAGE_HELPERS = () => {
+  const real = window.createImageBitmap;
+  let encoded = 0;
+  window.createImageBitmap = (...args) => { encoded++; return real.apply(window, args); };
+  const pixels = async url => {
+    const bitmap = await real.call(window, await (await fetch(url)).blob()), canvas = document.createElement('canvas');
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    const c = canvas.getContext('2d', { willReadFrequently: true }); c.drawImage(bitmap, 0, 0);
+    return Array.from(c.getImageData(0, 0, canvas.width, canvas.height).data).join();
+  };
+  const shape = async project => JSON.stringify({ ...project, layers: await Promise.all(project.layers.map(async layer =>
+    ({ ...layer, png: await pixels(layer.png), mask: layer.mask && await pixels(layer.mask) }))) });
+  window.__copies = {
+    async copy(d) {
+      encoded = 0;
+      const text = await d.recoveryText(), count = encoded;
+      return { encoded: count, same: await shape(JSON.parse(text)) === await shape(d.serialize()) };
+    },
+    shape,
+    restore() { window.createImageBitmap = real; },
+  };
+};
+
+async function verifyRecoveryCopies(page, check) {
+  await page.evaluate(PAGE_HELPERS);
+  try {
+    const steps = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), { copy } = window.__copies, out = {};
+      const ink = (d, x, color = '#c01040') => { d.begin('Ink', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = color; c.fillRect(x, 3, 6, 6); d.commit(); };
+      const d = new PaintDocument(40, 30);
+      d.addLayer('B'); d.addLayerMask(); d.addLayer('C'); ink(d, 2, '#1379b1');
+      out.first = await copy(d);
+      out.again = await copy(d);
+      ink(d, 12); out.paint = await copy(d);
+      d.undo(); out.undo = await copy(d);
+      d.redo(); out.redo = await copy(d);
+      d.fill(30, 20, '#00aa00'); out.fill = await copy(d);
+      d.begin('Ink', { paint: true }); d.paintCanvas.getContext('2d').fillRect(20, 20, 8, 8); d.cancel(); out.cancel = await copy(d);
+      d.begin('Ink', { paint: true }); d.paintCanvas.getContext('2d').fillRect(4, 20, 8, 8); out.open = await copy(d); d.commit();
+      out.afterOpen = await copy(d);
+      d.maskEditing = true; ink(d, 6, '#ffffff'); d.maskEditing = false; out.mask = await copy(d);
+      d.selectRect(2, 2, 12, 12); d.translateSelection(3, 3); out.floating = await copy(d); out.floatingAgain = await copy(d);
+      d.commitSelection(); out.dropped = await copy(d);
+      d.flip(true); out.flip = await copy(d);
+      d.deleteLayer(d.layers[0].id); out.deleted = await copy(d);
+      out.cacheKept = d._encoded?.size;
+      return out;
+    });
+    const s = steps;
+    check('the first recovery copy encodes every layer and mask', s.first.encoded === 4 && s.first.same, s.first);
+    check('a copy of an unchanged drawing encodes nothing', s.again.encoded === 0 && s.again.same, s.again);
+    check('painting on a layer encodes only that layer again', s.paint.encoded === 1 && s.paint.same, s.paint);
+    check('undo and redo encode the changed layer again and open to the same pixels', s.undo.encoded === 1 && s.undo.same && s.redo.encoded === 1 && s.redo.same, [s.undo, s.redo]);
+    check('a fill is encoded again', s.fill.encoded === 1 && s.fill.same, s.fill);
+    check('a canceled paint edit opens to the pixels from before it', s.cancel.same && s.cancel.encoded <= 1, s.cancel);
+    check('a copy taken while an edit is open is never stored for later', s.open.same && s.afterOpen.same && s.afterOpen.encoded >= 1, [s.open, s.afterOpen]);
+    check('painting a mask encodes the mask again', s.mask.encoded === 1 && s.mask.same, s.mask);
+    check('a layer with a floating selection is encoded fresh each time', s.floating.same && s.floatingAgain.same && s.floatingAgain.encoded === 1 && s.dropped.same, [s.floating, s.floatingAgain, s.dropped]);
+    check('a flip encodes every changed surface again', s.flip.same && s.flip.encoded >= 3, s.flip);
+    check('a deleted layer leaves the cache', s.deleted.same && s.cacheKept <= 3, s.deleted);
+
+    const random = async (broken = false) => page.evaluate(async broken => {
+      const { PaintDocument } = await import('/src/engine.js'), { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs');
+      const { copy } = window.__copies, wrong = [], original = PaintDocument.prototype._touch;
+      if (broken) PaintDocument.prototype._touch = function () {};
+      try {
+        for (let seed = 1; seed <= 12 && !wrong.length; seed++) {
+          const random = seeded(seed), pick = n => Math.floor(random() * n), names = Object.keys(EDITS), d = new PaintDocument(24, 18);
+          for (let step = 0; step < 50 && !wrong.length; step++) {
+            const name = names[pick(names.length)];
+            try { EDITS[name](d, pick); } catch (error) { wrong.push(`seed ${seed} step ${step} ${name}: ${error.message}`); break; }
+            if (step % 3 === 0 && !(await copy(d)).same) wrong.push(`seed ${seed} step ${step} ${name}`);
+          }
+        }
+      } finally { PaintDocument.prototype._touch = original; }
+      return wrong;
+    }, broken);
+    const wrong = await random();
+    check('random edits with a recovery copy every few steps open to the same pixels as a fresh save', wrong.length === 0, wrong);
+    const caught = await random(true);
+    check('the same random check fails when invalidation is switched off', caught.length > 0);
+  } finally { await page.evaluate(() => window.__copies?.restore()); }
+}
+
 export async function verifyRecovery(page, check) {
+  await verifyRecoveryCopies(page, check);
   const directory = await mkdtemp(join(tmpdir(), 'sj-drawing-recovery-'));
   const store = createRecoveryStore(directory, PAINT_LIMITS.maxEncodedProjectBytes);
   const context = await page.context().browser().newContext({viewport:{width:800,height:560}});

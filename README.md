@@ -97,7 +97,7 @@ After setup, images stay on your computer. No account is needed. Model sources a
 
 SJ Paint keeps a local recovery copy while you work. After an interruption, choose **Recover** to open it as an unsaved layered project, or **Later** to keep it in **Settings > Recover drawings**. Saving the recovered project asks for a new destination. **Delete copy** asks for confirmation.
 
-The first copy is scheduled five seconds after an edit. A stroke in progress or an open file operation can delay it. A crash can lose changes since the last copy. The 500 MiB project file limit also applies to recovery. Turn off automatic copies under **Settings > Drawing recovery**.
+The first copy is scheduled five seconds after an edit. Each later copy waits at least 15 seconds, or 20 times as long as the last copy took if that is longer, up to 5 minutes. Layers that have not changed since the last copy are not encoded again. A stroke in progress or an open file operation can delay a copy. A crash can lose changes since the last copy. The 500 MiB project file limit also applies to recovery. Turn off automatic copies under **Settings > Drawing recovery**.
 
 ## Features
 

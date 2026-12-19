@@ -383,9 +383,10 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
   return result ? { ...result, encodedBytes: bytes.length } : null;
 }
 
+// `data` is a project object, or the text of one that the document encoded itself.
 export async function saveProjectFile(data, name = 'Untitled', { target } = {}) {
-  validateProject(data);
-  const text = JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion });
+  if (typeof data !== 'string') validateProject(data);
+  const text = typeof data === 'string' ? data : JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion });
   const blob = new Blob([text], { type: 'application/json' });
   if (blob.size > MAX_PROJECT_TEXT) throw new Error(`The project exceeds the ${describeBytes(MAX_PROJECT_TEXT)} file limit.`);
   const suggestedName = filename(name, PROJECT.extension);

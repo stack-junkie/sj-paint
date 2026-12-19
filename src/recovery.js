@@ -1,6 +1,8 @@
 import PROJECT from './project-format.json' with {type: 'json'};
 
 const preference = 'sj-recovery';
+// The wait between copies: long enough that encoding takes about a twentieth of the time, but 15 seconds to 5 minutes.
+const waitAfter = took => Math.min(300000, Math.max(15000, 20 * took));
 const safeName = name => String(name).replace(/[\\/\u0000-\u001f\u007f]/g, '_').trim().slice(0, 250) || 'Untitled';
 
 // Only the current session's draft is replaced. Older drafts stay available until
@@ -8,7 +10,7 @@ const safeName = name => String(name).replace(/[\\/\u0000-\u001f\u007f]/g, '_').
 export function startRecovery({ doc, desktop, storage, name, report, busy, clock = globalThis }) {
   if (!desktop?.listRecovery) return null;
   let enabled = storage.getItem(preference) !== 'off';
-  let timer, writing = false, written, current = false, adopted, failure;
+  let timer, writing = false, again = false, written, current = false, adopted, failure;
   let generation = doc.captureEditTarget().generation, epoch = 0;
   let operations = Promise.resolve();
   function warn(message) {
@@ -54,13 +56,18 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
   }
   async function flush() {
     cancelTimer();
-    if (!enabled || !doc.dirty || writing || doc.revision === written) return operations;
+    if (!enabled || !doc.dirty || doc.revision === written) return operations;
+    // A copy is being written. Run this one as soon as that ends.
+    if (writing) { again = true; return operations; }
     if (busy() || doc.captureEditTarget().transaction) { schedule(1000); return; }
     const request = epoch, revision = doc.revision;
     const drawing = safeName(name());
+    const started = clock.now?.() ?? performance.now();
+    let took = 0;
     writing = true;
     try {
       const project = await doc.recoveryText();
+      took = (clock.now?.() ?? performance.now()) - started;
       if (request !== epoch) return;
       current = true;
       await enqueue(() => desktop.writeRecovery({ name: drawing, project }), false);
@@ -72,7 +79,9 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
       if (request === epoch) warn('Recovery copy unavailable. Save this drawing as a project.');
     } finally {
       writing = false;
-      schedule(request !== epoch ? 5000 : failure ? 60000 : 15000);
+      const wanted = again;
+      again = false;
+      schedule(wanted ? 0 : request !== epoch ? 5000 : failure ? 60000 : waitAfter(took));
     }
   }
   doc.addEventListener('change', changed);
