@@ -1,5 +1,6 @@
 import { createCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
+import { unionBox } from './math.js';
 
 // How far that part reaches past the visible area, in CSS pixels, so a short scroll shows finished pixels.
 const MARGIN = 256;
@@ -29,16 +30,17 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
   // the selection was last drawn. Of a partial view only `view`, the part on screen, is kept up to date: `trail` is every
   // place the selection has been since all of it was drawn.
   let drag = null, seen = null;
+  // What the last draw() put on the canvas: the draft on it, and the picture under a floating selection with the place of that.
+  let shown = null, rested = null;
   function endDrag() {
     for (const held of Object.values(drag?.surfaces ?? {})) if (held instanceof HTMLCanvasElement) held.width = held.height = 0;
     drag = null;
   }
-  const around = (a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
   /** The box in which the next frame of the drag differs from what the canvas holds, or null to draw everything. */
   function dragRegion(reach) {
     if (!drag.reach) { Object.assign(drag, { reach, trail: reach, view: part }); return null; }
-    const changed = around(drag.reach, reach);
-    drag.reach = reach; drag.trail = around(drag.trail, reach);
+    const changed = unionBox(drag.reach, reach);
+    drag.reach = reach; drag.trail = unionBox(drag.trail, reach);
     if (!seen) return changed;
     const { left, top, right, bottom } = covers(drag.view, seen) ? changed : drag.trail, { scale } = part;
     drag.view = seen;
@@ -72,7 +74,17 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     if (!drawn) return;
     const { x, y, width, height } = drawn;
     picture.clearRect(x, y, width, height);
-    picture.drawImage(surface, x, y, width, height, x, y, width, height);
+    if (width * height > part.width * part.height / 2) { picture.drawImage(surface, x, y, width, height, x, y, width, height); return; }
+    // All of a surface in main memory goes to the graphics card, so a small part goes there as a surface of its own.
+    const piece = createCanvas(width, height);
+    piece.getContext('2d').drawImage(surface, -x, -y); picture.drawImage(piece, x, y);
+    piece.width = piece.height = 0;
+  }
+  /** The box in which the picture differs from the canvas when nothing but the place of the floating selection changed since the last draw, or null. */
+  function selectionRegion() {
+    const resting = doc.restingPicture, before = rested;
+    rested = resting && { resting, reach: doc.selectionReach };
+    return before && resting && resting.length === before.resting.length && resting.every((value, index) => value === before.resting[index]) ? unionBox(before.reach, rested.reach) : null;
   }
 
   return {
@@ -94,7 +106,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale}`;
       seen = visible;
       if (key === placed && (!visible || covers(part, visible))) return Boolean(visible && drag?.view && !covers(drag.view, visible));
-      placed = key; part = next; endDrag();
+      placed = key; part = next; endDrag(); shown = rested = null;
       const unit = zoom() / part.scale;
       for (const target of [canvas, overlay]) {
         if (target.width !== part.width || target.height !== part.height) { target.width = part.width; target.height = part.height; }
@@ -104,14 +116,24 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       else if (surface?.width !== part.width || surface?.height !== part.height) surface = createCanvas(part.width, part.height);
       return true;
     },
-    /** Draw the picture. `region` limits the work to that { left, top, right, bottom } box of the document. */
-    draw({ layerPreview = null, region = null } = {}) {
+    /**
+     * Draw the picture, with `layerPreview` on it when a draft is open. `region` limits the work to that { left, top, right, bottom }
+     * box of the document. `draftOnly` says that nothing but the draft has changed, so only where it was and is now gets drawn.
+     */
+    draw({ layerPreview = null, region = null, draftOnly = false } = {}) {
+      if (draftOnly) {
+        const drafts = [shown, layerPreview].filter(Boolean);
+        if (!drafts.length) return;
+        if (drafts.every(draft => draft.box)) region = drafts.map(draft => draft.box).reduce(unionBox);
+      }
+      if (draftOnly || !region) shown = layerPreview;
       const steady = layerPreview || region ? null : doc.selectionDrag;
       if (drag && drag.steady !== steady) endDrag();
       if (steady) { drag ??= { steady, surfaces: {} }; region = dragRegion(doc.selectionReach); }
+      if (steady || layerPreview || region) rested = null; else region = selectionRegion();
       const options = { layerPreview, region, drag: drag?.surfaces };
       try { if (surface) showPart(options); else doc.renderTo(picture, options); }
-      catch (error) { endDrag(); throw error; }
+      catch (error) { endDrag(); shown = { box: null }; rested = null; throw error; }
     },
     /** Clear the overlay and call `paint` with its context, which takes document coordinates. */
     drawOverlay(paint) {

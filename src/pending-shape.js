@@ -1,4 +1,4 @@
-import { drawShape } from './shapes.js';
+import { drawShape, shapeBox } from './shapes.js';
 import { resizeCursor } from './resize-cursor.js';
 
 // Clockwise from the northwest corner: NW, N, NE, E, SE, S, SW, W.
@@ -86,6 +86,16 @@ export function paintPendingShape(ctx, shape, { handles = false, pixels = true, 
     ctx.fill();
     ctx.stroke();
   } finally { ctx.restore(); }
+}
+
+/** A box around the pixels of a shape, or null when that is not known. See `shapeBox`. */
+export function pendingShapeBox(shape) {
+  const flat = shapeBox(shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false });
+  if (!flat || !shape.angle) return flat;
+  const { center } = bounds(shape), corners = [[flat.left, flat.top], [flat.right, flat.top], [flat.right, flat.bottom], [flat.left, flat.bottom]]
+    .map(([x, y]) => { const [dx, dy] = rotateVector([x - center[0], y - center[1]], shape.angle); return [center[0] + dx, center[1] + dy]; });
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
 
 /** Hit testing uses document coordinates and the same rotated controls as painting. */
