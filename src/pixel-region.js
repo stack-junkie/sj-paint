@@ -109,6 +109,43 @@ export class Region {
     }
     return true;
   }
+  /** About how many straight pieces the edge of the region has. Stops counting a while after `enough`. */
+  pieces(enough) {
+    const { bits, stride } = this, count = word => { word -= word >>> 1 & 0x55555555; word = (word & 0x33333333) + (word >>> 2 & 0x33333333); return Math.imul(word + (word >>> 4) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+    let total = 0;
+    for (let y = 0, at = 0; y < this.height && total <= enough; y++) {
+      // The top bit of the word to the left: of this row, of the one above, and of the places where they differ.
+      for (let column = 0, left = 0, leftAbove = 0, leftDiffers = 0; column < stride; column++, at++) {
+        const word = bits[at], above = y ? bits[at - stride] : 0, differs = word ^ above;
+        if (!differs && left === leftAbove) { left = leftAbove = word >>> 31; leftDiffers = 0; continue; }
+        // An upright piece starts where this row has a side and the one above has none, a level one where the rows begin to differ.
+        const sides = word ^ (word << 1 | left), sidesAbove = above ^ (above << 1 | leftAbove);
+        total += count(sides & ~sidesAbove) + count(differs & ~(differs << 1 | leftDiffers));
+        left = word >>> 31; leftAbove = above >>> 31; leftDiffers = differs >>> 31;
+      }
+    }
+    return total;
+  }
+  /** The region inside a box in cells of `size` by `size` pixels, as two regions with a pixel to a cell: where `some` and where `every` pixel is selected. */
+  reduced(box, size) {
+    const width = Math.ceil(box.width / size), height = Math.ceil(box.height / size), some = new Region(width, height), every = new Region(width, height);
+    const { bits, stride } = this, any = new Int32Array(stride), all = new Int32Array(stride);
+    for (let row = 0; row < height; row++) {
+      any.fill(0); all.fill(-1);
+      for (let y = box.y + row * size, end = Math.min(box.y + box.height, y + size); y < end; y++) for (let at = y * stride, column = 0; column < stride; column++, at++) { any[column] |= bits[at]; all[column] &= bits[at]; }
+      for (let cell = 0; cell < width; cell++) {
+        const from = box.x + cell * size, last = Math.min(box.x + box.width, from + size) - 1;
+        let found = 0, missing = 0;
+        for (let column = from >> 5; column <= last >> 5; column++) {
+          const held = (column === from >> 5 ? -1 << (from & 31) : -1) & (column === last >> 5 ? -1 >>> 31 - (last & 31) : -1);
+          found |= any[column] & held; missing |= ~all[column] & held;
+        }
+        if (found) some.bits[row * some.stride + (cell >> 5)] |= 1 << (cell & 31);
+        if (!missing) every.bits[row * every.stride + (cell >> 5)] |= 1 << (cell & 31);
+      }
+    }
+    return { some, every };
+  }
   /** One byte a pixel, 1 where selected, and steps that make them. */
   *bytes() {
     const { width, height } = this, bytes = new Uint8Array(width * height);
@@ -319,7 +356,8 @@ export function wouldChange(context, region, box, color) {
 export function* divide(source, picked, rest, region, box) {
   const { x, width } = box, { width: wide, height: high } = region, right = x + width, bottom = box.y + box.height;
   for (const [left, top, across, down] of [[0, 0, wide, box.y], [0, bottom, wide, high - bottom], [0, box.y, x, box.height], [right, box.y, wide - right, box.height]]) {
-    if (across && down) rest.drawImage(source.canvas, left, top, across, down, left, top, across, down);
+    // One copy of a large picture would hold the window up.
+    if (across) for (let y = top, end = top + down; y < end; y += 1024) { const rows = Math.min(1024, end - y); rest.drawImage(source.canvas, left, y, across, rows, left, y, across, rows); yield; }
   }
   const taken = new ImageData(width, Math.min(BAND, box.height)), into = new Int32Array(taken.data.buffer);
   for (let y = box.y; y < bottom; y += BAND) {
