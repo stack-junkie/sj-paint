@@ -102,14 +102,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const output=path.join(root,'output');await fs.mkdir(output,{recursive:true});
-const server=await createServer({root,server:{host:'127.0.0.1',port:5187,strictPort:true,watch:{ignored:['**/release/**','**/dist/**','**/output/**']}}});await server.listen();
+const server=await createServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/release/**','**/dist/**','**/output/**']}}});await server.listen();
 const browser=await chromium.launch({headless:true,...(process.env.PAINT_CHROME_PATH?{executablePath:process.env.PAINT_CHROME_PATH}:{channel:process.env.PAINT_CHROME_CHANNEL||'chrome'})});
 // A context of its own, like test:text, so a check can open a second page that shares storage.
 const page=await(await browser.newContext({viewport:{width:1364,height:820},deviceScaleFactor:1})).newPage();
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const { checks, check, summary } = createVerificationResults();
 try{
- await page.goto('http://127.0.0.1:5187');await page.waitForFunction(()=>window.paintApp);await page.waitForTimeout(100);
+ await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);await page.waitForFunction(()=>window.paintApp);await page.waitForTimeout(100);
  check('app loads',errors.length===0,errors);check('pristine document closes without warning',await page.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),null);
  await verifyInteractions(page,check,{capturePreview:true});
  await verifyCanvasEngine(page,check);
