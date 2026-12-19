@@ -64,6 +64,7 @@ import { verifyToolRail } from './verify-tool-rail.mjs';
 import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
 import { verifyLargeView } from './verify-large-view.mjs';
+import { verifySelectionDrag } from './verify-selection-drag.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
@@ -166,6 +167,7 @@ try{
  await verifyTextFrame(page,check);
  await verifySmallPaint(page,check);
  await verifyLargeView(page,check);
+ await verifySelectionDrag(page,check);
  await verifyCopyShown(page,check);
  await verifySjTools(page,check);
  await verifySjEffects(page,check);

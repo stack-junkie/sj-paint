@@ -27,6 +27,26 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
   const picture = canvas.getContext('2d'), marks = overlay.getContext('2d');
   // `part` is a rectangle in canvas pixels, with `scale` canvas pixels to a document pixel. `surface` exists for a partial view.
   let part = { x: 0, y: 0, width: 0, height: 0, scale: 1 }, placed = '', surface = null;
+  // What the frames of one selection drag share. `steady` names the drag, `surfaces` is for `renderTo`, and `reach` is where
+  // the selection was last drawn. Of a partial view only `view`, the part on screen, is kept up to date: `trail` is every
+  // place the selection has been since all of it was drawn.
+  let drag = null, seen = null;
+  function endDrag() {
+    for (const held of Object.values(drag?.surfaces ?? {})) if (held instanceof HTMLCanvasElement) held.width = held.height = 0;
+    drag = null;
+  }
+  const around = (a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
+  /** The box in which the next frame of the drag differs from what the canvas holds, or null to draw everything. */
+  function dragRegion(reach) {
+    if (!drag.reach) { Object.assign(drag, { reach, trail: reach, view: part }); return null; }
+    const changed = around(drag.reach, reach);
+    drag.reach = reach; drag.trail = around(drag.trail, reach);
+    if (!seen) return changed;
+    const { left, top, right, bottom } = covers(drag.view, seen) ? changed : drag.trail, { scale } = part;
+    drag.view = seen;
+    return { left: Math.max(left, seen.x / scale), top: Math.max(top, seen.y / scale),
+      right: Math.min(right, (seen.x + seen.width) / scale), bottom: Math.min(bottom, (seen.y + seen.height) / scale) };
+  }
 
   const whole = () => doc.width * doc.height <= LARGE_PIXELS && Math.max(doc.width, doc.height) <= WHOLE_SIDE;
   /** The part to hold, and the rectangle of it that is on screen. */
@@ -47,6 +67,15 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       { x: x.from, y: y.from, width: x.to - x.from, height: y.to - y.from }];
   }
 
+  /** Draw the part that is held. Layers live in main memory, so drawn straight to the screen canvas each would be sent whole to the graphics card. */
+  function showPart(options) {
+    const drawn = doc.renderTo(surface.getContext('2d'), { ...options, part });
+    if (!drawn) return;
+    const { x, y, width, height } = drawn;
+    picture.clearRect(x, y, width, height);
+    picture.drawImage(surface, x, y, width, height, x, y, width, height);
+  }
+
   return {
     /** True when the canvases hold only part of the picture. */
     get partial() { return surface !== null; },
@@ -58,14 +87,15 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     },
     /**
      * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area.
-     * Returns true when the canvases were moved or sized, so the picture and the overlay must both be drawn again.
+     * Returns true when that or a scroll during a drag means that the picture and the overlay must both be drawn again.
      */
     place() {
       Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
       const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose();
       const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale}`;
-      if (key === placed && (!visible || covers(part, visible))) return false;
-      placed = key; part = next;
+      seen = visible;
+      if (key === placed && (!visible || covers(part, visible))) return Boolean(visible && drag?.view && !covers(drag.view, visible));
+      placed = key; part = next; endDrag();
       const unit = zoom() / part.scale;
       for (const target of [canvas, overlay]) {
         if (target.width !== part.width || target.height !== part.height) { target.width = part.width; target.height = part.height; }
@@ -77,13 +107,12 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     },
     /** Draw the picture. `region` limits the work to that { left, top, right, bottom } box of the document. */
     draw({ layerPreview = null, region = null } = {}) {
-      if (!surface) { doc.renderTo(picture, { layerPreview, region }); return; }
-      // Layers live in main memory. Drawn straight to the screen canvas, each would be sent whole to the graphics card.
-      const drawn = doc.renderTo(surface.getContext('2d'), { layerPreview, region, part });
-      if (!drawn) return;
-      const { x, y, width, height } = drawn;
-      picture.clearRect(x, y, width, height);
-      picture.drawImage(surface, x, y, width, height, x, y, width, height);
+      const steady = layerPreview || region ? null : doc.selectionDrag;
+      if (drag && drag.steady !== steady) endDrag();
+      if (steady) { drag ??= { steady, surfaces: {} }; region = dragRegion(doc.selectionReach); }
+      const options = { layerPreview, region, drag: drag?.surfaces };
+      try { if (surface) showPart(options); else doc.renderTo(picture, options); }
+      catch (error) { endDrag(); throw error; }
     },
     /** Clear the overlay and call `paint` with its context, which takes document coordinates. */
     drawOverlay(paint) {

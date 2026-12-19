@@ -730,10 +730,10 @@ function visibleCanvasOrigin(){
   return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
 // An image too large for the document limits is offered at the largest size that fits.
-// That image arrives as an ImageBitmap, which is closed here whatever the answer.
+// That image arrives as an ImageBitmap. The selection is a copy, so the image is let go here whatever the answer: waiting for
+// the browser to do that can hold several hundred megabytes until it stalls a later edit.
 async function placePaste(image){
-  const bitmap=typeof image.getContext==='function'?null:image;
-  try{await placeCanvas(image);}finally{bitmap?.close();}
+  try{await placeCanvas(image);}finally{if(typeof image.getContext==='function')image.width=image.height=0;else image.close();}
 }
 async function placeCanvas(image){
   const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
