@@ -2,6 +2,13 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.30.0] - Unreleased
+
+- Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
+- Arrange colors… in the SJ Palette ••• menu changes the order of a saved palette in the same way. Undo palette edit brings the old order back.
+- Detect swatches shows its colors in order below the picture. Excluding or adding a swatch keeps a custom order.
+- The preview shows the first 200 colors instead of 80.
+
 ## [0.29.1] - Unreleased
 
 - Make shades and Add colors in SJ Palette keep shades true to the original color. Lighter shades no longer turn neon or bubblegum pink, and darker shades no longer look more vivid than the original. A wide range stops at a very dark and a very light tint of the color. Grays still reach pure black and white.

@@ -34,7 +34,7 @@ export function parseList(text) {
 }
 
 // Interpolate in OKLab. Retain hue and reduce chroma to fit sRGB.
-function lab(n) {
+export function lab(n) {
   const [r, g, b] = [16, 8, 0]
     .map(k => ((n >> k) & 255) / 255)
     .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches } from '../src/palette.js';
+import { sortByColor, keepOrder } from '../src/palette-order.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
 import { detectSwatches, swatchRows } from '../src/palette-swatches.js';
@@ -244,4 +245,56 @@ test('A long damaged CSS file imports in linear time', async () => {
   }
   const imported = await read('--accent-1: #ff0000;\n' + 'b-'.repeat(20000) + '\n.x { color-key: rgb(0, 128, 0) }', 'css');
   assert.deepEqual(Array.from(imported.rows[0].colors, v => v >> 16 & 255), [255, 0]);
+});
+
+const signature = {
+  black: '000000 010203 0B0E14 12151C 191C24 20242C 292E37 333842 3D434D 474D58 525864 5D6470 686F7D 737B89 7E8796 8A93A3 969EAD A2A9B7 AEB5C0 BAC0CA C7CCD4 D3D7DF E0E3E9 EDEFF3 FFFFFF',
+  ruby: '17050A 240A13 320E19 411220 4E1526 5B192C 681C32 742239 802741 8D2D48 9A3851 A6425B B34D65 BD586F C7657A CF7285 D77F90 DF8C9C E59AA7 EBA8B3 F0B6C0 F5C5CC F9D3D9 FCE2E6 FEF2F3',
+  teal: '050D0C 0A1715 10211F 172B28 1F3532 273F3C 2F4A46 36534F 3D5C57 446660 4B6F69 537972 5A837C 628D85 6B978E 75A098 7FAAA1 88B4AB 92BEB4 9CC8BE AAD1C8 B8D9D1 C6E2DB D8EEE8 EDF8F5',
+  blue: '050B18 091224 0E1A30 112240 142A51 173263 1A3A75 1E4284 224B94 2654A3 2A5DB3 2E66C4 326FD4 3778E5 3B82F6 4D8EF9 5E9AFB 6FA5FD 7FB0FF 91BBFF A3C6FF B5D1FF C9DDFF DCE9FF F0F5FF',
+};
+const listed = text => text.split(' ').map(digits => parseInt(digits, 16));
+
+test('sorting by color gathers the shades of each color, grays first, dark to light', () => {
+  const rows = Object.values(signature).map(listed);
+  const shuffled = rows.flat().map((v, i) => [(i * 37) % 100, v]).sort((a, b) => a[0] - b[0]).map(pair => pair[1]);
+  const sorted = sortByColor([loose(shuffled)]);
+  assert.deepEqual(sorted.map(row => [...row.colors]), rows);
+  assert.ok(sorted.every(row => row.base === -1 && !row.name && !row.keepRow));
+  assert.deepEqual(sortByColor(sorted), sorted);
+});
+
+test('sorting by color keeps families and kept rows whole, with their names, labels and original', () => {
+  const rows = [
+    { name: 'Sky', base: 1, colors: Uint32Array.from(listed('91BBFF 3B82F6 0E1A30')) },
+    loose(listed('00AA00 8D2D48 240A13'), ['Leaf', '', 'Wine']),
+    { name: '', base: -1, keepRow: true, colors: Uint32Array.from(listed('FFFFFF 000000')) },
+  ];
+  const sorted = sortByColor(rows);
+  assert.deepEqual(sorted.map(row => [...row.colors]), ['000000 FFFFFF', '240A13 8D2D48', '00AA00', '0E1A30 3B82F6 91BBFF'].map(listed));
+  assert.deepEqual(sorted[1].labels, ['Wine', '']);
+  assert.deepEqual([sorted[3].name, sorted[3].base, sorted[0].keepRow], ['Sky', 1, true]);
+  assert.deepEqual([...rows[0].colors], listed('91BBFF 3B82F6 0E1A30'));
+  assert.deepEqual(sortByColor(sorted), sorted);
+});
+
+test('reds on both sides of the color circle stay together and a full rainbow runs from reds to pinks', () => {
+  assert.equal(sortByColor([loose(listed('FF4FC3 FF33DD 3B82F6'))]).length, 2);
+  const firsts = sortByColor([loose(listed('FF66EE 8A2BE2 0060FF 00B050 FFE000 FF0000 808080'))]).map(row => row.colors[0]);
+  assert.deepEqual(firsts, listed('808080 FF0000 FFE000 00B050 0060FF 8A2BE2 FF66EE'));
+  const many = Array.from({ length: 5000 }, (_, i) => (i * 99991) % 0x1000000);
+  const back = sortByColor([loose(many)]).flatMap(row => [...row.colors]);
+  assert.deepEqual(back.sort((a, b) => a - b), many.sort((a, b) => a - b));
+});
+
+test('a custom order survives removed and added swatches', () => {
+  const arranged = [loose(listed('0000FF FF0000')), { name: '', base: 0, keepRow: true, colors: Uint32Array.from(listed('00FF00 FFFFFF')) }];
+  const kept = keepOrder(arranged, [loose(listed('FF0000 00FF00 0000FF')), loose(listed('FFFFFF 123456'), ['', 'New'])]);
+  assert.deepEqual(kept.map(row => [...row.colors]), ['0000FF FF0000', '00FF00 FFFFFF 123456'].map(listed));
+  assert.equal(kept[1].base, 0);
+  assert.equal(kept[1].labels[2], 'New');
+  const fewer = keepOrder(kept, [loose(listed('FFFFFF 0000FF FF0000'))]);
+  assert.deepEqual(fewer.map(row => [...row.colors]), ['0000FF FF0000', 'FFFFFF'].map(listed));
+  assert.equal(fewer[1].base, -1);
+  assert.deepEqual(keepOrder([], [loose([5])]).map(row => [...row.colors]), [[5]]);
 });
