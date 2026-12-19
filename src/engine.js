@@ -57,6 +57,12 @@ export function createCanvas(width, height) {
   canvas.getContext('2d', { willReadFrequently: true });
   return canvas;
 }
+/** The canvas of a new layer. Chromium gives a canvas its memory with the first paint, so this does that now and not at the first stroke. */
+function createLayerCanvas(width, height) {
+  const canvas = createCanvas(width, height), ctx = context(canvas);
+  ctx.clearRect(0, 0, 1, 1); ctx.getImageData(0, 0, 1, 1);
+  return canvas;
+}
 
 // Chromium (seen in 159) skips pixels when it draws a canvas with a side from 16384 to 32767 at less than full size, so thin
 // lines turn jagged. The less common blend modes mix neighbouring pixels. On an empty surface this one gives the plain picture.
@@ -147,7 +153,8 @@ function differingRect(a, b, within = null) {
   const { x: left0, y: top0, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
   let x0 = width, x1 = -1, y0 = -1, y1 = -1;
   // Compare strips to keep comparison scratch memory independent of canvas height.
-  const strip = Math.max(64, Math.floor(2 ** 18 / width));
+  // The old pixels of a stroke can be on the graphics card, where many small reads take longer than a few large ones.
+  const strip = Math.max(64, Math.floor(2 ** (a.areas ? 22 : 18) / width));
   for (let y = 0; width && y < height; y += strip) {
     const h = Math.min(strip, height - y);
     const left = new Uint32Array(readSurface(a, left0, top0 + y, width, h).data.buffer);
@@ -888,7 +895,7 @@ export class PaintDocument extends EventTarget {
     [this.width, this.height] = assertDocumentBudget(width, height, 1);
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
-    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: createCanvas(this.width, this.height) }];
+    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: createLayerCanvas(this.width, this.height) }];
     this.activeLayerId = this.layers[0].id;
     this.groups = [];
     this.selection = null;
@@ -1353,7 +1360,7 @@ export class PaintDocument extends EventTarget {
     assertDocumentBudget(this.width, this.height, this._surfaces + 1);
     return this._edit('Add layer', () => {
       this._stampSelection();
-      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas: createCanvas(this.width, this.height) };
+      const layer = { id: id(), name: name ?? `Layer ${this.layers.length + 1}`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas: createLayerCanvas(this.width, this.height) };
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;

@@ -115,6 +115,8 @@ export function createKeptPixels(canvas, { still = false } = {}) {
     if (!options) moveToCard(canvas);
     context.drawImage(canvas, x, y, across, down, 0, 0, across, down); settle(tile, options);
   } });
+  // The area that was read last. Its pixels are old, so they stay right, and the end of an edit reads them twice.
+  let last;
   /** Put the old pixels on a context that shows the canvas as it is now, with its origin at (left, top) of the canvas. */
   function cover(context, left = 0, top = 0) {
     for (const { canvas: kept, x, y, across, down } of tiles.all()) {
@@ -127,6 +129,13 @@ export function createKeptPixels(canvas, { still = false } = {}) {
     surface.context.drawImage(canvas, -left, -top); cover(surface.context, left, top);
     return surface;
   }
+  function readOld(x, y, across, down) {
+    for (const tile of tiles.all()) if (x >= tile.x && y >= tile.y && x + across <= tile.x + tile.across && y + down <= tile.y + tile.down) return tile.context.getImageData(x - tile.x, y - tile.y, across, down);
+    if (![...tiles.all()].some(tile => overlap({ left: x, top: y, right: x + across, bottom: y + down }, { left: tile.x, top: tile.y, right: tile.x + tile.across, bottom: tile.y + tile.down }))) return live.getImageData(x, y, across, down);
+    const surface = picture({ left: x, top: y, right: x + across, bottom: y + down }), data = surface.context.getImageData(0, 0, across, down);
+    freeSurface(surface);
+    return data;
+  }
   return {
     canvas, width, height, cover, picture, put: tiles.put,
     /** Save a box of the canvas before something writes to it. */
@@ -136,15 +145,17 @@ export function createKeptPixels(canvas, { still = false } = {}) {
     get bytes() { let bytes = 0; for (const tile of tiles.all()) bytes += tile.canvas.width * tile.canvas.height * 4; return bytes; },
     /** The old pixels of an area as ImageData. */
     read(x, y, across, down) {
-      for (const tile of tiles.all()) if (x >= tile.x && y >= tile.y && x + across <= tile.x + tile.across && y + down <= tile.y + tile.down) return tile.context.getImageData(x - tile.x, y - tile.y, across, down);
-      if (![...tiles.all()].some(tile => overlap({ left: x, top: y, right: x + across, bottom: y + down }, { left: tile.x, top: tile.y, right: tile.x + tile.across, bottom: tile.y + tile.down }))) return live.getImageData(x, y, across, down);
-      const surface = picture({ left: x, top: y, right: x + across, bottom: y + down }), data = surface.context.getImageData(0, 0, across, down);
-      freeSurface(surface);
-      return data;
+      if (last && x >= last.x && y >= last.y && x + across <= last.x + last.data.width && y + down <= last.y + last.data.height) {
+        const { data, width: wide } = last.data, part = new ImageData(across, down);
+        for (let row = 0, from = ((y - last.y) * wide + x - last.x) * 4; row < down; row++, from += wide * 4) part.data.set(data.subarray(from, from + across * 4), row * across * 4);
+        return part;
+      }
+      last = { x, y, data: readOld(x, y, across, down) };
+      return last.data;
     },
     /** Put the old pixels back on the canvas. */
     restore() { live.save(); try { resetState(live); cover(live); } finally { live.restore(); } },
-    release: tiles.release,
+    release() { tiles.release(); last = undefined; },
   };
 }
 
