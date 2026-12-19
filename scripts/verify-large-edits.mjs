@@ -146,9 +146,12 @@ export async function verifyLargeEdits(page, check) {
       d.undo(); const undone = shot() === states[2]; d.redo(); const redone = shot() === states[3]; d.undo(); d.undo(); d.undo();
       const small = new PaintDocument(100, 80); small.begin('Ink'); const c = small.activeLayer.canvas.getContext('2d');
       c.fillRect(0, 0, 60, 40); small.commit(); small.begin('Ink'); c.clearRect(0, 0, 40, 40); small.commit(); small.begin('Ink'); c.fillRect(0, 50, 60, 20); small.commit();
-      return { limit: PAINT_LIMITS.historyBytes, kept, bytes, undone, redone, redo: d.canRedo, trimmed: small.history.labels.length, trimmedBytes: small._retainedSnapshotBytes().history };
+      const stacked = new PaintDocument(100, 80); for (let n = 0; n < 3; n++) stacked.addLayer(`Layer ${n}`);
+      for (let n = 0; n < 3; n++) stacked.undo(); const below = stacked.layers.length; for (let n = 0; n < 3; n++) stacked.redo();
+      return { below, above: stacked.layers.length, limit: PAINT_LIMITS.historyBytes, kept, bytes, undone, redone, redo: d.canRedo, trimmed: small.history.labels.length, trimmedBytes: small._retainedSnapshotBytes().history };
     });
     check('the latest edit undoes and redoes when it alone is larger than the history limit', oversized.limit === 20000 && oversized.kept === 1 && oversized.bytes === 32000 && oversized.undone && oversized.redone && oversized.redo, oversized);
+    check('several undos can all be redone when together they are larger than the history limit', oversized.below === 1 && oversized.above === 4, oversized);
     check('older edits still leave history at its limit', oversized.trimmed === 2 && oversized.trimmedBytes === 4800 + 6400, oversized);
   } finally { await page.unroute(limited); }
 

@@ -149,6 +149,14 @@ export async function openImageFile({ allowProjects = false, oversize = false } 
   return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize }) : null;
 }
 
+// The longest side each format holds. Chromium cuts a longer picture off without an error when it encodes JPEG or WebP.
+// PSD: https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/
+const MAX_SIDES = { jpeg: 65500, webp: 16383, psd: 30000 };
+function assertFormatSize({ width, height }, format) {
+  const limit = MAX_SIDES[format];
+  if (Math.max(width, height) > limit) throw new Error(`A ${{ jpeg: 'JPEG', webp: 'WebP', psd: 'PSD' }[format]} picture can have up to ${limit} pixels per side. Save this one as PNG or as a project.`);
+}
+
 function canvasBlob(canvas, type, quality = 0.92) {
   dimensions(canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
@@ -230,6 +238,7 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   if (format === 'jpg') format = 'jpeg';
   if (format === 'tif') format = 'tiff';
   if (!Object.hasOwn(MIME, format)) throw new Error('Supported exports are PNG, JPEG, GIF, TIFF, WebP and BMP.');
+  assertFormatSize(canvas, format);
   const resolution = normalizeResolution(requestedResolution);
   let blob = format === 'bmp' ? exportBmp(canvas, { resolution }) : format === 'gif' ? exportGif(canvas) :
     format === 'tiff' ? await exportTiffAsync(canvas, { resolution }) :
@@ -268,6 +277,7 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
 }
 /** Export the layers as a Photoshop document. */
 export async function savePsdFile(doc, name = 'Untitled') {
+  assertFormatSize(doc, 'psd');
   const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
   const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
   return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);

@@ -14,6 +14,19 @@ export async function verifySaveTargets(page, check) {
       saveImage: save, savePaint: save, saveProject: save,
     } });
   });
+  const sides = await page.evaluate(async () => {
+    const { saveImageFile, savePsdFile } = await import('/src/files.js'), q = __saveTargets, out = {};
+    for (const [format, limit] of [['webp', 16383], ['jpeg', 65500]]) for (const extra of [0, 1]) {
+      const canvas = document.createElement('canvas'); canvas.width = limit + extra; canvas.height = 2; canvas.getContext('2d').fillRect(0, 0, limit + extra, 2);
+      const before = q.requests.length; let width, message;
+      try { await saveImageFile(canvas, format); const bitmap = await createImageBitmap(new Blob([q.requests.at(-1).bytes])); width = bitmap.width; bitmap.close(); } catch (error) { message = error.message; }
+      out[`${format}${extra}`] = { width, message, sent: q.requests.length - before };
+    }
+    try { await savePsdFile({ width: 30001, height: 1 }); } catch (error) { out.psd = error.message; }
+    q.requests.length = 0; return out;
+  });
+  check('JPEG and WebP save whole pictures up to their longest side', sides.webp0.width === 16383 && sides.jpeg0.width === 65500, sides);
+  check('a picture longer than its format holds is refused and nothing is saved', [sides.webp1, sides.jpeg1].every(item => !item.sent && /pixels per side/.test(item.message)) && /30000 pixels per side/.test(sides.psd), sides);
   const shortcut = async keys => { await page.locator('#overlay').focus(); await page.keyboard.press(keys); };
   const saved = async count => {
     await page.waitForFunction(count => __saveTargets.requests.length === count, count);

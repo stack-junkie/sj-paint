@@ -576,8 +576,8 @@ export class PaintDocument extends EventTarget {
     // An enclosing command may still fail, so keep its original history available.
     if (this._settlement) return;
     let total = this._retainedSnapshotBytes().history;
-    // The next step in each direction stays whatever its size, so the latest edit can be undone and an undo redone.
-    for (const steps of [this._undo, this._redo]) while (total > HISTORY_LIMIT && steps.length > 1) total -= packedBytes(steps.shift());
+    // The latest edit stays whatever its size. Undo and redo move steps across and drop none, so every undo can be redone.
+    while (total > HISTORY_LIMIT && this._undo.length > 1) total -= packedBytes(this._undo.shift());
   }
   _settleSelection(callback) {
     this._handOverAll();
@@ -794,7 +794,6 @@ export class PaintDocument extends EventTarget {
     if (!this.canUndo) return;
     this._redo.push(this._swapHistory(this._undo.pop()));
     this._editEpoch++;
-    this._trimHistory();
     this._changed();
   }
   redo() {
@@ -804,7 +803,6 @@ export class PaintDocument extends EventTarget {
     if (!this.canRedo) return;
     this._undo.push(this._swapHistory(this._redo.pop()));
     this._editEpoch++;
-    this._trimHistory();
     this._changed();
   }
   /** Make the document the state a history entry holds. Returns the entry that reverses the step. */

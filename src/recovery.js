@@ -13,6 +13,9 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
   let timer, writing = false, again = false, written, current = false, adopted, failure;
   let generation = doc.captureEditTarget().generation, epoch = 0;
   let operations = Promise.resolve();
+  // No copy is scheduled to start before this time.
+  let earliest = 0;
+  const now = () => clock.now?.() ?? performance.now();
   function warn(message) {
     if (failure !== message) report(message);
     failure = message;
@@ -35,6 +38,7 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
     epoch++;
     cancelTimer();
     written = undefined;
+    earliest = 0;
     if (current) {
       current = false;
       enqueue(() => desktop.discardRecovery());
@@ -44,7 +48,7 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
   }
   function schedule(delay = 5000) {
     if (!enabled || !doc.dirty || timer !== undefined || writing || doc.revision === written) return;
-    timer = clock.setTimeout(() => { timer = undefined; void flush(); }, delay);
+    timer = clock.setTimeout(() => { timer = undefined; void flush(); }, Math.max(delay, earliest - now()));
   }
   function changed() {
     const target = doc.captureEditTarget();
@@ -62,12 +66,12 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
     if (busy() || doc.captureEditTarget().transaction) { schedule(1000); return; }
     const request = epoch, revision = doc.revision;
     const drawing = safeName(name());
-    const started = clock.now?.() ?? performance.now();
+    const started = now();
     let took = 0;
     writing = true;
     try {
       const project = await doc.recoveryText();
-      took = (clock.now?.() ?? performance.now()) - started;
+      took = now() - started;
       if (request !== epoch) return;
       current = true;
       await enqueue(() => desktop.writeRecovery({ name: drawing, project }), false);
@@ -81,7 +85,8 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
       writing = false;
       const wanted = again;
       again = false;
-      schedule(wanted ? 0 : request !== epoch ? 5000 : failure ? 60000 : waitAfter(took));
+      if (request === epoch) earliest = wanted ? 0 : now() + (failure ? 60000 : waitAfter(took));
+      schedule(wanted ? 0 : 5000);
     }
   }
   doc.addEventListener('change', changed);

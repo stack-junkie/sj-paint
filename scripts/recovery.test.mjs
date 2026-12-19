@@ -105,6 +105,18 @@ test('the wait after a copy is 20 times what the copy took, from 15 seconds up t
   assert.equal(await delayAfter(60000), 300000);
 });
 
+test('an edit made after a copy has ended still waits out the time that copy earned', async () => {
+  const {doc,clock,callbacks,recovery} = fixture();
+  doc.recoveryText = async () => { clock.advance(10000); return '{}'; };
+  doc.change();
+  await recovery.flush();
+  clock.advance(30000); doc.change();
+  assert.equal([...callbacks.values()].at(-1).delay, 170000);
+  // A new or saved drawing starts over.
+  doc.generation++; doc.change(false); doc.change();
+  assert.equal([...callbacks.values()].at(-1).delay, 5000);
+});
+
 test('a failed copy waits 60 seconds', async () => {
   const {doc,callbacks,recovery} = fixture();
   doc.recoveryText = async () => { throw new Error('no'); };
