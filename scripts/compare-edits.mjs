@@ -1,6 +1,7 @@
 // Makes the same random edits with the code of another commit and with the working tree, and compares all that must not change:
 // every pixel, the history and its size, what undo and redo give back, and whether the drawing counts as saved.
-// node scripts/compare-edits.mjs <commit> [--documents 400] [--steps 40] [--seed 1]
+// node scripts/compare-edits.mjs <commit> [--documents 400] [--steps 40] [--seed 1] [--large 12]
+// One document in --large has up to a million pixels, so that its surfaces are read in more than one part.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,15 +9,15 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { root, takeOption } from './brush-tools.mjs';
 
-const args = process.argv.slice(2), [documents, steps, seed] = [['--documents', 400], ['--steps', 40], ['--seed', 1]].map(([name, fallback]) => Number(takeOption(args, name) ?? fallback));
-if (args.length !== 1) throw new Error('Usage: node scripts/compare-edits.mjs <commit> [--documents n] [--steps n] [--seed n]');
+const args = process.argv.slice(2), [documents, steps, seed, large] = [['--documents', 400], ['--steps', 40], ['--seed', 1], ['--large', 12]].map(([name, fallback]) => Number(takeOption(args, name) ?? fallback));
+if (args.length !== 1) throw new Error('Usage: node scripts/compare-edits.mjs <commit> [--documents n] [--steps n] [--seed n] [--large n]');
 const commit = execFileSync('git', ['rev-parse', '--short', `${args[0]}^{commit}`], { cwd: root, encoding: 'utf8' }).trim(), folder = path.join(root, 'output', 'compare-edits', commit);
 await fs.mkdir(folder, { recursive: true });
 execFileSync('git', ['archive', '-o', path.join(folder, 'src.tar'), commit, 'src'], { cwd: root });
 execFileSync('tar', ['-xf', 'src.tar'], { cwd: folder });
 
 /** Runs in the page. Returns the first difference of each document that has one, as text. */
-async function compare({ old, from, to, steps }) {
+async function compare({ old, from, to, steps, large }) {
   const engines = [await import(`${old}/engine.js`), await import('/src/engine.js')];
   const { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs');
   const transforms = {
@@ -29,7 +30,7 @@ async function compare({ old, from, to, steps }) {
     sizeSelection(d, pick) { if (d.selection) d.resizeSelection(1 + pick(50), 1 + pick(50)); },
     specks(d, pick) {
       d.begin('Specks', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = `rgb(${pick(256)} 9 9)`;
-      for (let left = 1 + pick(4); left; left--) c.fillRect(pick(d.width), pick(d.height), 1, 1);
+      for (let left = 1 + pick(7); left; left--) c.fillRect(pick(d.width), pick(d.height), 1, 1);
       d.commit();
     },
     filter(d, pick) {
@@ -59,8 +60,7 @@ async function compare({ old, from, to, steps }) {
   const wrong = [];
   for (let seed = from; seed < to; seed++) {
     const sizes = seeded(seed * 7919), log = [];
-    // Now and then a picture so large that it is read in more than one part.
-    const most = seed % 12 ? 90 : 1100, size = [8 + Math.floor(sizes() * most), 8 + Math.floor(sizes() * most)];
+    const most = seed % large ? 90 : 1100, size = [8 + Math.floor(sizes() * most), 8 + Math.floor(sizes() * most)];
     const documents = engines.map(({ PaintDocument }) => { const d = new PaintDocument(...size), random = seeded(seed); return { d, pick: n => Math.floor(random() * n) }; });
     const choose = seeded(seed + 0x5eed);
     let problem = null;
@@ -92,7 +92,7 @@ try {
     // An empty page, because the editor's own page reloads when the development server asks for it.
     const page = await (await browser.newContext()).newPage();
     await page.route(address, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await page.goto(address);
-    return page.evaluate(compare, { old: `/output/compare-edits/${commit}/src`, from: seed + at * share, to: seed + (at + 1) * share, steps });
+    return page.evaluate(compare, { old: `/output/compare-edits/${commit}/src`, from: seed + at * share, to: seed + (at + 1) * share, steps, large });
   }));
   const wrong = results.flat();
   for (const text of wrong) console.log(text);
