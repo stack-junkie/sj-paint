@@ -1,0 +1,95 @@
+// Brushes of the Surface and print family. Add one row per brush, one line each:
+//   [type, id, label, settings]
+// type: a brush type name of this family from BRUSH_TYPES in brush-types.js.
+// id: unique across the whole library. label: unique across the library, shown as the brush name.
+// settings: the brush settings from BRUSH_FIELDS, as in a preset. No two brushes share the same settings.
+// This file imports nothing.
+export default [
+  ['Pixel dither', 'dither-checker-pen', 'Checker dither pen', { texture: 'checker', textureScale: 200, textureLock: 'picture', grain: 50, spacing: 5, pressure: 80 }],
+  ['Pixel dither', 'dither-pressure-pen', 'Pressure dither pen', { texture: 'ordered', textureScale: 200, textureLock: 'picture', grain: 55, spacing: 5, pressure: 30 }],
+
+  ['Pixel brush', 'pixel-fill', 'Pixel fill', { tip: 'pixel', tipSize: 20, spacing: 3, count: 12, scatter: 100, pressure: 0 }],
+  ['Pixel brush', 'pixel-block-in', 'Pixel block-in', { tip: 'pixel', tipSize: 50, spacing: 20, count: 3, scatter: 100, pressure: 0 }],
+  ['Pixel brush', 'pixel-grunge', 'Pixel grunge', { tip: 'pixel', tipSize: 10, spacing: 5, count: 5, scatter: 105, pressure: 0 }],
+  ['Pixel brush', 'pixel-rough-pencil', 'Rough pixel pencil', { tip: 'pixel', tipSize: 15, spacing: 8, count: 2, scatter: 30, pressure: 0 }],
+  ['Pixel brush', 'pixel-square-nib', 'Square block nib', { tip: 'square', spacing: 3, pressure: 0 }],
+
+  ['Halftone', 'halftone-bold-dots', 'Bold comic dots', { texture: 'halftone', textureScale: 230, textureAngle: 45, textureLock: 'picture', grain: 52, spacing: 5, pressure: 60 }],
+  ['Halftone', 'halftone-soft-edge', 'Soft edge halftone', { hardness: 0, texture: 'halftone', textureScale: 115, textureAngle: 30, textureLock: 'picture', grain: 52, spacing: 5, pressure: 0 }],
+  ['Halftone', 'halftone-angled-screen', 'Angled dot screen', { texture: 'halftone', textureScale: 141, textureAngle: 45, textureLock: 'picture', grain: 55, spacing: 5, pressure: 0 }],
+  ['Halftone', 'halftone-light-screentone', 'Light screentone', { tip: 'square', turn: 'follow', texture: 'halftone', textureScale: 125, textureAngle: 45, textureLock: 'picture', grain: 77, spacing: 5, pressure: 0 }],
+  ['Halftone', 'halftone-tone-shader', 'Fine tone shader', { hardness: 30, texture: 'halftone', textureScale: 75, textureAngle: 45, textureLock: 'picture', grain: 50, spacing: 5, pressure: 80, taper: 2 }],
+  ['Halftone', 'halftone-smudged-ink', 'Smudged ink halftone', { hardness: 60, spacing: 22, scatter: 25, sizeVary: 20, flow: 60, flowVary: 75, texture: 'halftone', textureScale: 160, textureAngle: 27, textureLock: 'picture', grain: 50, pressure: 0 }],
+  ['Halftone', 'halftone-color-dots', 'Mixed color dots', { tipSize: 15, spacing: 14, count: 3, scatter: 95, sizeVary: 15, hueVary: 120, pressure: 0 }],
+
+  ['Hatching', 'hatch-scratchy-pen', 'Scratchy hatch pen', { tip: 'square', aspect: 5, tipSize: 90, spacing: 10, count: 3, scatter: 70, sizeVary: 40, flow: 55, pressure: 0 }],
+  ['Hatching', 'hatch-crisp-strokes', 'Crisp hatch flicks', { tip: 'blade', angle: 35, angleVary: 16, spacing: 20, scatter: 12, sizeVary: 25, pressure: 40 }],
+  ['Hatching', 'hatch-bold-cross', 'Bold crosshatch', { hardness: 20, texture: 'hatch', textureScale: 135, textureLock: 'picture', grain: 44, spacing: 5, pressure: 0 }],
+  ['Hatching', 'hatch-fine-cross', 'Fine crosshatch', { texture: 'hatch', textureScale: 60, textureLock: 'picture', grain: 52, spacing: 5, pressure: 80 }],
+  ['Hatching', 'hatch-fine-diagonal', 'Fine diagonal hatch', { texture: 'bands', textureScale: 80, textureLock: 'picture', grain: 55, spacing: 5, pressure: 80 }],
+  ['Hatching', 'hatch-fat-stripes', 'Fat diagonal stripes', { tip: 'square', aspect: 22, angle: 135, spacing: 52, pressure: 60 }],
+  ['Hatching', 'hatch-moire', 'Moire hatch', { hardness: 50, angleVary: 9, texture: 'bands', textureLock: 'tip', grain: 75, spacing: 30, flow: 60, pressure: 0 }],
+  ['Hatching', 'hatch-crossing-tones', 'Crossing tone lines', { hardness: 30, angleVary: 30, texture: 'bands', textureScale: 90, textureLock: 'tip', grain: 76, spacing: 28, flow: 75, pressure: 0 }],
+  ['Hatching', 'hatch-grainy', 'Grainy hatch', { hardness: 40, texture: 'denim', textureScale: 60, textureLock: 'picture', grain: 65, spacing: 5, pressure: 0 }],
+  ['Hatching', 'hatch-pencil', 'Pencil hatching', { hardness: 40, aspect: 7, angle: 125, angleVary: 5, spacing: 20, sizeVary: 15, flow: 75, texture: 'tooth', textureScale: 60, grain: 42, pressure: 50 }],
+  ['Hatching', 'hatch-cross-shader', 'Crosshatch shader', { hardness: 40, angleVary: 12, texture: 'hatch', textureScale: 90, textureLock: 'tip', grain: 60, spacing: 30, flow: 75, flowVary: 30, pressure: 0 }],
+  ['Hatching', 'hatch-vertical-lines', 'Vertical line screen', { texture: 'bands', textureScale: 106, textureAngle: 135, textureLock: 'picture', grain: 58, spacing: 5, pressure: 0 }],
+  ['Hatching', 'hatch-horizontal-lines', 'Horizontal line screen', { texture: 'bands', textureScale: 106, textureAngle: 45, textureLock: 'picture', grain: 58, spacing: 5, pressure: 0 }],
+
+  ['Fabric', 'fabric-fleece', 'Fluffy fleece', { hardness: 20, turn: 'random', texture: 'tooth', textureLock: 'tip', grain: 55, spacing: 14, flow: 35, pressure: 0 }],
+  ['Fabric', 'fabric-cloth-shader', 'Cloth shader', { hardness: 30, texture: 'weave', textureScale: 80, textureLock: 'tip', grain: 55, spacing: 25, flow: 40, pressure: 40 }],
+  ['Fabric', 'fabric-worn-denim', 'Worn denim', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 30, bristles: 40, load: 75, pickup: 0, shades: 60, texture: 'denim', grain: 45, pressure: 30 }],
+  ['Fabric', 'fabric-corduroy', 'Corduroy', { tip: 'square', turn: 'follow', texture: 'carve', textureScale: 150, textureLock: 'stroke', grain: 30, spacing: 5, pressure: 0 }],
+
+  ['Masonry', 'masonry-stone-wall', 'Dry stone wall', { tip: 'square', turn: 'follow', texture: 'crackle', textureScale: 60, grain: 85, spacing: 5, pressure: 0 }],
+  ['Masonry', 'masonry-cliff-face', 'Cliff face', { tip: 'square', aspect: 40, angle: 70, angleVary: 16, spacing: 20, scatter: 35, sizeVary: 45, flow: 50, flowVary: 60, texture: 'fiber', textureScale: 45, textureLock: 'tip', grain: 45, pressure: 40 }],
+  ['Masonry', 'masonry-rock-detail', 'Rock detail', { tip: 'splat', turn: 'random', spacing: 14, scatter: 20, sizeVary: 40, flow: 60, flowVary: 40, texture: 'tooth', textureScale: 140, textureLock: 'tip', grain: 58, pressure: 0 }],
+  ['Masonry', 'masonry-rock-crevices', 'Rock crevices', { tip: 'puff', hardness: 75, turn: 'random', spacing: 9, scatter: 25, sizeVary: 25, texture: 'fiber', textureScale: 70, textureAngle: 170, grain: 46, pressure: 0 }],
+  ['Masonry', 'masonry-rock-grit', 'Rock grit', { tip: 'splat', turn: 'random', spacing: 20, scatter: 30, flow: 70, textureLock: 'tip', grain: 88, pressure: 0 }],
+  ['Masonry', 'masonry-cartoon-boulders', 'Cartoon boulders', { tip: 'puff', secondTip: 'round', sequence: 'random', aspect: 78, turn: 'random', spacing: 92, scatter: 40, sizeVary: 45, pressure: 0 }],
+  ['Masonry', 'masonry-weathered-rock', 'Weathered rock', { tip: 'puff', hardness: 35, turn: 'random', spacing: 14, count: 2, scatter: 70, sizeVary: 60, flow: 40, flowVary: 60, texture: 'stone', textureScale: 130, textureLock: 'tip', grain: 64, pressure: 0 }],
+  ['Masonry', 'masonry-rough-rock', 'Rough rock', { tip: 'puff', hardness: 55, turn: 'random', spacing: 12, sizeVary: 30, flow: 45, texture: 'stone', textureScale: 90, textureLock: 'tip', grain: 55, pressure: 40 }],
+  ['Masonry', 'masonry-brick-course', 'Brick course', { tip: 'square', turn: 'follow', aspect: 46, spacing: 108, flowVary: 30, pressure: 0 }],
+  ['Masonry', 'masonry-pebbles', 'Pebbles', { secondTip: 'puff', sequence: 'random', aspect: 68, turn: 'random', tipSize: 42, spacing: 30, scatter: 95, sizeVary: 55, hueVary: 8, pressure: 0 }],
+
+  ['Wood', 'wood-fiber-rake', 'Wood fiber rake', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 20, bristles: 40, load: 85, pickup: 0, shades: 90, texture: 'fiber', textureScale: 60, grain: 40, pressure: 20 }],
+  ['Wood', 'wood-knotted-plank', 'Knotted plank', { tip: 'square', turn: 'follow', texture: 'wood', textureScale: 70, textureLock: 'stroke', grain: 45, spacing: 5, pressure: 0 }],
+
+  ['Canvas', 'canvas-rub', 'Canvas rubbing', { hardness: 10, texture: 'canvas', textureLock: 'picture', grain: 76, spacing: 8, flow: 16, pressure: 0 }],
+  ['Canvas', 'canvas-dabs', 'Broken canvas dabs', { tip: 'square', aspect: 28, turn: 'follow', angleVary: 25, tipSize: 70, spacing: 18, scatter: 70, sizeVary: 35, hueVary: 10, flow: 75, flowVary: 30, texture: 'fiber', textureScale: 60, textureLock: 'tip', grain: 35, pressure: 30 }],
+  ['Canvas', 'canvas-newspaper-transfer', 'Newsprint scraps', { tip: 'square', angleVary: 20, spacing: 30, scatter: 30, sizeVary: 20, flow: 40, flowVary: 80, texture: 'news', textureLock: 'picture', grain: 45, pressure: 0 }],
+
+  ['Noise', 'noise-curly', 'Curly noise', { tip: 'moon', turn: 'random', tipSize: 38, spacing: 6, count: 2, scatter: 65, sizeVary: 60, flow: 32, flowVary: 60, texture: 'cloud', textureScale: 30, textureLock: 'tip', grain: 28, pressure: 0 }],
+  ['Noise', 'noise-random', 'Random noise', { tip: 'splat', turn: 'random', spacing: 18, scatter: 45, flow: 60, flowVary: 50, texture: 'tooth', textureScale: 70, textureLock: 'tip', grain: 72, pressure: 0 }],
+
+  ['Pattern fill', 'pattern-large-checker', 'Checkerboard fill', { tip: 'square', turn: 'follow', texture: 'checker', textureScale: 600, textureLock: 'picture', grain: 50, spacing: 5, pressure: 0 }],
+  ['Pattern fill', 'pattern-reptile-skin', 'Reptile skin', { hardness: 60, texture: 'crackle', textureScale: 22, grain: 60, spacing: 5, pressure: 0 }],
+
+  ['Texture', 'texture-loose-straw', 'Loose straw', { tip: 'square', aspect: 5, turn: 'follow', angle: 60, angleVary: 38, tipSize: 60, spacing: 14, count: 3, scatter: 130, sizeVary: 40, flow: 75, flowVary: 60, pressure: 0 }],
+  ['Texture', 'texture-bristly-burr', 'Bristly burr', { tip: 'square', aspect: 5, turn: 'random', spacing: 4, flow: 40, sizeVary: 15, pressure: 40 }],
+  ['Texture', 'texture-seeds-husks', 'Seeds and husks', { tip: 'leaf', secondTip: 'round', sequence: 'random', aspect: 55, turn: 'random', tipSize: 24, spacing: 12, count: 2, scatter: 130, sizeVary: 45, flowVary: 60, hueVary: 14, pressure: 0 }],
+  ['Texture', 'texture-cell-mesh', 'Cell mesh', { hardness: 70, turn: 'random', texture: 'crackle', textureScale: 35, textureLock: 'tip', grain: 80, spacing: 22, flow: 45, pressure: 0 }],
+  ['Texture', 'texture-grunge-stroke', 'Frayed grunge', { hardness: 80, turn: 'random', texture: 'tooth', textureScale: 90, textureLock: 'tip', grain: 62, spacing: 10, pressure: 0 }],
+  ['Texture', 'texture-crumbled-grunge', 'Crumbled grunge', { hardness: 90, turn: 'random', texture: 'stone', textureScale: 80, textureLock: 'tip', grain: 58, spacing: 22, scatter: 10, pressure: 0 }],
+  ['Texture', 'texture-woolly', 'Woolly stroke', { tip: 'puff', hardness: 30, turn: 'random', texture: 'tooth', textureScale: 160, textureLock: 'tip', grain: 55, spacing: 7, flow: 55, pressure: 0 }],
+  ['Texture', 'texture-soft-streaks', 'Soft streaks', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 40, bristles: 26, load: 100, pickup: 0, shades: 100, flow: 30, pressure: 0 }],
+  ['Texture', 'texture-ribbed-tube', 'Ribbed tube', { hardness: 60, aspect: 60, turn: 'follow', angle: 90, spacing: 24, flow: 50, pressure: 0 }],
+  ['Texture', 'texture-wire-mesh', 'Scratched wire mesh', { tip: 'square', aspect: 5, turn: 'random', tipSize: 55, spacing: 14, count: 3, scatter: 75, flow: 35, pressure: 0 }],
+  ['Texture', 'texture-grime', 'Grimy blotches', { tip: 'puff', hardness: 85, turn: 'random', spacing: 12, count: 2, scatter: 90, sizeVary: 45, flow: 28, flowVary: 60, texture: 'plaster', textureScale: 45, textureLock: 'tip', grain: 58, pressure: 0 }],
+  ['Texture', 'texture-crackle-veins', 'Crackle veins', { tip: 'fork', turn: 'random', spacing: 35, count: 2, scatter: 70, sizeVary: 40, flow: 85, pressure: 0 }],
+  ['Texture', 'texture-thorn-tangle', 'Thorn tangle', { tip: 'fork', secondTip: 'blade', sequence: 'random', turn: 'random', tipSize: 80, spacing: 16, count: 2, scatter: 80, sizeVary: 45, pressure: 0 }],
+  ['Texture', 'texture-flecked-flat', 'Flecked flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 30, bristles: 50, load: 90, pickup: 0, shades: 70, texture: 'tooth', textureScale: 70, grain: 27, pressure: 40 }],
+  ['Texture', 'texture-worn-flat', 'Worn flat', { tip: 'square', aspect: 40, angle: 90, turn: 'follow', spacing: 5, flow: 60, texture: 'fiber', textureScale: 38, textureLock: 'stroke', grain: 36, pressure: 40 }],
+  ['Texture', 'texture-dry-scumble', 'Dry scumble', { tip: 'square', aspect: 50, turn: 'follow', angle: 90, angleVary: 10, spacing: 9, flow: 32, texture: 'tooth', textureScale: 90, textureLock: 'tip', grain: 62, pressure: 40 }],
+  ['Texture', 'texture-fuzzy-mass', 'Fuzzy mass', { tip: 'square', aspect: 5, turn: 'random', tipSize: 34, spacing: 4, count: 9, scatter: 55, sizeVary: 40, flow: 85, flowVary: 40, pressure: 0 }],
+  ['Texture', 'texture-dry-rake', 'Dry raked flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 10, bristles: 22, load: 58, pickup: 0, shades: 60, pressure: 50 }],
+  ['Texture', 'texture-chipped-block', 'Chipped paint block', { tip: 'square', aspect: 50, turn: 'follow', angleVary: 6, spacing: 6, sizeVary: 8, texture: 'plaster', textureScale: 28, grain: 38, pressure: 30 }],
+  ['Texture', 'texture-crease-brush', 'Crease brush', { hardness: 20, aspect: 45, turn: 'follow', angle: 90, spacing: 5, flow: 24, texture: 'stone', textureScale: 60, textureLock: 'tip', grain: 40, pressure: 100, taper: 4 }],
+  ['Texture', 'texture-paint-debris', 'Paint debris', { tip: 'splat', secondTip: 'bristle', sequence: 'random', turn: 'random', spacing: 20, scatter: 35, sizeVary: 60, texture: 'stone', textureScale: 60, textureLock: 'tip', grain: 48, pressure: 0 }],
+  ['Texture', 'texture-dry-scratch', 'Dry scratch', { tip: 'square', aspect: 40, turn: 'follow', angle: 90, spacing: 8, scatter: 8, flow: 30, texture: 'carve', textureScale: 90, textureAngle: 90, textureLock: 'tip', grain: 65, pressure: 30 }],
+  ['Texture', 'texture-squiggles', 'Scribbled loops', { effect: 'particles', motion: 'spring', trails: 2, trail: 100, force: 100, tipSize: 7, scatter: 120, flow: 90, shades: 10, pressure: 0 }],
+  ['Texture', 'texture-fiber-shader', 'Fiber shader', { hardness: 30, spacing: 5, flow: 14, texture: 'fiber', textureScale: 60, textureLock: 'stroke', grain: 58, pressure: 50 }],
+  ['Texture', 'texture-scratch-shader', 'Scratch shader', { hardness: 30, angle: 30, angleVary: 10, spacing: 16, flow: 60, texture: 'fiber', textureScale: 40, textureLock: 'tip', grain: 60, pressure: 40 }],
+  ['Texture', 'texture-grunge-fill', 'Grunge fill', { tip: 'square', turn: 'follow', spacing: 10, flow: 30, texture: 'plaster', textureScale: 70, textureLock: 'tip', grain: 55, pressure: 0 }],
+  ['Texture', 'texture-scratched-fill', 'Scratched fill', { tip: 'square', turn: 'follow', spacing: 5, texture: 'fiber', textureScale: 45, textureAngle: 30, grain: 30, pressure: 0 }],
+];

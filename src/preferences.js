@@ -197,5 +197,5 @@ export function setupPreferences({ state, brushes, sjBrushes, extras, shapes, la
       } catch { toast('Could not save drawing preferences. Check available storage.'); }
     };
   }
-  return { configure, remember };
+  return { configure, remember, toolGroups: groups };
 }

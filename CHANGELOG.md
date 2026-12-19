@@ -2,9 +2,26 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.28.0] - Unreleased
+## [0.29.0] - 2026-12-18
 
 - The File menu has a Recent entry under Open project. Pointing at it, clicking it, or pressing Enter or the Right arrow opens a list of the nine files opened or saved most recently, newest first. Files with the same name also show their folder. Left arrow or Escape closes the list. Picking a file opens it and asks about unsaved changes first, the same as Open. A file that was moved or deleted shows a message and leaves the list. Recent is disabled until there is a file to list, and the list is kept between sessions.
+
+## [0.28.0] - Included in 0.29.0
+
+- Custom shortcuts: choose the key, key combination or mouse Back or Forward button that switches to a tool or brush. Open SJ Paint tools > Custom shortcuts…, add as many as you like, and use Reset to defaults to go back. Any tool, shape, Paint brush or SJ brush can have one, including custom brushes. Ctrl or Shift pressed by itself also works, for mouse software that makes a side button press one of them.
+- While held is a choice for each custom shortcut. With it on, the tool is in use only while the key or button is down, and letting go brings back the tool from before.
+- The built-in tool keys B, T, I, Z, P, E and S are the starting list, and each one can be changed or removed. A custom shortcut wins over a built-in command that uses the same keys.
+
+## [0.27.0] - Included in 0.29.0
+
+- 662 new SJ brushes, for 881 in all: 109 in Line, 63 in Dry media, 192 in Paint, 61 in Spray and light, 77 in Surface and print, 83 in Motifs and place, 61 in Revise and 16 in Construct and move. They are rebuilt from a catalog of 887 brushes in Krita, MyPaint, Infinite Painter, Clip Studio Paint, GIMP and Harmony. Catalog brushes that paint the same share one brush.
+- The new brushes include graphite grades from 4H to 8B, G nib and fountain pens, charcoal, chalk, watercolor washes, oils and acrylics that run dry, hair, grass, clouds, lace, screentones, blending stumps and kneaded erasers.
+- The shape Outline menu lists SJ brushes by family and draws each sample as it comes on screen.
+- Thin soft brushes draw a line at small sizes, where a tip narrower than a pixel could leave nothing.
+- Printed patterns have smooth edges when they are scaled or turned: halftone dots, diagonal bands, crosshatch, newsprint, quilt diamonds, herringbone, koi scales, cable knit, basket weave and brick. Brushes made before this version use them too. Herringbone and Basket weave paint a little lighter at some strengths.
+- A tile in Browse types shows one of the new brushes of its type. A type with no brush yet is still marked "none yet": Sharpen, Clone, Normal map, Path memory and Shape builder.
+- Cards in the Brush library keep room for the whole brush name at every preview size.
+- Moving to a brush type with the keyboard no longer leaves its tile under the family heading.
 
 ## [0.26.0] - 2026-12-18
 

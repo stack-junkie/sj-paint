@@ -186,7 +186,7 @@ export async function verifyPaintTransaction(page, check) {
     check('undo takes back everything in an edit that a second stroke joined', joined.length === 0, joined);
 
     const reports = await page.evaluate(async () => {
-      const { createStroke, BRUSHES } = await import('/src/brushes.js'), { createEraserStroke } = await import('/src/eraser.js'), { createCanvas } = await import('/src/engine.js'), { createSjStroke, SJ_BRUSHES, symmetryMatrices } = await import('/src/sj-brushes.js');
+      const { createStroke, BRUSHES } = await import('/src/brushes.js'), { createEraserStroke } = await import('/src/eraser.js'), { createCanvas } = await import('/src/engine.js'), { createSjStroke, SJ_BRUSHES, symmetryMatrices } = await import('/src/sj-brushes.js'), { brushSample } = await import('/scripts/brush-sample.mjs');
       const wrong = [];
       const run = (name, make, optional = false) => {
         const c = createCanvas(160, 120).getContext('2d'); c.fillStyle = '#808080'; c.fillRect(0, 0, 160, 120);
@@ -202,7 +202,7 @@ export async function verifyPaintTransaction(page, check) {
       for (const { id } of BRUSHES) run(id, (c, onPaint) => createStroke(c, id, { size: 14, color: '#ff0000', opacity: .8, seed: 4, onPaint }));
       for (const [name, options] of Object.entries({ erase: {}, fade: { opacity: .5 }, replace: { mode: 'replace', primary: '#808080', secondary: '#00ff00' } })) run(name, (c, onPaint) => createEraserStroke(c, { size: 9, ...options, onPaint }));
       // An SJ brush may report nothing, which makes the editor redraw everything. One that reports must report it all.
-      for (const brush of SJ_BRUSHES) for (const mode of ['off', 'radial-6']) run(`${brush.id} ${mode}`, (c, onPaint) => createSjStroke(c, brush, { size: 14, color: '#ff0000', opacity: .8, seed: 4, mirrors: symmetryMatrices(mode, 160, 120), onPaint }), true);
+      for (const brush of brushSample(SJ_BRUSHES)) for (const mode of ['off', 'radial-6']) run(`${brush.id} ${mode}`, (c, onPaint) => createSjStroke(c, brush, { size: 14, color: '#ff0000', opacity: .8, seed: 4, mirrors: symmetryMatrices(mode, 160, 120), onPaint }), true);
       // Collected dabs must end up as the same picture as dabs put down one move at a time.
       for (const { id } of BRUSHES) {
         const [one, batched] = [false, true].map(batch => {

@@ -1,0 +1,60 @@
+#dialog:has(.shortcut-rows) {
+  width: min(640px, 94vw);
+}
+#dialog:has(.shortcut-rows) form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 44px);
+}
+#dialog:has(.shortcut-rows) .dialog-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
+#dialog:has(.shortcut-rows) .hint {
+  max-width: none;
+  margin: 0 0 10px;
+}
+.shortcut-rows {
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+}
+.shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px auto auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+#dialog .shortcut-row label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+#dialog .shortcut-hold {
+  margin: 0;
+}
+.shortcut-key, #shortcut-add {
+  border: 1px solid var(--border);
+  background: var(--input);
+}
+.shortcut-key.armed {
+  border-color: var(--accent);
+}
+#dialog #shortcut-add {
+  flex: none;
+  margin: 4px 2px 8px;
+  padding: 5px 12px;
+}
+#dialog #shortcut-note:empty {
+  display: none;
+}
+#dialog footer #shortcut-reset {
+  margin-right: auto;
+}

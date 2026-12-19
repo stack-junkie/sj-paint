@@ -271,6 +271,19 @@ export async function verifyRecentFiles(page, check) {
     check('the submenu stays inside a small window', fits.ok, fits);
     await small.locator('#submenu button').first().click();
     check('a submenu in a small window still opens files', await small.evaluate(() => document.querySelector('#submenu').hidden));
+    // Space as a custom shortcut
+    const custom = await launch({ width: 1000, height: 700 });
+    await custom.evaluate(() => localStorage.setItem('sj-custom-shortcuts', JSON.stringify([{ shortcut: 'Space', target: 'tool:eraser' }])));
+    await custom.reload();
+    await custom.waitForFunction(() => window.paintApp);
+    await openFileMenu(custom);
+    await trigger(custom).click();
+    const openedBefore = opened.length, toolBefore = await custom.evaluate(() => paintApp.state.tool);
+    await custom.locator('#submenu button').first().focus();
+    await custom.keyboard.press('Space');
+    await settle(300);
+    check('Space opens the focused recent file when it is also a custom shortcut', opened.length === openedBefore + 1 &&
+      toolBefore !== 'eraser' && await custom.evaluate(() => paintApp.state.tool) === toolBefore);
     check('the page raised no errors', errors.length === 0, errors);
   } finally {
     for (const context of contexts) await context.close();

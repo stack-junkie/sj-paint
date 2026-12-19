@@ -121,7 +121,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 219 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile, with a greyed tile for a type that has no brush yet. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- 881 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile, with a greyed tile for a type that has no brush yet. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
 - Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
 - Sprig brushes that grow ivy, blossom, coral or a chain along the stroke.
 - Stroke stabilizer and symmetry.
@@ -130,6 +130,10 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
 
 ![The SJ brush library with search, favorites, recent brushes and stroke previews](docs/sj-brushes.png)
+
+**Custom shortcuts**
+
+Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Turn on **While held** to use the tool only until you let go. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
 
 **Drawing defaults and recent colors**
 

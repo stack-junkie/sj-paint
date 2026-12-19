@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET } from '../src/brush-types.js';
-import { SJ_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
+import { SJ_BRUSHES as LIBRARY_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
 import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
 import { brushKind, brushType } from '../src/brush-types.js';
+
+// The counts below describe the Legacy SJ brushes, so these tests run on them and brushes added later cannot change a count.
+const SJ_BRUSHES = LIBRARY_BRUSHES.filter(brush => brushKind(brush).set === LEGACY_SET);
 
 const mine = normalizeBrush({ id: 'custom-1', label: 'My stars', group: 'Custom' });
 const all = [...SJ_BRUSHES, mine];
@@ -200,13 +203,13 @@ test('A short row takes the nearest cell, and the edges have nowhere to go', () 
 
 test('The usual preview size is the 120 by 40 sample with the name beside it', () => {
   assert.equal(PREVIEW_SIZE.normal, 40);
-  assert.deepEqual(previewLayout(40), { stacked: false, width: 120, height: 40, card: 232 });
+  assert.deepEqual(previewLayout(40), { stacked: false, width: 120, height: 40, card: 248 });
 });
 
 test('Small previews keep the name beside the stroke, and from 48 high the name sits above it', () => {
-  // The smallest cards stay wide enough for a name on one line.
+  // Every card keeps the same room for the name.
   assert.deepEqual(previewLayout(24), { stacked: false, width: 72, height: 24, card: 200 });
-  assert.equal(previewLayout(32).card, 208);
+  assert.equal(previewLayout(32).card, 224);
   assert.equal(previewLayout(44).stacked, false);
   assert.deepEqual(previewLayout(48), { stacked: true, width: 144, height: 48, card: 158 });
   assert.deepEqual(previewLayout(120), { stacked: true, width: 360, height: 120, card: 374 });
@@ -278,6 +281,13 @@ test('A tile has the number of brushes of its type and the first of them as its 
   assert.equal(tile(shown, 'Chalk').guide, brushType('Chalk').guide);
 });
 
+test('A tile shows the first brush of its type that is not a Legacy brush, when there is one', () => {
+  const added = { id: 'new-chalk', label: 'New chalk' }, kindOf = brush => brush.id === 'new-chalk' ? { family: 'Dry media', type: 'Chalk', set: null } : brushKind(brush);
+  const shown = libraryView({ brushes: [...SJ_BRUSHES, added], entry: 'types', kindOf });
+  assert.equal(tile(shown, 'Chalk').sample.id, 'new-chalk');
+  assert.equal(tile(shown, 'Charcoal').sample.id, 'charcoal');
+});
+
 test('A type with no brush has an empty tile, and the chips of a family leave it out', () => {
   const shown = view({ entry: 'types' });
   assert.deepEqual(tiles(shown).filter(t => !t.count).map(t => t.name).slice(0, 6), ['Ballpoint', 'Flexible nib', 'Fountain pen', 'Rigger', 'Outline', 'Colored pencil']);
@@ -329,4 +339,21 @@ test('Browse types and a picked type are stored and read back', () => {
   assert.deepEqual(loadLibraryView(storage), { entry: 'types', type: 'Chalk' });
   assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"types","type":"No such type"}' }), { entry: 'types', type: null });
   assert.deepEqual(loadLibraryView({ getItem: () => '{"entry":"Paint","type":"Chalk"}' }), { entry: 'Paint', type: null });
+});
+
+test('A brush from a set file is in its family and type, not in the Legacy set, and is found by search', () => {
+  const added = LIBRARY_BRUSHES.filter(brush => brushKind(brush).set === null);
+  assert.ok(added.length > 0);
+  const everything = [...LIBRARY_BRUSHES, mine], legacyCount = SJ_BRUSHES.length;
+  for (const brush of added) {
+    const { family, type } = brushKind(brush);
+    const shown = libraryView({ brushes: everything, entry: family });
+    assert.ok(ids(shown).includes(brush.id), `${brush.id} is not under ${family}`);
+    assert.ok(shown.chips.some(chip => chip.type === type), `${brush.id} has no ${type} chip`);
+    assert.ok(ids(libraryView({ brushes: everything, entry: family, type })).includes(brush.id));
+    assert.ok(!ids(libraryView({ brushes: everything, entry: 'legacy' })).includes(brush.id));
+    assert.ok(ids(libraryView({ brushes: everything, entry: 'all', text: brush.label })).includes(brush.id));
+    assert.ok(ids(libraryView({ brushes: everything, entry: 'types', type })).includes(brush.id));
+  }
+  assert.equal(count(libraryView({ brushes: everything }), 'legacy'), legacyCount);
 });

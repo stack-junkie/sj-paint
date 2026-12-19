@@ -65,7 +65,7 @@ A kind of brush inside a **Brush family**, such as Graphite, Ballpoint or Halfto
 _Avoid_: tag, subgroup
 
 **Brush set**:
-A named batch of SJ brushes that joined the library together. A brush belongs to one set and is also found under its **Brush family** and **Brush type**. The first set is Legacy SJ brushes: the brushes made before the library was sorted into families.
+A named batch of SJ brushes with its own page in the **Brush library**. Its brushes are also found under their **Brush family** and **Brush type**. The only set is Legacy SJ brushes: the brushes made before the library was sorted into families. Newer brushes belong to no set.
 _Avoid_: pack, collection
 
 **Custom brush**:
@@ -75,6 +75,10 @@ _Avoid_: user brush, saved brush
 **Quick bar**:
 The owner's pinned **SJ Paint tools**, shown beside Save, Undo and Redo.
 _Avoid_: favorites, shortcuts bar
+
+**Custom shortcut**:
+A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other. With While held on, the tool is in use only until the key or button is let go.
+_Avoid_: hotkey, key binding
 
 **Layer mask**:
 A second surface on a layer. Where the mask is painted the layer is hidden, and the layer's own pixels are not changed.
