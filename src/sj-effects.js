@@ -170,7 +170,7 @@ function convolve(image, kernel, bias = 0) {
 const px = (value, scale) => value * scale;
 
 /** The two passes of the 3-4 chamfer, in place: `distance` holds 0 at seeds and a large number elsewhere. */
-export function chamferPasses(distance, width, height) {
+function chamferPasses(distance, width, height) {
   for (let y = 0, row = 0; y < height; y++, row += width) {
     for (let x = 0; x < width; x++) {
       const p = row + x;
@@ -198,15 +198,11 @@ export function chamferPasses(distance, width, height) {
     }
   }
 }
-/**
- * Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). `seed` is a function of the pixel index, or an
- * array whose non-zero entries are seeds (zero entries when `inverted`). Everything is 1e9 when there is no seed.
- */
-export function chamfer(width, height, seed, inverted = false) {
+/** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). `seed` is a function of the pixel index. Everything is 1e9 when there is no seed. */
+export function chamfer(width, height, seed) {
   const distance = new Float32Array(width * height);
   let any = false;
-  if (typeof seed === 'function') for (let p = 0; p < distance.length; p++) { const on = seed(p); distance[p] = on ? 0 : 1e9; if (on) any = true; }
-  else for (let p = 0; p < distance.length; p++) { const on = (seed[p] !== 0) !== inverted; distance[p] = on ? 0 : 1e9; if (on) any = true; }
+  for (let p = 0; p < distance.length; p++) { const on = seed(p); distance[p] = on ? 0 : 1e9; if (on) any = true; }
   if (any) chamferPasses(distance, width, height);
   return distance;
 }
