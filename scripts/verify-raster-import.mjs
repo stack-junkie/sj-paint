@@ -89,16 +89,13 @@ export async function verifyRasterImport(page, check) {
     const raceSource = new PaintDocument(3, 2); raceSource.begin('Imported pixel'); raceSource.activeLayer.canvas.getContext('2d').fillRect(0, 0, 1, 1); raceSource.commit();
     const project = raceSource.serialize(), races = [];
     for (const change of ['edit', 'replacement', 'cancelled gesture']) {
-      const target = new PaintDocument(8, 6), NativeImage = window.Image;
+      const target = new PaintDocument(8, 6), nativeBitmap = window.createImageBitmap;
       let release;
-      window.Image = function () {
-        const image = new NativeImage();
-        Object.defineProperty(image, 'src', { configurable: true, set(value) { release = () => { delete image.src; image.src = value; }; } });
-        return image;
-      };
+      // The first layer's decode waits here until the drawing has changed.
+      window.createImageBitmap = function (...args) { return new Promise(resolve => { release = () => resolve(nativeBitmap.apply(window, args)); }); };
       let pending;
-      try { pending = target.load(project); }
-      finally { window.Image = NativeImage; }
+      try { pending = target.load(project); await new Promise(resolve => setTimeout(resolve)); }
+      finally { window.createImageBitmap = nativeBitmap; }
       if (change === 'edit') target.setBackground('#ff0000');
       else if (change === 'replacement') target.newDocument(7, 5);
       else { target.begin('Intervening pointer'); target.cancel(); }
