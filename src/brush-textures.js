@@ -356,12 +356,12 @@ export function paperReader(kind, scale, angle) {
 /** How many different squares a stamp can get, so that stamps next to each other do not show the same gaps. */
 export const TILE_PLACES = 4;
 const tiles = new Map(), TILE_PIXELS = 24e6;
-/** A square of texture around one stamp, for textures that move with the tip. Its opaque pixels are removed from the stamp. */
-export function textureTile(kind, strength, side, scale, place = 0) {
-  const key = `${kind}:${strength}:${side}:${scale}:${place}`;
+/** A square of texture around one stamp, for textures that move with the tip. Its opaque pixels are removed from the stamp. `options` are those of the surface with the stamp. */
+export function textureTile(kind, strength, side, scale, place = 0, options = undefined) {
+  const key = `${kind}:${strength}:${side}:${scale}:${place}:${Boolean(options)}`;
   let tile = tiles.get(key);
   if (!tile) {
-    const texture = textureFor(kind, scale), { canvas, context } = makeSurface({ width: side, height: side, ownerDocument: globalThis.document }), image = context.createImageData(side, side), { u, v, share, removed } = batch;
+    const texture = textureFor(kind, scale), { canvas, context } = makeSurface({ width: side, height: side, ownerDocument: globalThis.document }, options), image = context.createImageData(side, side), { u, v, share, removed } = batch;
     share.fill(strength);
     for (let start = 0; start < side * side; start += BATCH) {
       const count = min(BATCH, side * side - start);

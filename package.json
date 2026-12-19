@@ -11,7 +11,7 @@
     "package:linux": "npm run build && electron-builder --linux dir",
     "test": "node scripts/verify.mjs",
     "test:text": "node scripts/verify-text-workflows.mjs",
-    "test:brushes": "node scripts/verify-text-workflows.mjs brush-textures small-brushes natural-media brush-sprigs",
+    "test:brushes": "node scripts/verify-text-workflows.mjs brush-textures small-brushes natural-media brush-sprigs brush-work",
     "test:filters": "node scripts/verify-text-workflows.mjs sj-tools sj-effects sj-discovery sj-worker",
     "test:verification": "node --test scripts/recovery.test.mjs scripts/preferences.test.mjs scripts/custom-shortcuts.test.mjs scripts/verification-results.test.mjs scripts/native-fixtures.test.mjs scripts/sj-palette.test.mjs scripts/brush-types.test.mjs scripts/brush-sets.test.mjs scripts/brush-picker.test.mjs scripts/brush-previews.test.mjs scripts/sj-color-effects.test.mjs scripts/sj-art-effects.test.mjs scripts/sj-spatial-effects.test.mjs",
     "test:print-pdf": "node scripts/verify-print-pdf.mjs",
