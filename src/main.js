@@ -11,6 +11,7 @@ import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
 import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
 import { createDocumentView } from './document-view.js';
+import { isLarge } from './stroke-surfaces.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
 import { showAiSetup, withAiUi } from './ai-setup.js';
@@ -36,7 +37,7 @@ import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
 import { VECTORIZE_PARAMS, traceSvg } from './sj-vectorize.js';
-import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
+import { createGradientDraft, createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineArtRegion } from './sj-fill.js';
@@ -344,10 +345,12 @@ const reportsPaint=tool=>['pencil','eraser','pixel-pen','sj-brush'].includes(too
 const worksOnBytes=tool=>tool==='eraser'||tool==='pixel-pen'||tool==='sj-brush'&&isMedia(currentSjBrush().effect);
 /** Begin the edit and the stroke of the current tool. */
 function makeStroke(secondary,{steady=true}={}){
+  const gradient=state.tool==='gradient'&&{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity};
+  if(gradient&&isLarge(doc)){beginDraft(label(state.tool));return createGradientDraft(doc,gradient);}
   const kept=reportsPaint(state.tool)?doc.beginStroke(label(state.tool),{still:worksOnBytes(state.tool)}):null;if(!kept)doc.begin(label(state.tool),{paint:true});
   const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,kept,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
-  if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
+  if(gradient)return createGradientStroke(context,gradient);
   if(state.tool==='pixel-pen')return createPixelStroke(context,{onPaint,kept,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
   if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,kept,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
   return createStroke(context,state.tool,{onPaint,kept,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
@@ -458,8 +461,8 @@ overlay.addEventListener('pointermove',safe(e=>{
   else if(drag.kind==='select'){drag.current=p;}
   else if(drag.kind==='lasso'){drag.points.push(p);}
   else if(drag.kind==='polygon'){drag.hover=p;}
-  // A selection and a gradient change the picture itself.
-  if(['selection-transform','stroke'].includes(drag?.kind))changed();else draftChanged();
+  // A selection and most gradients change the picture itself.
+  if(drag?.kind==='selection-transform'||drag?.kind==='stroke'&&!stroke?.draft)changed();else draftChanged();
 }));
 function updateHeldShape(current,shift){
   drag.current=current;drag.shift=shift;
@@ -479,7 +482,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit();});}
+  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft)acceptDraft(draft,()=>{});else doc.commit();});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
@@ -500,6 +503,7 @@ let draftKept=null;
 function beginDraft(name){draftKept=doc.beginStroke(name,{still:true});}
 /** The shape or text that is not on the layer yet, as `paint(context)` and the `box` around its pixels, null when that is not known. `accepting` leaves out the side of a polygon that follows the pointer. */
 function openDraft({accepting=false}={}){
+  if(stroke?.draft)return stroke.draft;
   const options={...shapeOptions(),draft:!accepting};
   const bent=shapePreview&&state.tool==='curve'?createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:options.constrain}):curve;
   if(bent)return {box:curveBox(bent,options),paint:c=>paintCurve(c,bent,options)};
@@ -515,7 +519,9 @@ function openDraft({accepting=false}={}){
 function acceptDraft(draft,clear){
   if(draft){
     const {left,top,right,bottom}=draft.box??{left:0,top:0,right:doc.width,bottom:doc.height};
-    draftKept.keep({left:Math.floor(left),top:Math.floor(top),right:Math.ceil(right),bottom:Math.ceil(bottom)});
+    // Where all of the layer can change, one copy of it is quicker than tiles.
+    if(left<=0&&top<=0&&right>=doc.width&&bottom>=doc.height)doc.begin();
+    else draftKept.keep({left:Math.floor(left),top:Math.floor(top),right:Math.ceil(right),bottom:Math.ceil(bottom)});
     draft.paint(doc.activeLayer.canvas.getContext('2d'));
   }
   clear();draftKept=null;doc.commit();
