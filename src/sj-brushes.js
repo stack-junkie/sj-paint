@@ -4,7 +4,8 @@ import { approach, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
 import { extraBrushes, motifs, collections } from './brush-library.js';
-import { brushKind, brushType } from './brush-types.js';
+import { LEGACY_SET, brushKind, brushType } from './brush-types.js';
+import { BRUSH_SETS } from './brush-sets/index.js';
 import { drawMark } from './brush-marks.js';
 import { changesPlace, textureTile, TEXTURE_OPTIONS, TILE_PLACES } from './brush-textures.js';
 import { createTextureMap } from './texture-map.js';
@@ -183,6 +184,8 @@ export const SJ_BRUSHES = [
   ...extraBrushes(preset),
   ...mediaBrushes(preset),
   ...sprigBrushes(preset),
+  // Brushes from the set files. The group is the brush type.
+  ...Object.values(BRUSH_SETS).flat().map(([type, id, label, settings]) => preset(type, id, label, settings)),
 ];
 /** The brush a new session starts with. */
 export const DEFAULT_SJ_BRUSH = 'ink-pen';
@@ -200,7 +203,7 @@ function searchText(brush) {
   const kind = brushKind(brush);
   const type = kind && brushType(kind.type);
   // The set is found by "legacy" alone. Its full name would make "brushes" match every brush.
-  const filing = kind ? `${kind.type} ${type.alias} ${type.words} ${kind.family} legacy` : 'custom';
+  const filing = kind ? `${kind.type} ${type.alias} ${type.words} ${kind.family}${kind.set === LEGACY_SET ? ' legacy' : ''}` : 'custom';
   return `${brush.label} ${brush.group} ${collections[brush.group] || ''} ${sprigWords(brush.tip)} ${filing}`.toLowerCase();
 }
 /** Brushes whose name, group, subject, type or family contains every word of the search text. */
@@ -544,7 +547,11 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
             context.fillStyle = soft; context.beginPath(); context.arc(lx, ly, r, 0, TAU); context.fill();
           }
         } else {
-          if (tip === 'round' && brush.hardness < 100) {
+          if (tip === 'round' && brush.hardness < 100 && radius * deviceScale < 1) {
+            // A fade is read at the middle of each pixel, so one this small can miss them all. A plain fill covers every pixel
+            // by its share of the tip, with as much paint in total as the fade has.
+            const full = brush.hardness / 100; context.globalAlpha = alpha * (1 + full + full * full) / 3;
+          } else if (tip === 'round' && brush.hardness < 100) {
             const soft = context.createRadialGradient(0, 0, 0, 0, 0, 1);
             soft.addColorStop(0, paintColor); soft.addColorStop(brush.hardness / 100, paintColor);
             soft.addColorStop(1, clear);

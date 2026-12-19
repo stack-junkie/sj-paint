@@ -23,14 +23,23 @@ export async function verifySjShapeOutline(page, check) {
     check('an outline whose brush is gone draws solid, no outline stays empty and opacity applies once', unit.missing && unit.none === 0 && unit.half > 110 && unit.half < 145, unit);
 
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(300, 200); paintApp.setZoom(1); paintApp.state.primary = '#ff0000'; paintApp.state.size = 10; paintApp.state.outline = 'solid'; paintApp.state.fillStyle = 'none'; });
-    await page.locator('[data-tool="rectangle"]').click(); await page.locator('#outline').click(); await frame();
-    const menu = await page.evaluate(() => { const items = [...document.querySelectorAll('#menu button')].map(b => b.dataset.command), heading = document.querySelector('#menu .menu-heading');
-      const previews = [...document.querySelectorAll('#menu .sj-outline canvas')];
-      return { paint: items.slice(0, 7).join(), firstSj: items[7], sj: items.filter(c => c.startsWith('outline:sj-')).length, blend: items.some(c => /sj-(blur|smudge|finger-paint|blend-|warp-|photo-)/.test(c)), heading: heading.textContent, badge: Boolean(heading.querySelector('.sj-badge')),
-        afterPaint: heading.compareDocumentPosition(document.querySelector('#menu [data-command="outline:watercolor"]')) & Node.DOCUMENT_POSITION_PRECEDING, drawn: previews.every(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v)),
+    await page.locator('[data-tool="rectangle"]').click();
+    const opened = await page.evaluate(() => { const start = performance.now(); document.querySelector('#outline').click(); return performance.now() - start; });
+    // Samples are drawn once they are on screen, so wait for the first page of them and then for the last one.
+    const samples = () => page.waitForFunction(() => { const box = document.querySelector('#menu').getBoundingClientRect(), shown = [...document.querySelectorAll('#menu .sj-outline canvas')].filter(c => { const r = c.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; });
+      return shown.length > 0 && shown.every(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v)); });
+    await samples();
+    const waiting = await page.evaluate(() => [...document.querySelectorAll('#menu .sj-outline canvas')].filter(c => !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v)).length);
+    await page.keyboard.press('End'); await samples(); await page.keyboard.press('Home');
+    check('the Outline menu opens at once and draws the samples of SJ brushes as they come on screen', opened < 500 && waiting > 100, { opened, waiting });
+    const menu = await page.evaluate(async () => { const { SJ_BRUSHES, changesPaint } = await import('/src/sj-brushes.js');
+      const items = [...document.querySelectorAll('#menu button')].map(b => b.dataset.command), heading = document.querySelector('#menu .menu-heading');
+      const groups = [...document.querySelectorAll('#menu .menu-heading')].slice(1).map(h => h.textContent).join();
+      return { paint: items.slice(0, 7).join(), firstSj: items[7], sj: items.filter(c => c.startsWith('outline:sj-')).length, blend: SJ_BRUSHES.some(b => changesPaint(b) && items.includes('outline:sj-' + b.id)), heading: heading.textContent, badge: Boolean(heading.querySelector('.sj-badge')),
+        afterPaint: heading.compareDocumentPosition(document.querySelector('#menu [data-command="outline:watercolor"]')) & Node.DOCUMENT_POSITION_PRECEDING, groups,
         fits: document.querySelector('#menu').getBoundingClientRect().right <= innerWidth, fill: null }; });
-    check('the Outline menu keeps the Paint styles first and lists SJ brushes in a labeled SJ section with samples', menu.paint === 'outline:none,outline:solid,outline:crayon,outline:marker,outline:oil,outline:natural-pencil,outline:watercolor' &&
-      menu.firstSj.startsWith('outline:sj-') && menu.sj >= 60 && !menu.blend && menu.heading === 'SJSJ brushes' && menu.badge && menu.afterPaint && menu.drawn && menu.fits, menu);
+    check('the Outline menu keeps the Paint styles first and lists SJ brushes by family in a labeled SJ section', menu.paint === 'outline:none,outline:solid,outline:crayon,outline:marker,outline:oil,outline:natural-pencil,outline:watercolor' &&
+      menu.firstSj.startsWith('outline:sj-') && menu.sj >= 60 && !menu.blend && menu.heading === 'SJSJ brushes' && menu.badge && menu.afterPaint && menu.groups === 'Line,Dry media,Paint,Spray and light,Surface and print,Motifs and place,Revise,Construct and move' && menu.fits, menu);
     await page.locator('#menu [data-command="outline:sj-dotted"]').click(); await frame();
     await page.locator('#shape-fill').click(); await frame();
     const fillMenu = await page.evaluate(() => [...document.querySelectorAll('#menu button')].map(b => b.dataset.command).join());

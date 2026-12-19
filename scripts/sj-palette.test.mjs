@@ -6,6 +6,8 @@ import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadeP
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
 import { detectSwatches, swatchRows } from '../src/palette-swatches.js';
+import { brushKind, LEGACY_SET } from '../src/brush-types.js';
+import { BRUSH_SETS } from '../src/brush-sets/index.js';
 import { SJ_BRUSHES, BRUSH_TIPS, BRUSH_TEXTURES, normalizeBrush, searchBrushes } from '../src/sj-brushes.js';
 
 const read = (data, ext = 'json') => importPalette(new File([data], 'sample.' + ext));
@@ -134,8 +136,9 @@ test('strips accumulate, transparency is skipped and exact colors stay distinct'
   }
 });
 test('library includes normalized searchable brushes and distinct options', () => {
-  assert.equal(SJ_BRUSHES.length, 219);
-  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, 219);
+  assert.equal(SJ_BRUSHES.filter(b => brushKind(b).set === LEGACY_SET).length, 219);
+  assert.equal(SJ_BRUSHES.length, 219 + Object.values(BRUSH_SETS).reduce((sum, rows) => sum + rows.length, 0));
+  assert.equal(new Set(SJ_BRUSHES.map(b => b.id)).size, SJ_BRUSHES.length);
   for (const b of SJ_BRUSHES) assert.deepEqual(normalizeBrush(b), b);
   for (const pairs of [BRUSH_TIPS, BRUSH_TEXTURES]) assert.equal(new Set(pairs.map(p => p[0])).size, pairs.length);
   assert.equal(searchBrushes(SJ_BRUSHES, 'garden fern')[0].tip, 'fern');

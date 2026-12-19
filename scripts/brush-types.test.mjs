@@ -16,15 +16,16 @@ test('The library has 8 families and 105 types, each with a family, alias and gu
   }
 });
 
-test('Every built-in SJ brush has one valid type, its family and the Legacy set', () => {
+test('Every built-in SJ brush has one valid type and its family, and the Legacy brushes are the 219 listed here', () => {
   const names = new Set(BRUSH_TYPES.map(type => type.name));
   for (const brush of SJ_BRUSHES) {
     const kind = brushKind(brush);
     assert.ok(kind, `${brush.id} has no type`);
     assert.ok(names.has(kind.type), brush.id);
     assert.equal(kind.family, BRUSH_TYPES.find(type => type.name === kind.type).family);
-    assert.equal(kind.set, LEGACY_SET);
+    assert.ok(kind.set === LEGACY_SET || kind.set === null);
   }
+  assert.equal(SJ_BRUSHES.filter(brush => brushKind(brush).set === LEGACY_SET).length, 219);
 });
 
 test('Custom brushes and unknown ids have no kind', () => {
@@ -69,7 +70,7 @@ test('A custom brush is found by the word custom', () => {
 });
 
 test('The set is found by the word legacy, and its name does not widen other searches', () => {
-  assert.equal(searchBrushes(SJ_BRUSHES, 'legacy').length, SJ_BRUSHES.length);
+  assert.deepEqual(ids(searchBrushes(SJ_BRUSHES, 'legacy')), ids(SJ_BRUSHES.filter(brush => brushKind(brush).set === LEGACY_SET)));
   assert.equal(searchBrushes(SJ_BRUSHES, 'brushes').length, 0);
   assert.ok(ids(searchBrushes(SJ_BRUSHES, 'brush pen')).includes('brush-pen'));
   assert.ok(!ids(searchBrushes(SJ_BRUSHES, 'brush pen')).includes('ink-pen'));
