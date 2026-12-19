@@ -82,6 +82,44 @@ export async function verifyFillSpeed(page, check) {
         if (!same(t.edge, n.edge) || !same(t.area, n.area)) fail('outline', label);
       }
     }
+    // The document's magic wand, fill and invert selection against the same steps made with the old functions.
+    const d = paintApp.doc, scratch = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d'); };
+    for (let round = 0; round < 90; round++) {
+      const w = pick([3, 6, 9, 16, 25, 40]), h = pick([2, 5, 8, 17, 30]), kind = kinds[round % kinds.length], data = pixels(w, h, kind);
+      d.newDocument(w, h);
+      d.activeLayer.canvas.getContext('2d').putImageData(new ImageData(data.slice(), w, h), 0, 0);
+      const shown = () => d.composite({ onlyActive: true }).getContext('2d').getImageData(0, 0, w, h).data;
+      const tolerance = pick([0, 0, 5, 40, 120]), contiguous = random() < .6, label = `${kind} ${w}x${h} tolerance ${tolerance} ${contiguous ? 'contiguous' : 'global'}`;
+      if (round % 3) {
+        counts.wand = (counts.wand ?? 0) + 1;
+        let expected = null;
+        for (let step = 0; step < 3; step++) {
+          const x = int(w), y = int(h), mode = step ? pick(['add', 'subtract', 'replace']) : 'replace', area = ref.matchRegionOld(shown(), w, h, x, y, tolerance, contiguous);
+          if (mode === 'replace' || !expected) expected = Uint8Array.from(area);
+          else for (let i = 0; i < area.length; i++) if (area[i]) expected[i] = mode === 'add' ? 1 : 0;
+          const applied = d.selectByColor(x, y, { tolerance, contiguous, mode });
+          const got = d.selection ? d.selectionMask() : new Uint8Array(w * h);
+          if (applied === false && mode === 'subtract') { expected = d.selection ? d.selectionMask() : null; continue; }
+          if (!same(expected, got)) { fail('wand', `${label} step ${step} ${mode}`); break; }
+        }
+        if (d.selection) {
+          const before = d.selectionMask();
+          d.invertSelection();
+          const inverted = d.selection ? d.selectionMask() : new Uint8Array(w * h);
+          if (!same(Uint8Array.from(before, v => v ? 0 : 1), inverted)) fail('invert selection', label);
+        }
+      } else {
+        counts.fill = (counts.fill ?? 0) + 1;
+        const x = int(w), y = int(h), ctx = scratch(w, h), color = '#12345678';
+        ctx.putImageData(d.activeLayer.canvas.getContext('2d').getImageData(0, 0, w, h), 0, 0);
+        const image = ctx.getImageData(0, 0, w, h), words = new Uint32Array(image.data.buffer), replacement = 0x78563412, seed = y * w + x;
+        let box = null;
+        if (words[seed] !== replacement) box = tolerance < 1 ? ref.floodOld(words, replacement, w, h, seed) : ref.paintMaskOld(words, ref.matchRegionOld(image.data, w, h, x, y, tolerance, true), replacement, w, h);
+        if (box) ctx.putImageData(image, 0, 0, box.x, box.y, box.width, box.height);
+        d.fill(x, y, '#12345678', tolerance);
+        if (!same(ctx.getImageData(0, 0, w, h).data, d.activeLayer.canvas.getContext('2d').getImageData(0, 0, w, h).data)) fail('fill', label);
+      }
+    }
     return { failures, counts };
   });
   check('the faster region finder, mask painter, distance transform, line art fill and outline match the old ones on random pictures', result.failures.length === 0, result);

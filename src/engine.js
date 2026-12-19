@@ -451,13 +451,14 @@ export function paintMask(values, mask, value, width, height, bounds = { x: 0, y
   return y0 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /** The smallest rectangle that holds every marked pixel of a mask, or null. */
-function maskBounds(mask, width, height) {
-  let left = width, right = -1, top = -1, bottom = -1;
-  for (let y = 0; y < height; y++) {
+function maskBounds(mask, width, height, within = { x: 0, y: 0, width, height }) {
+  const first = within.x, end = within.x + within.width;
+  let left = end, right = -1, top = -1, bottom = -1;
+  for (let y = within.y; y < within.y + within.height; y++) {
     const start = y * width;
-    let low = 0, high = width - 1;
-    while (low < width && !mask[start + low]) low++;
-    if (low === width) continue;
+    let low = first, high = end - 1;
+    while (low < end && !mask[start + low]) low++;
+    if (low === end) continue;
     while (high > right && !mask[start + high]) high--;
     if (top < 0) top = y;
     bottom = y; left = Math.min(left, low); right = Math.max(right, high);
@@ -1692,9 +1693,21 @@ export class PaintDocument extends EventTarget {
       const pixels = context(whole).getImageData(x, y, width, height), captured = new ImageData(width, height);
       const left = new Uint32Array(pixels.data.buffer), taken = new Uint32Array(captured.data.buffer), keyed = key && new Uint32Array(key.buffer)[0];
       // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
-      for (let pixel = 0; pixel < mask.length; pixel++) {
-        if (!mask[pixel] || left[pixel] === keyed) continue;
-        taken[pixel] = left[pixel]; left[pixel] = 0;
+      if (key) {
+        for (let pixel = 0; pixel < mask.length; pixel++) {
+          if (!mask[pixel] || left[pixel] === keyed) continue;
+          taken[pixel] = left[pixel]; left[pixel] = 0;
+        }
+      } else {
+        // Long runs of selected pixels move as blocks.
+        for (let row = 0; row < height; row++) for (let x = 0, start = row * width; x < width; x++) {
+          if (!mask[start + x]) continue;
+          const from = start + x;
+          while (x + 1 < width && mask[start + x + 1]) x++;
+          const to = start + x + 1;
+          if (to - from > 16) { taken.set(left.subarray(from, to), from); left.fill(0, from, to); }
+          else for (let pixel = from; pixel < to; pixel++) { taken[pixel] = left[pixel]; left[pixel] = 0; }
+        }
       }
       canvas = createCanvas(width, height);
       context(canvas).putImageData(captured, 0, 0);
@@ -1745,8 +1758,9 @@ export class PaintDocument extends EventTarget {
     if (!this.selection) { this.selectAll(); return; }
     this.assertSelectionSize(this.width, this.height);
     this._edit('Invert selection', () => {
-      const mask = this.selectionMask();
-      for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] ^= 1;
+      const mask = this.selectionMask(), whole = mask.length >> 2, words = new Uint32Array(mask.buffer, mask.byteOffset, whole);
+      for (let word = 0; word < whole; word++) words[word] ^= 0x01010101;
+      for (let pixel = whole << 2; pixel < mask.length; pixel++) mask[pixel] ^= 1;
       if (!mask.includes(1)) { this._stampSelection(); return; }
       this._capture(0, 0, this.width, this.height, null, { transparent: false }, mask);
     }, { selection: true });
@@ -1766,21 +1780,30 @@ export class PaintDocument extends EventTarget {
     const run = () => {
       const { width, height } = this;
       const data = context(this.composite({ onlyActive: !sampleAll })).getImageData(0, 0, width, height).data;
-      let mask = matchRegion(data, width, height, x, y, tolerance, contiguous);
+      const found = findRegion(data, width, height, x, y, tolerance, contiguous);
+      let mask = found.mask, area = contiguous ? found.bounds : undefined;
       if (combine) {
-        const region = mask;
+        const region = mask, { transform, canvas } = this.selection, [, , , , e, f] = transform, value = mode === 'add' ? 1 : 0, box = found.bounds;
         mask = this.selectionMask();
-        for (let pixel = 0; pixel < mask.length; pixel++) if (region[pixel]) mask[pixel] = mode === 'add' ? 1 : 0;
+        if (box) for (let row = box.y; row < box.y + box.height; row++) for (let pixel = row * width + box.x, end = pixel + box.width; pixel < end; pixel++) if (region[pixel]) mask[pixel] = value;
+        // Only the selection and what was added can hold selected pixels.
+        area = undefined;
+        if (onWholePixels(transform)) {
+          const left = Math.max(0, e), top = Math.max(0, f), right = Math.min(width, e + canvas.width), bottom = Math.min(height, f + canvas.height);
+          const covered = { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+          area = box && mode === 'add' ? union(covered, box) : covered;
+        }
+        area = area && maskBounds(mask, width, height, area);
+        if (area === undefined) area = maskBounds(mask, width, height);
       }
-      this._captureMask(mask);
+      this._captureMask(mask, area);
     };
     if (combine) this._edit(mode === 'add' ? 'Add to selection' : 'Subtract from selection', run, { selection: true });
     else this._startSelection('Magic wand', run);
     return true;
   }
   /** Replace the selection with the pixels a document-sized binary mask covers. An empty mask deselects. */
-  _captureMask(mask) {
-    const area = maskBounds(mask, this.width, this.height);
+  _captureMask(mask, area = maskBounds(mask, this.width, this.height)) {
     if (!area) { this._stampSelection(); return; }
     this.assertSelectionSize(area.width, area.height);
     this._capture(area.x, area.y, area.width, area.height, null, { transparent: false, outlined: true }, cropMask(mask, this.width, area));
