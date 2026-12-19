@@ -348,33 +348,111 @@ function imageFromURL(url) {
  * `contiguous` limits the result to the connected area. `allowed` optionally restricts candidates.
  */
 export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null) {
-  const limit = Math.max(0, Math.min(255, tolerance)), count = width * height, seed = y * width + x;
-  const aligned = data.byteOffset % 4 ? data.slice() : data, words = new Uint32Array(aligned.buffer, aligned.byteOffset, count);
-  const wanted = words[seed], [red, green, blue, alpha] = data.subarray(seed * 4, seed * 4 + 4), exact = limit < 1 && alpha > 0;
-  const alike = new Uint8Array(count);
-  if (exact) { for (let pixel = 0; pixel < count; pixel++) alike[pixel] = words[pixel] === wanted ? 1 : 0; }
-  else {
-    let last = wanted, same = 1;
-    for (let pixel = 0, offset = 0; pixel < count; pixel++, offset += 4) {
-      if (words[pixel] !== last) {
-        last = words[pixel];
-        const a = data[offset + 3];
-        // Fully transparent pixels match each other whatever color they hold.
+  return findRegion(data, width, height, x, y, tolerance, contiguous, allowed).mask;
+}
+/**
+ * The test of matchRegion as a function of a pixel index. Looks at the colors only when a pixel differs from the last one it was asked about,
+ * and fully transparent pixels match each other whatever color they hold.
+ */
+export function colorTest(data, words, x, y, width, tolerance, allowed = null, remember = false) {
+  const limit = Math.max(0, Math.min(255, tolerance)), seed = y * width + x, wanted = words[seed];
+  const [red, green, blue, alpha] = data.subarray(seed * 4, seed * 4 + 4), exact = limit < 1 && alpha > 0;
+  let last = wanted, same = true;
+  // Where pixels rarely repeat a color and are asked about again from the next row, each answer is kept.
+  const known = remember && !exact ? new Uint8Array(words.length) : null;
+  const test = pixel => {
+    const word = words[pixel];
+    if (word !== last) {
+      last = word;
+      if (word === wanted) same = true;
+      else if (exact) same = false;
+      else {
+        const a = word >>> 24;
         same = Math.abs(a - alpha) <= limit && (!a && !alpha ||
-          Math.abs(data[offset] - red) <= limit && Math.abs(data[offset + 1] - green) <= limit && Math.abs(data[offset + 2] - blue) <= limit) ? 1 : 0;
+          Math.abs((word & 255) - red) <= limit && Math.abs((word >>> 8 & 255) - green) <= limit && Math.abs((word >>> 16 & 255) - blue) <= limit);
       }
-      alike[pixel] = same;
+    }
+    return same && (!allowed || allowed[pixel] !== 0);
+  };
+  return known ? pixel => {
+    const was = known[pixel];
+    if (was) return was === 1;
+    const answer = test(pixel);
+    known[pixel] = answer ? 1 : 2;
+    return answer;
+  } : test;
+}
+const BAND = 64;
+/**
+ * The pixels of a canvas as an ImageData whose rows are read, BAND at a time, when `ready(y)` first asks for them. A search that
+ * stays in a small area then reads only that. Untouched rows are zeros and take no memory until they are used.
+ */
+export function lazyPixels(canvas) {
+  const { width, height } = canvas, image = new ImageData(width, height), read = new Uint8Array(Math.ceil(height / BAND)), ctx = context(canvas);
+  return { image, ready(y) {
+    const band = Math.floor(y / BAND);
+    if (read[band]) return;
+    read[band] = 1;
+    const top = band * BAND;
+    image.data.set(ctx.getImageData(0, top, width, Math.min(BAND, height - top)).data, top * width * 4);
+  } };
+}
+/** Words over RGBA bytes, copying them first when they do not start on a word boundary. */
+export function pixelWords(data, count) {
+  const aligned = data.byteOffset % 4 ? data.slice() : data;
+  return new Uint32Array(aligned.buffer, aligned.byteOffset, count);
+}
+/** The mask of matchRegion and its bounds ({x, y, width, height}, or null when nothing matched). A contiguous search reads only what it reaches. */
+export function findRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null, ready = null) {
+  const count = width * height, seed = y * width + x, mask = new Uint8Array(count);
+  ready?.(y);
+  const words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed, contiguous);
+  if (!contiguous) {
+    // Without `allowed`, pixels of one color are asked about once.
+    if (allowed) { for (let pixel = 0; pixel < count; pixel++) if (fits(pixel)) mask[pixel] = 1; }
+    else for (let pixel = 0, word = -1, fit = false; pixel < count; pixel++) {
+      if (words[pixel] !== word) { word = words[pixel]; fit = fits(pixel); }
+      if (fit) mask[pixel] = 1;
+    }
+    return { mask, bounds: { x: 0, y: 0, width, height } };
+  }
+  if (!fits(seed)) return { mask, bounds: null };
+  return { mask, bounds: spread(mask, width, height, seed, fits, ready) };
+}
+/**
+ * Set the pixels that connect to `seed` through pixels `fits` accepts to 1, in a zeroed mask. Returns their bounds.
+ * `ready(y)`, when given, is called before a row is read for the first time.
+ */
+function spread(mask, width, height, seed, fits, ready = null) {
+  const stack = [seed];
+  let x0 = width, x1 = -1, y0 = height, y1 = -1;
+  while (stack.length) {
+    const pixel = stack.pop();
+    if (mask[pixel]) continue;
+    const column = pixel % width, y = (pixel - column) / width, rowStart = pixel - column, rowEnd = rowStart + width - 1;
+    let left = pixel, right = pixel;
+    while (left > rowStart && !mask[left - 1] && fits(left - 1)) left--;
+    while (right < rowEnd && !mask[right + 1] && fits(right + 1)) right++;
+    mask.fill(1, left, right + 1);
+    if (left - rowStart < x0) x0 = left - rowStart;
+    if (right - rowStart > x1) x1 = right - rowStart;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    for (let side = 0; side < 2; side++) {
+      const row = side ? width : -width;
+      if (side ? y === height - 1 : !y) continue;
+      ready?.(y + (side ? 1 : -1));
+      for (let next = left + row, end = right + row, inside = false; next <= end; next++) {
+        const open = !mask[next] && fits(next);
+        if (open && !inside) stack.push(next);
+        inside = open;
+      }
     }
   }
-  if (allowed) for (let pixel = 0; pixel < count; pixel++) if (!allowed[pixel]) alike[pixel] = 0;
-  if (!contiguous) return alike;
-  if (!alike[seed]) return alike.fill(0);
-  flood(alike, 2, width, height, seed);
-  for (let pixel = 0; pixel < count; pixel++) alike[pixel] >>= 1;
-  return alike;
+  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /** Set the pixels that touch `seed` and share its value to another `value`, in place. Returns their bounds. */
-function flood(values, value, width, height, seed) {
+function flood(values, value, width, height, seed, ready = null) {
   const wanted = values[seed], stack = [seed];
   let x0 = width, x1 = -1, y0 = height, y1 = -1;
   while (stack.length) {
@@ -392,6 +470,7 @@ function flood(values, value, width, height, seed) {
     for (let side = 0; side < 2; side++) {
       const row = side ? width : -width;
       if (side ? y === height - 1 : !y) continue;
+      ready?.(y + (side ? 1 : -1));
       for (let next = left + row, end = right + row, inside = false; next <= end; next++) {
         const open = values[next] === wanted;
         if (open && !inside) stack.push(next);
@@ -401,27 +480,40 @@ function flood(values, value, width, height, seed) {
   }
   return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
-/** Set the pixels of a mask to `value`. Returns the bounds of those that changed, or null. */
-function paintMask(values, mask, value, width, height) {
+function fillRegion(data, words, width, height, x, y, tolerance, allowed, replacement, ready) {
+  const { mask, bounds } = findRegion(data, width, height, x, y, tolerance, true, allowed, ready);
+  return bounds && paintMask(words, mask, replacement, width, height, bounds);
+}
+/** Set the pixels of a mask to `value`, looking only inside `bounds`. Returns the bounds of those that changed, or null. */
+export function paintMask(values, mask, value, width, height, bounds = { x: 0, y: 0, width, height }) {
   let x0 = width, x1 = -1, y0 = -1, y1 = -1;
-  for (let y = 0; y < height; y++) for (let x = 0, pixel = y * width; x < width; x++, pixel++) {
-    if (!mask[pixel] || values[pixel] === value) continue;
-    values[pixel] = value;
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
+  const last = bounds.x + bounds.width;
+  for (let y = bounds.y, end = bounds.y + bounds.height; y < end; y++) {
+    const row = y * width;
+    let first = -1, final = -1;
+    for (let x = bounds.x; x < last; x++) {
+      if (!mask[row + x] || values[row + x] === value) continue;
+      values[row + x] = value;
+      if (first < 0) first = x;
+      final = x;
+    }
+    if (first < 0) continue;
+    if (first < x0) x0 = first;
+    if (final > x1) x1 = final;
     if (y0 < 0) y0 = y;
     y1 = y;
   }
   return y0 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /** The smallest rectangle that holds every marked pixel of a mask, or null. */
-function maskBounds(mask, width, height) {
-  let left = width, right = -1, top = -1, bottom = -1;
-  for (let y = 0; y < height; y++) {
+function maskBounds(mask, width, height, within = { x: 0, y: 0, width, height }) {
+  const first = within.x, end = within.x + within.width;
+  let left = end, right = -1, top = -1, bottom = -1;
+  for (let y = within.y; y < within.y + within.height; y++) {
     const start = y * width;
-    let low = 0, high = width - 1;
-    while (low < width && !mask[start + low]) low++;
-    if (low === width) continue;
+    let low = first, high = end - 1;
+    while (low < end && !mask[start + low]) low++;
+    if (low === end) continue;
     while (high > right && !mask[start + high]) high--;
     if (top < 0) top = y;
     bottom = y; left = Math.min(left, low); right = Math.max(right, high);
@@ -931,6 +1023,12 @@ export class PaintDocument extends EventTarget {
     this._changed();
   }
 
+  /** A canvas to read the pixels a tool sees from: the picture of `composite`, or the active layer's canvas itself when drawing it alone gives the same pixels. */
+  pixelSource({ onlyActive = false } = {}) {
+    const layer = this.activeLayer;
+    return onlyActive && !this.selection && this.layerShown(layer) && this.layerOpacity(layer) === 1 && !layer.mask ? layer.canvas : this.composite({ onlyActive });
+  }
+
   composite({ includeSelection = true, onlyActive = false } = {}) {
     const canvas = createCanvas(this.width, this.height), held = this._compositeScratch;
     try { this.renderTo(context(canvas), { includeSelection, onlyActive }); }
@@ -1384,6 +1482,40 @@ export class PaintDocument extends EventTarget {
     }, { selection: selectionTarget, paint: !selectionTarget });
   }
 
+  /**
+   * Set the pixels of the active layer that a document-sized mask marks inside `area` ({x, y, width, height}) to one color, as one edit.
+   * Reads and writes only the pixels that change. A floating selection is put down first.
+   */
+  fillMask(label, mask, area, [red, green, blue, alpha]) {
+    const word = new Uint32Array(Uint8Array.of(red, green, blue, alpha).buffer)[0];
+    this._edit(label, () => {
+      this._stampSelection();
+      const canvas = this.activeLayer.canvas, { width } = canvas;
+      const x = Math.max(0, Math.floor(area.x)), y = Math.max(0, Math.floor(area.y));
+      const box = { x, y, width: Math.min(width, Math.ceil(area.x + area.width)) - x, height: Math.min(canvas.height, Math.ceil(area.y + area.height)) - y };
+      if (box.width <= 0 || box.height <= 0) return;
+      const image = context(canvas).getImageData(box.x, box.y, box.width, box.height), words = new Uint32Array(image.data.buffer);
+      let x0 = box.width, x1 = -1, y0 = -1, y1 = -1;
+      for (let row = 0; row < box.height; row++) {
+        let first = -1, last = -1;
+        for (let column = 0, pixel = (box.y + row) * width + box.x, at = row * box.width; column < box.width; column++, pixel++, at++) {
+          if (!mask[pixel] || words[at] === word) continue;
+          words[at] = word;
+          if (first < 0) first = column;
+          last = column;
+        }
+        if (first < 0) continue;
+        if (first < x0) x0 = first;
+        if (last > x1) x1 = last;
+        if (y0 < 0) y0 = row;
+        y1 = row;
+      }
+      if (y0 < 0) return;
+      const changed = { x: box.x + x0, y: box.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+      context(this._writable(this.activeLayer, 'canvas', changed, { exact: true })).putImageData(image, box.x, box.y, x0, y0, changed.width, changed.height);
+    }, { paint: true });
+  }
+
   addLayer(name) {
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
     assertDocumentBudget(this.width, this.height, this._surfaces + 1);
@@ -1684,9 +1816,21 @@ export class PaintDocument extends EventTarget {
       const pixels = context(whole).getImageData(x, y, width, height), captured = new ImageData(width, height);
       const left = new Uint32Array(pixels.data.buffer), taken = new Uint32Array(captured.data.buffer), keyed = key && new Uint32Array(key.buffer)[0];
       // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
-      for (let pixel = 0; pixel < mask.length; pixel++) {
-        if (!mask[pixel] || left[pixel] === keyed) continue;
-        taken[pixel] = left[pixel]; left[pixel] = 0;
+      if (key) {
+        for (let pixel = 0; pixel < mask.length; pixel++) {
+          if (!mask[pixel] || left[pixel] === keyed) continue;
+          taken[pixel] = left[pixel]; left[pixel] = 0;
+        }
+      } else {
+        // Long runs of selected pixels move as blocks.
+        for (let row = 0; row < height; row++) for (let x = 0, start = row * width; x < width; x++) {
+          if (!mask[start + x]) continue;
+          const from = start + x;
+          while (x + 1 < width && mask[start + x + 1]) x++;
+          const to = start + x + 1;
+          if (to - from > 16) { taken.set(left.subarray(from, to), from); left.fill(0, from, to); }
+          else for (let pixel = from; pixel < to; pixel++) { taken[pixel] = left[pixel]; left[pixel] = 0; }
+        }
       }
       canvas = createCanvas(width, height);
       context(canvas).putImageData(captured, 0, 0);
@@ -1737,8 +1881,9 @@ export class PaintDocument extends EventTarget {
     if (!this.selection) { this.selectAll(); return; }
     this.assertSelectionSize(this.width, this.height);
     this._edit('Invert selection', () => {
-      const mask = this.selectionMask();
-      for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] ^= 1;
+      const mask = this.selectionMask(), whole = mask.length >> 2, words = new Uint32Array(mask.buffer, mask.byteOffset, whole);
+      for (let word = 0; word < whole; word++) words[word] ^= 0x01010101;
+      for (let pixel = whole << 2; pixel < mask.length; pixel++) mask[pixel] ^= 1;
       if (!mask.includes(1)) { this._stampSelection(); return; }
       this._capture(0, 0, this.width, this.height, null, { transparent: false }, mask);
     }, { selection: true });
@@ -1757,22 +1902,32 @@ export class PaintDocument extends EventTarget {
     if (mode === 'subtract' && !combine) return false;
     const run = () => {
       const { width, height } = this;
-      const data = context(this.composite({ onlyActive: !sampleAll })).getImageData(0, 0, width, height).data;
-      let mask = matchRegion(data, width, height, x, y, tolerance, contiguous);
+      const source = this.pixelSource({ onlyActive: !sampleAll }), lazy = contiguous ? lazyPixels(source) : null;
+      const data = lazy ? lazy.image.data : context(source).getImageData(0, 0, width, height).data;
+      const found = findRegion(data, width, height, x, y, tolerance, contiguous, null, lazy?.ready);
+      let mask = found.mask, area = contiguous ? found.bounds : undefined;
       if (combine) {
-        const region = mask;
+        const region = mask, { transform, canvas } = this.selection, [, , , , e, f] = transform, value = mode === 'add' ? 1 : 0, box = found.bounds;
         mask = this.selectionMask();
-        for (let pixel = 0; pixel < mask.length; pixel++) if (region[pixel]) mask[pixel] = mode === 'add' ? 1 : 0;
+        if (box) for (let row = box.y; row < box.y + box.height; row++) for (let pixel = row * width + box.x, end = pixel + box.width; pixel < end; pixel++) if (region[pixel]) mask[pixel] = value;
+        // Only the selection and what was added can hold selected pixels.
+        area = undefined;
+        if (onWholePixels(transform)) {
+          const left = Math.max(0, e), top = Math.max(0, f), right = Math.min(width, e + canvas.width), bottom = Math.min(height, f + canvas.height);
+          const covered = { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+          area = box && mode === 'add' ? union(covered, box) : covered;
+        }
+        area = area && maskBounds(mask, width, height, area);
+        if (area === undefined) area = maskBounds(mask, width, height);
       }
-      this._captureMask(mask);
+      this._captureMask(mask, area);
     };
     if (combine) this._edit(mode === 'add' ? 'Add to selection' : 'Subtract from selection', run, { selection: true });
     else this._startSelection('Magic wand', run);
     return true;
   }
   /** Replace the selection with the pixels a document-sized binary mask covers. An empty mask deselects. */
-  _captureMask(mask) {
-    const area = maskBounds(mask, this.width, this.height);
+  _captureMask(mask, area = maskBounds(mask, this.width, this.height)) {
     if (!area) { this._stampSelection(); return; }
     this.assertSelectionSize(area.width, area.height);
     this._capture(area.x, area.y, area.width, area.height, null, { transparent: false, outlined: true }, cropMask(mask, this.width, area));
@@ -1901,13 +2056,14 @@ export class PaintDocument extends EventTarget {
     x = Math.floor(x); y = Math.floor(y);
     if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
     this._edit('Fill', () => {
-      const { width, height } = canvas, image = context(canvas).getImageData(0, 0, width, height);
+      const { width, height } = canvas, { image, ready } = lazyPixels(canvas);
       const words = new Uint32Array(image.data.buffer), replacement = new Uint32Array(colorBytes(color).buffer)[0];
       const seed = y * width + x;
+      ready(y);
       if (words[seed] === replacement) return;
       // An exact color is one value, so the picture itself can be flooded.
-      const area = tolerance < 1 && !selected?.mask ? flood(words, replacement, width, height, seed)
-        : paintMask(words, matchRegion(image.data, width, height, x, y, tolerance, true, selected?.mask ?? null), replacement, width, height);
+      const area = tolerance < 1 && !selected?.mask ? flood(words, replacement, width, height, seed, ready)
+        : fillRegion(image.data, words, width, height, x, y, tolerance, selected?.mask ?? null, replacement, ready);
       if (!area) return;
       const edited = selected ? copy(canvas) : this._writable(this.activeLayer, 'canvas', area, { exact: true });
       context(edited).putImageData(image, 0, 0, area.x, area.y, area.width, area.height);
