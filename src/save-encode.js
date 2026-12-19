@@ -9,11 +9,13 @@ const isCanvas = value => (typeof HTMLCanvasElement !== 'undefined' && value ins
 export function saveInBackground(job, canvases) {
   if (typeof Worker !== 'function' || typeof createImageBitmap !== 'function' || !canvases.every(isCanvas)) {
     // No worker (or not a real canvas): read everything now and encode in place.
+    // A JPEG is encoded from the canvas itself, which is drawn before the first wait.
+    if (job.format === 'jpeg') return runSaveJob(job, { picture: index => canvases[index] });
     const pixels = canvases.map(canvas => {
       const data = canvas.getContext('2d').getImageData(0, 0, job.width, job.height).data;
       return new Uint8Array(data.buffer, data.byteOffset, data.length);
     });
-    return runSaveJob(job, index => pixels[index], { yielding: true });
+    return runSaveJob(job, { pixels: index => pixels[index] }, { yielding: true });
   }
   const bitmaps = Promise.all(canvases.map(canvas => createImageBitmap(canvas)));
   return (async () => {

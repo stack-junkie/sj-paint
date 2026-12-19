@@ -1,4 +1,4 @@
-// GIF, BMP, TIFF, PSD and Paint saves encode on a worker. The file holds the picture as it was when the save was asked
+// JPEG, GIF, BMP, TIFF, PSD and Paint saves encode on a worker. The file holds the picture as it was when the save was asked
 // for, whatever is painted while it runs, and a worker failure reaches the caller.
 export async function verifySaveBackground(page, check) {
   const result = await page.evaluate(async () => {
@@ -28,6 +28,14 @@ export async function verifySaveBackground(page, check) {
       const pending = saveImageFile(canvas, format, 'flat', { resolution }); scribble(canvas); await pending;
       out[format] = same(sent.at(-1).bytes, expected);
     }
+    {
+      // JPEG: the bytes the browser gives for the picture on white.
+      const { writeImageResolution } = await import('/src/image-metadata.js'), canvas = picture(301, 197, true), flat = document.createElement('canvas'); flat.width = 301; flat.height = 197;
+      const context = flat.getContext('2d', { willReadFrequently: true }); context.fillStyle = '#ffffff'; context.fillRect(0, 0, 301, 197); context.drawImage(canvas, 0, 0);
+      const blob = await new Promise(resolve => flat.toBlob(resolve, 'image/jpeg', .92)), expected = writeImageResolution(new Uint8Array(await blob.arrayBuffer()), 'jpeg', resolution);
+      const pending = saveImageFile(canvas, 'jpeg', 'flat', { resolution }); scribble(canvas); await pending;
+      out.jpeg = same(sent.at(-1).bytes, expected);
+    }
     // A layered picture.
     const layered = () => {
       const layers = [0, 1].map(index => ({ id: `l${index}`, name: `Layer ${index}`, blend: 'normal', lockAlpha: index === 1, clip: false, canvas: picture(120, 90, true) }));
@@ -53,7 +61,7 @@ export async function verifySaveBackground(page, check) {
     if (original) Object.defineProperty(window, 'paintDesktop', original); else delete window.paintDesktop;
     return out;
   });
-  check('GIF, BMP and TIFF saves hold the picture as it was when asked for', result.gif && result.bmp && result.tiff, result);
+  check('JPEG, GIF, BMP and TIFF saves hold the picture as it was when asked for', result.jpeg && result.gif && result.bmp && result.tiff, result);
   check('a PSD save holds every layer and the flattened picture as they were', result.psd, result);
   check('a Paint save holds every layer as it was and reports its size', result.paint && result.receiptBytes, result);
   check('a failed background save reports its error and changes nothing', /opacity/.test(result.failure) && result.failureKept, result);

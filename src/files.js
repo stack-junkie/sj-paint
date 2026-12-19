@@ -160,22 +160,14 @@ function assertFormatSize({ width, height }, format) {
   if (Math.max(width, height) > limit) throw new Error(`A ${{ jpeg: 'JPEG', webp: 'WebP', psd: 'PSD' }[format]} picture can have up to ${limit} pixels per side. Save this one as PNG or as a project.`);
 }
 
-function canvasBlob(canvas, type, quality = 0.92) {
+const QUALITY = 0.92;
+function canvasBlob(canvas, type, quality = QUALITY) {
   dimensions(canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
     if (!blob || blob.type !== type) reject(new Error(`This browser cannot encode ${type}.`));
     else if (blob.size > MAX_BYTES) reject(new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`));
     else resolve(blob);
   }, type, quality));
-}
-
-function flattenedCanvas(canvas) {
-  const flat = createCanvas(canvas.width, canvas.height);
-  const context = flat.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, flat.width, flat.height);
-  context.drawImage(canvas, 0, 0);
-  return flat;
 }
 
 export function exportBmp(canvas, { resolution } = {}) {
@@ -216,10 +208,10 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   assertFormatSize(canvas, format);
   const resolution = normalizeResolution(requestedResolution);
   // These formats encode on a worker. The picture is captured now, before the first wait, so later edits stay out.
-  const background = ['bmp', 'gif', 'tiff'].includes(format) ? saveInBackground({ format, width: canvas.width, height: canvas.height, ...(format === 'gif' ? {} : { options: { resolution } }) }, [canvas]) : null;
+  const background = ['bmp', 'gif', 'tiff', 'jpeg'].includes(format) ? saveInBackground({ format, width: canvas.width, height: canvas.height, quality: QUALITY, options: { resolution } }, [canvas]) : null;
   let blob = null, bytes = null;
-  if (background) bytes = await background; else blob = await canvasBlob(format === 'jpeg' ? flattenedCanvas(canvas) : canvas, MIME[format]);
-  if (format === 'png' || format === 'jpeg') { bytes = writeImageResolution(new Uint8Array(await blob.arrayBuffer()), format, resolution); blob = null; }
+  if (background) bytes = await background; else blob = await canvasBlob(canvas, MIME[format]);
+  if (format === 'png' || format === 'jpeg') { bytes = writeImageResolution(bytes ?? new Uint8Array(await blob.arrayBuffer()), format, resolution); blob = null; }
   const size = bytes ? bytes.length : blob.size;
   if (size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format === 'jpeg' ? 'jpg' : format);
