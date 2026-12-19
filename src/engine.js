@@ -341,8 +341,7 @@ function checkPngDimensions(url, width, height) {
 async function imageFromURL(url) {
   const start = url.indexOf(',') + 1;
   try {
-    const text = atob(url.slice(start)), bytes = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    const bytes = Uint8Array.fromBase64(url.slice(start));
     return await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
   } catch { throw new Error('A project layer contains an unreadable PNG.'); }
 }
