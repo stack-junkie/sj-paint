@@ -84,6 +84,7 @@ import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
 import { verifyLargeEdits } from './verify-large-edits.mjs';
+import { verifyRandomEdits } from './verify-random-edits.mjs';
 import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
 import { verifySjLayerDrag } from './verify-sj-layer-drag.mjs';
@@ -186,6 +187,7 @@ try{
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
  await verifyLargeEdits(page,check);
+ await verifyRandomEdits(page,check);
  await verifyPaintTransaction(page,check);
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);
