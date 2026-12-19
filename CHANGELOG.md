@@ -2,6 +2,19 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.30.0] - Unreleased
+
+- Very large pictures can be pasted, opened and saved. A picture can have up to 268 million pixels, such as 16384 x 16384, and up to 65535 pixels on a side. How much all layers may hold together depends on the computer's memory.
+- Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB.
+- Select all, deselect, undo, dropping a paste and layer changes are faster on large pictures, because only the layer that changes is copied.
+- The newest edit can always be undone, also when it alone is larger than the undo memory.
+- Large pictures are drawn only where they are on screen. Moving a selection on one is faster and takes far less graphics memory.
+- Brush strokes on large pictures start with a shorter pause.
+- Recovery copies no longer encode layers that have not changed, and wait longer after a copy that took long.
+- Saving a project no longer encodes it on the drawing thread, so the window freezes for less time. The file holds the drawing as it was when Save was chosen.
+- A recovery copy asked for while another is being written starts as soon as that one ends.
+- Drawing after a flip, rotation or skew lands where the pointer is.
+
 ## [0.29.0] - 2026-12-18
 
 - The File menu has a Recent entry under Open project. Pointing at it, clicking it, or pressing Enter or the Right arrow opens a list of the nine files opened or saved most recently, newest first. Files with the same name also show their folder. Left arrow or Escape closes the list. Picking a file opens it and asks about unsaved changes first, the same as Open. A file that was moved or deleted shows a message and leaves the list. Recent is disabled until there is a file to list, and the list is kept between sessions.
