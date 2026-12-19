@@ -46,6 +46,8 @@ import { isMedia, placeApplies, settingApplies } from './natural-media.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
+import { needsWorker, redrawInBackground } from './redraw-job.js';
+import { withProgress } from './progress-dialog.js';
 import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
@@ -868,8 +870,11 @@ async function resizeDialog(){
   commitText();const geometry=doc.getSelectionGeometry(),w=geometry?Math.round(geometry.frameWidth):doc.width,h=geometry?Math.round(geometry.frameHeight):doc.height;
   const pending=dialog('Resize and skew',`<fieldset><legend>Resize</legend><label>By<select name="unit" id="resize-unit"><option value="pixels">Pixels</option><option value="percent">Percentage</option></select></label><div class="two-columns"><label>Horizontal<input id="resize-width" name="width" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${w}" required></label><label>Vertical<input id="resize-height" name="height" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${h}" required></label></div><label class="check-label"><input id="aspect" type="checkbox" checked>Maintain aspect ratio</label><label class="check-label"><input name="scale" type="checkbox" checked>Scale image pixels</label></fieldset><fieldset><legend>Skew (degrees)</legend><div class="two-columns"><label>Horizontal<input name="skewX" type="number" min="-80" max="80" value="0"></label><label>Vertical<input name="skewY" type="number" min="-80" max="80" value="0"></label></div></fieldset>`);
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
-  const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
+  const v=await pending;if(v&&await doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY,draw:offPage('Resizing the picture…')})!==false)fit();
 }
+// Draws a whole-picture edit of a large picture on a worker. The document keeps its old picture until that is done.
+const offPage=message=>(job,surfaces)=>needsWorker(job,surfaces)?withProgress(message,signal=>redrawInBackground(job,surfaces,{signal})):null;
+const rotate=degrees=>doc.rotate(degrees,{draw:offPage('Rotating the picture…')}),flip=horizontal=>doc.flip(horizontal,{draw:offPage('Flipping the picture…')});
 const ui={doc,state,dialog,esc,toast};
 const sjPalette=setupPalette({ui,icon,render,safe});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
@@ -913,12 +918,12 @@ const actions={
   'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
-  'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
+  'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors({draw:offPage('Inverting the colors…')}),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
   crop:()=>{doc.crop();fit();},resize:resizeDialog,
   'rotate-menu':e=>showMenu('rotate',e.currentTarget||e.target.closest('button')),'flip-menu':e=>showMenu('flip',e.currentTarget||e.target.closest('button')),
-  'rotate-right':()=>doc.rotate(90),'rotate-left':()=>doc.rotate(-90),'rotate-180':()=>doc.rotate(180),
-  'rotate-custom':async()=>{const v=await dialog('Custom rotate','<label>Angle in degrees<input name="angle" type="number" min="-360" max="360" step=".1" value="0" required></label>');if(v)doc.rotate(+v.angle);},
-  'flip-horizontal':()=>doc.flip(true),'flip-vertical':()=>doc.flip(false),
+  'rotate-right':()=>rotate(90),'rotate-left':()=>rotate(-90),'rotate-180':()=>rotate(180),
+  'rotate-custom':async()=>{const v=await dialog('Custom rotate','<label>Angle in degrees<input name="angle" type="number" min="-360" max="360" step=".1" value="0" required></label>');if(v)await rotate(+v.angle);},
+  'flip-horizontal':()=>flip(true),'flip-vertical':()=>flip(false),
   layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;sjPalette.panelsChanged();render();},
   'sj-snap':()=>{state.sjSnap=!state.sjSnap;toast(state.sjSnap?'Snap shapes on. Hold still at the end of a stroke to clean it up.':'Snap shapes off');render();},
   'group-layer':()=>{commitText();finishPending();if(!doc.groupLayer())toast('This layer is already in a group. Move it up or down to take it out.');},
@@ -943,7 +948,7 @@ const actions={
     const v=await dialog('Pixel scale',`<p class="fx-target">Scales the whole picture by a whole number and keeps pixel edges hard.</p><label>Scale <select name="factor">${PIXEL_SCALES.map(([value,title])=>`<option value="${value}">${title}</option>`).join('')}</select></label>`,'Scale');
     if(!v)return;if(!doc.matchesEditTarget(target)){toast('Scale canceled because the drawing changed.');return;}
     const factor=Number(v.factor);if(!PIXEL_SCALES.some(([value])=>value===factor))return;
-    doc.resize(scaledSize(doc.width,factor),scaledSize(doc.height,factor),{scale:true,target:'document',smooth:false});fit();
+    if(await doc.resize(scaledSize(doc.width,factor),scaledSize(doc.height,factor),{scale:true,target:'document',smooth:false,draw:offPage('Scaling the picture…')})!==false)fit();
   },
   'ai-upscale':async()=>{commitText();finishPending();if(await aiUpscale(doc))fit();},
   'crunch-recorder':openCrunchRecorder,

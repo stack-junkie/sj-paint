@@ -1,6 +1,8 @@
 import PROJECT from './project-format.json' with { type: 'json' };
 import { normalizeResolution } from './image-metadata.js';
 import { createKeptPixels, freeSurface } from './stroke-surfaces.js';
+import { contains, differingRect, readSurface, union } from './surface-diff.js';
+import { redrawSurface } from './redraw.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
 // Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
@@ -132,7 +134,6 @@ const shownCanvas = layer => {
 // While a stroke is painted, the snapshot of its edit has the kept pixels of stroke-surfaces.js in place of the painted surface.
 // An engine edit that changes a small part of a surface keeps the old pixels of that part in the same way, see `keptBoxes`.
 const SURFACES = ['canvas', 'mask'];
-const readSurface = (surface, x, y, width, height) => surface.read ? surface.read(x, y, width, height) : context(surface).getImageData(x, y, width, height);
 /**
  * The pixels a surface had before engine edits that change parts of it: the surface itself, and what each part looked like.
  * `keep` a part before it changes. Everything here is of use until the surface changes somewhere that was not kept.
@@ -176,58 +177,6 @@ const refersTo = (state, surface) => state.selection?.canvas === surface || stat
 // changed inside one rectangle (`data`), or kept whole (`canvas`) when all of it changed or there is none to compare.
 const surfaceBytes = surface => !surface || surface.same ? 0 : surface.data ? surface.data.data.length : surface.canvas.width * surface.canvas.height * 4;
 const packedBytes = state => state.layers.reduce((total, layer) => total + surfaceBytes(layer.canvas) + surfaceBytes(layer.mask), 0);
-function union(a, b) {
-  if (!a || !b) return a ?? b;
-  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
-  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
-}
-const contains = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
-/**
- * The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search.
- * A `b` of null stands for an empty canvas. The search comes in from each side of the area and stops where it meets a
- * difference, so it reads all pixels only when the canvases are the same.
- */
-function differingRect(a, b, within = null) {
-  if (a === b) return null;
-  if (a.areas && a.canvas === b && !within) {
-    const { areas } = a, size = area => area.width * area.height, box = areas.reduce(union, null);
-    if (!box) return null;
-    // Every read waits for the graphics card, so areas that fill most of the box around them are read in one go.
-    if (size(box) <= 2 * areas.reduce((sum, area) => sum + size(area), 0)) return differingRect(a, b, box);
-    return areas.reduce((found, area) => union(found, differingRect(a, b, area)), null);
-  }
-  const { x: left, y: top, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
-  if (!width || !height) return null;
-  // Most differences reach close to the sides, so the first reads are small. Where they find nothing they grow: on the graphics
-  // card many small reads take longer than a few large ones, and the old pixels of a stroke can be there.
-  const most = 2 ** 22;
-  let size = a.areas ? most : 2 ** 16, x0 = width, x1 = -1;
-  const take = length => { const count = Math.max(16, Math.floor(size / length)); size = Math.min(most, size * 2); return count; };
-  /** Widen x0 to x1 by the differences in a block. Returns its first and last row that has one, or null. */
-  const search = (x, y, w, h) => {
-    const before = new Uint32Array(readSurface(a, left + x, top + y, w, h).data.buffer), after = b && new Uint32Array(readSurface(b, left + x, top + y, w, h).data.buffer);
-    let first = -1, last = -1;
-    for (let row = 0, start = 0; row < h; row++, start += w) {
-      let lo = 0, hi = w - 1;
-      if (after) { while (lo < w && before[start + lo] === after[start + lo]) lo++; } else while (lo < w && !before[start + lo]) lo++;
-      if (lo === w) continue;
-      if (after) { while (before[start + hi] === after[start + hi]) hi--; } else while (!before[start + hi]) hi--;
-      if (first < 0) first = y + row;
-      last = y + row; x0 = Math.min(x0, x + lo); x1 = Math.max(x1, x + hi);
-    }
-    return first < 0 ? null : [first, last];
-  };
-  let y = 0, rows = null;
-  while (y < height && !rows) { const h = Math.min(take(width), height - y); rows = search(0, y, width, h); y += h; }
-  if (!rows) return null;
-  const [y0] = rows; let [, y1] = rows, end = height;
-  for (let below = null; end > y && !below;) { const h = Math.min(take(width), end - y); below = search(0, end -= h, width, h); if (below) [, y1] = below; }
-  // The rows between those two blocks can only add differences further left or right.
-  const between = end - y;
-  for (let x = 0; between > 0 && x < x0;) { const w = Math.min(take(between), x0 - x); search(x, y, w, between); x += w; }
-  for (let x = width - 1; between > 0 && x > x1;) { const w = Math.min(take(between), x - x1); search(x - w + 1, y, w, between); x -= w; }
-  return { x: left + x0, y: top + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
-}
 /**
  * `differingRect` between the surfaces of a snapshot and the document's. `near` in a snapshot holds what is known about
  * them: its surface and the later surface `to` differ only inside `rect`, and `exact` means that is the final answer.
@@ -1323,7 +1272,7 @@ export class PaintDocument extends EventTarget {
   }
 
   /** `smooth: false` scales the document with hard pixel edges. */
-  resize(width, height, { scale = false, skewX = 0, skewY = 0, target = 'selection-or-document', smooth = true } = {}) {
+  resize(width, height, { scale = false, skewX = 0, skewY = 0, target = 'selection-or-document', smooth = true, draw } = {}) {
     const [baseWidth, baseHeight] = dimensions(width, height);
     if (![skewX, skewY].every(value => Number.isFinite(Number(value)) && Math.abs(Number(value)) < 89)) {
       throw new RangeError('Skew angles must be between -89 and 89 degrees.');
@@ -1360,19 +1309,7 @@ export class PaintDocument extends EventTarget {
       return;
     }
     assertDocumentBudget(nextWidth, nextHeight, this._surfaces);
-    this._edit('Resize', () => {
-      this.layers = this.layers.map(layer => remapLayer(layer, source => {
-        const base = createCanvas(baseWidth, baseHeight);
-        if (scale) { const ctx = context(base); ctx.imageSmoothingEnabled = Boolean(smooth); ctx.drawImage(source, 0, 0, baseWidth, baseHeight); }
-        else context(base).drawImage(source, 0, 0);
-        const canvas = createCanvas(nextWidth, nextHeight), ctx = context(canvas);
-        ctx.setTransform(1, sy, sx, 1, sx < 0 ? -sx*baseHeight : 0, sy < 0 ? -sy*baseWidth : 0);
-        ctx.drawImage(base, 0, 0);
-        ctx.resetTransform();
-        return canvas;
-      }));
-      this.width = nextWidth; this.height = nextHeight;
-    });
+    return this._redrawAll('Resize', { kind: 'resize', width: nextWidth, height: nextHeight, baseWidth, baseHeight, scale, smooth: Boolean(smooth), sx, sy }, { draw });
   }
   crop() {
     if (!this.selection) return;
@@ -1390,7 +1327,39 @@ export class PaintDocument extends EventTarget {
       this.height = height;
     });
   }
-  rotate(degrees) {
+  /**
+   * Make an edit that draws `surfaces` again as `job` says, see redraw.js. `apply(next)` makes the change, with `next(surface)`
+   * for the new one. `draw(job, surfaces)` can draw them elsewhere: it returns null to leave it to this method, or a promise.
+   * This method then returns a promise too, for true once the edit is made, or for false when `draw` gave nothing to make it
+   * with. The edit fails when the drawing has changed by then.
+   */
+  _redraw(label, job, surfaces, apply, { draw, ...options } = {}) {
+    const finish = drawn => this._edit(label, () => apply(surface => {
+      const { canvas, differs } = drawn ? drawn[surfaces.indexOf(surface)] : { canvas: redrawSurface(job, surface, createCanvas) };
+      // Nothing has to look for the differences again when they are known.
+      if (differs !== undefined) for (const { near } of this._heldStates()) near.set(surface, { to: canvas, rect: differs, exact: true });
+      return canvas;
+    }), options);
+    const drawing = draw?.(job, surfaces);
+    if (!drawing) { finish(); return undefined; }
+    const target = this.captureEditTarget();
+    return drawing.then(drawn => {
+      if (!drawn) return false;
+      if (!this.matchesEditTarget(target)) throw new Error(`${label} canceled because the drawing changed.`);
+      finish(drawn);
+      return true;
+    });
+  }
+  /** Draw the whole document again, with all its layers and masks. */
+  _redrawAll(label, job, { draw, resolution = this.resolution } = {}) {
+    // What is drawn elsewhere has to be finished before that starts.
+    if (draw) this.commitSelection();
+    return this._redraw(label, job, this.layers.flatMap(layer => SURFACES.map(key => layer[key]).filter(Boolean)), next => {
+      this.layers = this.layers.map(layer => remapLayer(layer, next));
+      this.width = job.width; this.height = job.height; this.resolution = resolution;
+    }, { draw });
+  }
+  rotate(degrees, { draw } = {}) {
     if (!Number.isFinite(Number(degrees))) throw new TypeError('Rotation must be a finite angle.');
     const angle = ((Number(degrees) % 360) + 360) % 360;
     if (!angle) return;
@@ -1405,37 +1374,17 @@ export class PaintDocument extends EventTarget {
       Math.ceil(source.width * Math.abs(Math.sin(radians)) + source.height * Math.abs(Math.cos(radians)) - 1e-8));
     const [width, height] = rotatedDimensions(this.layers[0].canvas);
     assertDocumentBudget(width, height, this._surfaces);
-    this._edit('Rotate', () => {
-      this.layers = this.layers.map(layer => remapLayer(layer, source => {
-        const canvas = createCanvas(width, height), ctx = context(canvas);
-        ctx.translate(width / 2, height / 2); ctx.rotate(radians);
-        ctx.drawImage(source, -source.width / 2, -source.height / 2);
-        ctx.resetTransform();
-        return canvas;
-      }));
-      this.width = width; this.height = height;
-      if (angle === 90 || angle === 270) {
-        this.resolution = normalizeResolution({ xDpi: this.resolution.yDpi, yDpi: this.resolution.xDpi });
-      }
-    });
+    const { xDpi, yDpi } = this.resolution, sideways = angle === 90 || angle === 270;
+    return this._redrawAll('Rotate', { kind: 'rotate', width, height, angle }, { draw, resolution: sideways ? normalizeResolution({ xDpi: yDpi, yDpi: xDpi }) : this.resolution });
   }
-  flip(horizontal = true) {
+  flip(horizontal = true, { draw } = {}) {
     if (this.selection) {
       const source = this.selection;
       const reflection = around([source.canvas.width/2, source.canvas.height/2], matrix([horizontal ? -1 : 1, 0, 0, horizontal ? 1 : -1, 0, 0]));
       this._setSelectionTransform(multiply(source.transform, reflection), 'Flip selection');
       return;
     }
-    this._edit('Flip', () => {
-      this.layers = this.layers.map(layer => remapLayer(layer, source => {
-        const canvas = createCanvas(source.width, source.height), ctx = context(canvas);
-        ctx.translate(horizontal ? canvas.width : 0, horizontal ? 0 : canvas.height);
-        ctx.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
-        ctx.drawImage(source, 0, 0);
-        ctx.resetTransform();
-        return canvas;
-      }));
-    });
+    return this._redrawAll('Flip', { kind: 'flip', width: this.width, height: this.height, horizontal: Boolean(horizontal) }, { draw });
   }
   clear() {
     if (this.selection) { this.deleteSelection(); return; }
@@ -1529,15 +1478,11 @@ export class PaintDocument extends EventTarget {
     });
   }
 
-  invertColors() {
-    this.editPixels('Invert colors', image => {
-      for (let i = 0; i < image.data.length; i += 4) {
-        if (!image.data[i + 3]) continue;
-        image.data[i] = 255 - image.data[i];
-        image.data[i + 1] = 255 - image.data[i + 1];
-        image.data[i + 2] = 255 - image.data[i + 2];
-      }
-    });
+  invertColors({ draw } = {}) {
+    const selected = this.selection, { canvas } = selected ?? this.activeLayer;
+    return this._redraw('Invert colors', { kind: 'invert', width: canvas.width, height: canvas.height }, [canvas], next => {
+      if (selected) this.selection = makeSelection({ ...selected, canvas: next(canvas) }); else this.activeLayer.canvas = next(this.activeLayer.canvas);
+    }, { draw, selection: Boolean(selected), paint: !selected });
   }
   /** The pixels an edit would change: the selection when there is one, otherwise the active layer. */
   editableImage() {

@@ -29,6 +29,9 @@
 
 .menu button>span{display:flex;align-items:center;gap:8px}.menu [aria-checked="false"]>span>svg{visibility:hidden}.menu .brush-preview{width:120px;height:40px;flex-shrink:0}
 
+/* Shown only when the work takes a moment. Until then it already keeps the window to itself. */
+.progress-dialog{width:340px;animation:progress-dialog .15s .3s both}.progress-dialog::backdrop{animation:progress-dialog .15s .3s both}@keyframes progress-dialog{from{opacity:0}}
+.progress-dialog p{margin:0;padding:20px 24px 10px}.progress-dialog progress{display:block;width:calc(100% - 48px);margin:0 24px 22px;accent-color:var(--accent)}
 .background-removal-dialog{max-width:min(620px,90vw)}.background-removal-dialog footer{display:flex;justify-content:flex-end;gap:8px}.background-preview{max-height:55vh;overflow:auto;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0/16px 16px}.background-preview canvas{display:block;max-width:100%;height:auto}.background-removal-dialog p{max-width:55ch}
 .image-tools{grid-template-columns:repeat(3,32px)}.image-tools [data-action="remove-background"]{grid-column:3;grid-row:1 / span 2;align-self:center}
 .color-channels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.color-channels input{width:100%}

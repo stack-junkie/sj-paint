@@ -1,7 +1,8 @@
 // Makes the same random edits with the code of another commit and with the working tree, and compares all that must not change:
 // every pixel, the history and its size, what undo and redo give back, and whether the drawing counts as saved.
-// node scripts/compare-edits.mjs <commit> [--documents 400] [--steps 40] [--seed 1] [--large 12]
+// node scripts/compare-edits.mjs <commit> [--documents 400] [--steps 40] [--seed 1] [--large 12] [--background]
 // One document in --large has up to a million pixels, so that its surfaces are read in more than one part.
+// With --background the working tree draws its whole-picture edits on a worker, as the editor does for a large picture.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,15 +10,15 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { root, takeOption } from './brush-tools.mjs';
 
-const args = process.argv.slice(2), [documents, steps, seed, large] = [['--documents', 400], ['--steps', 40], ['--seed', 1], ['--large', 12]].map(([name, fallback]) => Number(takeOption(args, name) ?? fallback));
-if (args.length !== 1) throw new Error('Usage: node scripts/compare-edits.mjs <commit> [--documents n] [--steps n] [--seed n] [--large n]');
+const args = process.argv.slice(2).filter(arg => arg !== '--background'), background = process.argv.includes('--background'), [documents, steps, seed, large] = [['--documents', 400], ['--steps', 40], ['--seed', 1], ['--large', 12]].map(([name, fallback]) => Number(takeOption(args, name) ?? fallback));
+if (args.length !== 1) throw new Error('Usage: node scripts/compare-edits.mjs <commit> [--documents n] [--steps n] [--seed n] [--large n] [--background]');
 const commit = execFileSync('git', ['rev-parse', '--short', `${args[0]}^{commit}`], { cwd: root, encoding: 'utf8' }).trim(), folder = path.join(root, 'output', 'compare-edits', commit);
 await fs.mkdir(folder, { recursive: true });
 execFileSync('git', ['archive', '-o', path.join(folder, 'src.tar'), commit, 'src'], { cwd: root });
 execFileSync('tar', ['-xf', 'src.tar'], { cwd: folder });
 
 /** Runs in the page. Returns the first difference of each document that has one, as text. */
-async function compare({ old, from, to, steps, large }) {
+async function compare({ old, from, to, steps, large, background }) {
   const engines = [await import(`${old}/engine.js`), await import('/src/engine.js')];
   const { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs');
   const transforms = {
@@ -57,17 +58,28 @@ async function compare({ old, from, to, steps, large }) {
     const other = new Map(two), found = one.filter(([key, text]) => other.get(key) !== text).map(([key, text]) => `${key}: ${text?.slice(0, 120)} became ${other.get(key)?.slice(0, 120)}`);
     return found.length || one.length !== two.length ? found.join('; ') || 'another number of layers' : null;
   };
+  const { redrawInBackground } = background ? await import('/src/redraw-job.js') : {};
+  /** Wait for the edits that are drawn on a worker. */
+  const waiting = new Set(), settled = async () => { const edits = [...waiting]; waiting.clear(); await Promise.all(edits); };
+  const inBackground = d => {
+    for (const [name, count] of [['rotate', 1], ['flip', 1], ['invertColors', 0], ['resize', 2]]) d[name] = (...given) => {
+      const options = { ...given[count], draw: redrawInBackground }, edit = Object.getPrototypeOf(d)[name].call(d, ...given.slice(0, count), options);
+      if (edit) waiting.add(edit);
+    };
+  };
   const wrong = [];
   for (let seed = from; seed < to; seed++) {
     const sizes = seeded(seed * 7919), log = [];
     const most = seed % large ? 90 : 1100, size = [8 + Math.floor(sizes() * most), 8 + Math.floor(sizes() * most)];
     const documents = engines.map(({ PaintDocument }) => { const d = new PaintDocument(...size), random = seeded(seed); return { d, pick: n => Math.floor(random() * n) }; });
+    if (background) inBackground(documents[1].d);
     const choose = seeded(seed + 0x5eed);
     let problem = null;
     for (let step = 0; step < steps && !problem; step++) {
       const name = names[Math.floor(choose() * names.length)]; log.push(name);
-      const [before, after] = documents.map(({ d, pick }) => { let error = null; try { edits[name](d, pick); } catch (caught) { error = caught.message; } return { ...state(d), error }; });
-      problem = differences(before, after);
+      const results = [];
+      for (const { d, pick } of documents) { let error = null; try { edits[name](d, pick); await settled(); } catch (caught) { error = caught.message; } results.push({ ...state(d), error }); }
+      problem = differences(...results);
       if (!problem) continue;
       wrong.push(`seed ${seed}, ${size.join(' x ')}, step ${step}, ${log.slice(-5).join(' > ')}: ${problem}`);
     }
@@ -92,7 +104,7 @@ try {
     // An empty page, because the editor's own page reloads when the development server asks for it.
     const page = await (await browser.newContext()).newPage();
     await page.route(address, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await page.goto(address);
-    return page.evaluate(compare, { old: `/output/compare-edits/${commit}/src`, from: seed + at * share, to: seed + (at + 1) * share, steps, large });
+    return page.evaluate(compare, { old: `/output/compare-edits/${commit}/src`, from: seed + at * share, to: seed + (at + 1) * share, steps, large, background });
   }));
   const wrong = results.flat();
   for (const text of wrong) console.log(text);

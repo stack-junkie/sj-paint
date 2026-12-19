@@ -1,5 +1,4 @@
 import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
-import { LARGE_PIXELS } from './stroke-surfaces.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
@@ -122,10 +121,8 @@ async function decode(blob, name, { oversize = false } = {}) {
   try {
     if (oversize && !fitsPicture(bitmap.width, bitmap.height)) { handedOver = true; return { bitmap, name, resolution, encodedBytes: blob.size }; }
     dimensions(bitmap.width, bitmap.height);
-    // Dragging a paste draws it in every frame, which is quick only from the graphics card. Large pictures are drawn in main
-    // memory, and an opened picture becomes a layer, which belongs there too.
-    const pasted = oversize && bitmap.width * bitmap.height <= LARGE_PIXELS;
-    const canvas = pasted ? Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }) : createCanvas(bitmap.width, bitmap.height);
+    // Layers and selections are in main memory. Drawn from a canvas on the graphics card, they would be slow to read ever after.
+    const canvas = createCanvas(bitmap.width, bitmap.height);
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
     return { canvas, name, resolution, encodedBytes: blob.size };
   } finally { if (!handedOver) bitmap.close(); }
