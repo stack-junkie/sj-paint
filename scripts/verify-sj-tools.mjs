@@ -178,7 +178,9 @@ export async function verifySjTools(page, check) {
     const undoBefore = await page.evaluate(() => paintApp.doc._undo.length);
     await page.locator('[data-action="sj-customize"]').first().click(); await page.locator('#dialog input[name="bar.magic-select"]').check(); await page.locator('#dialog button[type="submit"]').click(); await frame();
     const magic = await page.evaluate(() => { const b = document.querySelector('#sj-bar-items [data-action="magic-select"]'); return b && [b.getAttribute('aria-label'), b.querySelector('svg').getBoundingClientRect().width]; });
-    await page.locator('#sj-bar-items [data-action="magic-select"]').click(); await frame();
+    await page.locator('#sj-bar-items [data-action="magic-select"]').click();
+    // The AI parts load when first used, so the message comes a moment after the click.
+    await page.waitForFunction(() => !document.querySelector('#toast').hidden && /desktop/i.test(document.querySelector('#toast').textContent)); await frame();
     const refused = await page.evaluate(() => ({ toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent, selection: Boolean(paintApp.doc.selection), undo: paintApp.doc._undo.length }));
     check('Magic select is on the SJ bar, and without the desktop app it reports that and changes nothing', magic?.[0] === 'Magic select' && magic[1] === 20 && /desktop/i.test(refused.toast) && !refused.selection && refused.undo === undoBefore, { magic, refused });
   } finally {

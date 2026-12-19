@@ -1,6 +1,7 @@
 // The faster region finder, mask painter, distance transform, line art fill and selection outline give the same results as the old ones
 // (scripts/fill-reference.mjs) on a few hundred small random pictures.
 export async function verifyFillSpeed(page, check) {
+  const initial = await page.evaluate(() => paintApp.doc.serialize());
   const result = await page.evaluate(async () => {
     const ref = await import('/scripts/fill-reference.mjs');
     const { matchRegion, paintMask } = await import('/src/engine.js');
@@ -128,5 +129,6 @@ export async function verifyFillSpeed(page, check) {
     }
     return { failures, counts };
   });
+  await page.evaluate(project => paintApp.doc.load(project), initial);
   check('the faster region finder, mask painter, distance transform, line art fill and outline match the old ones on random pictures', result.failures.length === 0, result);
 }
