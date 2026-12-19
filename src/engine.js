@@ -347,9 +347,9 @@ export function colorTest(data, words, x, y, width, tolerance, allowed = null, r
       if (word === wanted) same = true;
       else if (exact) same = false;
       else {
-        const offset = pixel * 4, a = data[offset + 3];
+        const a = word >>> 24;
         same = Math.abs(a - alpha) <= limit && (!a && !alpha ||
-          Math.abs(data[offset] - red) <= limit && Math.abs(data[offset + 1] - green) <= limit && Math.abs(data[offset + 2] - blue) <= limit);
+          Math.abs((word & 255) - red) <= limit && Math.abs((word >>> 8 & 255) - green) <= limit && Math.abs((word >>> 16 & 255) - blue) <= limit);
       }
     }
     return same && (!allowed || allowed[pixel] !== 0);
