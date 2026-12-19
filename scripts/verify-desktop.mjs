@@ -38,6 +38,7 @@ import { verifyPendingShapesDesktop } from './verify-pending-shapes-desktop.mjs'
 import { verifySelectionDesktop } from './verify-selection-desktop.mjs';
 import { verifySelectionRotationDesktop } from './verify-selection-rotation-desktop.mjs';
 import { verifyPaintProjectDesktop } from './verify-paint-project-desktop.mjs';
+import { verifyRecentFilesDesktop } from './verify-recent-files-desktop.mjs';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -294,6 +295,7 @@ try {
     await verifyFileInformationDesktop(page, check, { main, waitForFile });
     await verifyPaintProjectDesktop(page, check, { main, waitForFile });
     await verifyTiffDesktop(page, check, { main, waitForFile });
+    await verifyRecentFilesDesktop(page, check, { main, waitForFile });
     check('focused desktop file workflows have no renderer errors', errors.length === 0, errors);
   } else if (workflow === '--workflow managed-quit') {
     const status = await page.evaluate(() => window.paintDesktop.localAiStatus());
@@ -327,6 +329,7 @@ try {
   await verifyEraserDesktop(page, check, { main });
   await verifyTiffDesktop(page, check, { main, waitForFile });
   await verifyFileInformationDesktop(page, check, { main, waitForFile });
+  await verifyRecentFilesDesktop(page, check, { main, waitForFile });
   await verifyKeyboardDesktop(page, check);
   await verifyResourceShortcutsDesktop(page, check);
   await verifyDraftAffordancesDesktop(page, check);

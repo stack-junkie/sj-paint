@@ -127,13 +127,16 @@ export function isProjectFile(name) {
   return ['paint', ...PROJECT.readableExtensions].includes(String(name).split('.').at(-1).toLowerCase());
 }
 
+async function decodeDesktopFile(result, allowProjects) {
+  const file = new File([result.bytes], result.name);
+  const decoded = await (allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file));
+  return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
+}
+
 export async function openImageFile({ allowProjects = false } = {}) {
   if (window.paintDesktop) {
     const result = await window.paintDesktop.openImage({ allowProjects });
-    if (!result) return null;
-    const file = new File([result.bytes], result.name);
-    const decoded = await (allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file));
-    return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
+    return result ? decodeDesktopFile(result, allowProjects) : null;
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';
   const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd${projects}`);
@@ -307,12 +310,25 @@ function validateProject(data) {
   return data;
 }
 
+// The desktop app keeps the recent list and its paths. This side only sees ids, names and folder names.
+export async function listRecentFiles() {
+  try {
+    const list = await window.paintDesktop?.listRecent?.();
+    return Array.isArray(list) ? list.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string') : [];
+  } catch { return []; }
+}
+
+// Resolves to { missing: true, name } when the file is gone, like Open for anything else.
+export async function openRecentFile(id) {
+  const result = await window.paintDesktop?.openRecent?.(id);
+  if (!result) return null;
+  return result.missing ? { missing: true, name: result.name } : decodeDesktopFile(result, true);
+}
+
 export async function openProjectFile() {
   if (window.paintDesktop) {
     const result = await window.paintDesktop.openProject();
-    if (!result) return null;
-    const decoded = await readProjectFile(new File([result.bytes], result.name));
-    return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
+    return result ? decodeDesktopFile(result, true) : null;
   }
   const file = await chooseFile(`.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')},application/json`);
   return file ? readProjectFile(file) : null;

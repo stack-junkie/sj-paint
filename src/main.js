@@ -45,7 +45,7 @@ import { placeApplies, settingApplies } from './natural-media.js';
 import { aiUpscale } from './sj-upscale.js';
 import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
-import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -76,7 +76,7 @@ $('#app').innerHTML=`
   <main class="workspace"><aside class="sj-side" id="sj-side" aria-label="SJ Paint tool shortcuts" hidden></aside><aside class="tool-rail" id="tool-rail" aria-label="Tool settings"><label id="size-control" title="Size"><span>Size</span><input id="size" type="range" min="1" max="500" value="5" aria-label="Size" aria-orientation="vertical"><input id="size-number" type="number" min="1" max="500" value="5" aria-label="Size in pixels"></label><label id="opacity-control" title="Opacity"><span>Opacity</span><input id="opacity" type="range" min="1" max="100" value="100" aria-label="Opacity" aria-orientation="vertical"><output id="opacity-value">100%</output></label><label id="tolerance-control" title="Tolerance" hidden><span>Tolerance</span><input id="tolerance" type="range" min="0" max="100" value="0" aria-label="Tolerance" aria-orientation="vertical"><output id="tolerance-value">0%</output></label></aside><div class="viewport" id="viewport"><div id="brush-preview" aria-hidden="true" hidden></div><div class="canvas-stage" id="stage"><canvas id="canvas" aria-label="Drawing canvas"></canvas><canvas id="overlay" aria-label="Drawing interaction surface" tabindex="0"></canvas><div id="canvas-resize-preview" aria-hidden="true" hidden></div>${['nw','n','ne','w','e','sw','s','se'].map(edge=>`<div class="resize-handle" data-handle="${edge}" title="Resize canvas" aria-label="Resize canvas ${edge}"></div>`).join('')}</div></div><aside class="layers-panel" id="layers-panel" hidden><div class="panel-title"><strong>Layers</strong>${btn('layers','Close layers','close')}</div><div class="layer-actions">${btn('add-layer','Add layer','plus')}${btn('duplicate-layer','Duplicate layer','duplicate')}${btn('merge-layer','Merge down','merge')}${btn('rename-layer','Rename layer (F2)','text')}${btn('delete-layer','Delete layer','trash')}</div><div id="layer-list"></div><div class="layer-controls">${btn('layer-up','Move layer up','up')}${btn('layer-down','Move layer down','down')}<label>Opacity <input type="range" min="0" max="100" id="layer-opacity" value="100"></label></div><div class="layer-sj"><span class="sj-badge" title="SJ Paint tools">SJ</span><label>Blend <select id="layer-blend" title="How the layer mixes with the layers below it">${BLEND_MODES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label></div><div class="layer-sj layer-flags"><label title="Painting recolors what is on the layer but cannot add to or erase its shape"><input type="checkbox" id="layer-lock">Lock alpha</label><label title="Show this layer only where the layer below it has paint"><input type="checkbox" id="layer-clip">Clip</label>${btn('group-layer','Put this layer in a new group. Move layers up or down into a group to add them.','group')}</div><div class="layer-sj layer-mask" role="group" aria-label="Layer mask"><span class="layer-mask-label">Mask</span>${btn('mask-add','Add mask. With a selection, the mask hides everything outside it.','plus')}${btn('mask-edit','Edit mask: paint to hide, erase to show','mask-edit')}${btn('mask-invert','Invert mask','mask-invert')}${btn('mask-apply','Apply mask to the layer','merge')}${btn('mask-delete','Delete mask','trash')}</div><button class="background-control" data-action="background"><span id="background-swatch"></span><span>Background</span></button></aside><aside class="layers-panel history-panel" id="history-panel" aria-label="History" hidden><div class="panel-title"><strong><span class="sj-badge" title="SJ Paint tools">SJ</span>History</strong>${btn('history','Close history','close')}</div><div id="history-list" role="listbox" aria-label="History steps"></div></aside></main>
   <div class="update-notice" id="update-notice" role="status" hidden><span id="update-text"></span><button type="button" class="accent" data-action="update-download">Download</button><button type="button" data-action="update-dismiss" title="Hide this notice" aria-label="Hide this notice">${icon('close',14)}</button></div>
   <footer class="statusbar"><span id="coordinates">${icon('pencil',14)}<span>Ready</span></span><span id="selection-size"></span><span id="dimensions"></span><span id="file-size" title="Encoded file size at the last successful Open or Save"></span><span id="document-state"></span><span class="grow"></span>${btn('fit','Fit to window','fit')}<span class="zoom-box"><input id="zoom-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100%" aria-label="Zoom percent"><select id="zoom-presets" aria-label="Zoom"><option value=".125">12.5%</option><option value=".25">25%</option><option value=".5">50%</option><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option></select></span>${btn('zoom-out','Zoom out','minus')}<input id="zoom-slider" type="range" min="-3" max="3" step=".05" value="0" aria-label="Zoom slider">${btn('zoom-in','Zoom in','plus')}</footer>
-  <div id="menu" class="menu" hidden></div><div id="toast" role="status" hidden></div><dialog id="dialog"></dialog>`;
+  <div id="menu" class="menu" hidden></div><div id="submenu" class="menu submenu" role="menu" aria-label="Recent files" hidden></div><div id="toast" role="status" hidden></div><dialog id="dialog"></dialog>`;
 const canvas=$('#canvas'),overlay=$('#overlay'),viewport=$('#viewport'),stage=$('#stage'),ctx=canvas.getContext('2d'),oc=overlay.getContext('2d');
 // Browsers may leave partly visible toolbar controls clipped when Tab focuses
 // them. Reveal the complete control within its existing scroll container.
@@ -767,6 +767,7 @@ async function openDocument(picker) {
   if (!await canDiscard({fileOperationOwned:true})) return;
   const target = doc.captureEditTarget(), result = await picker();
   if (!result) return;
+  if (result.missing) { toast(`${result.name ? `"${result.name}"` : 'That file'} was moved or deleted, so it was removed from Recent. Your drawing is unchanged.`); void refreshRecent(); return; }
   if (!doc.matchesEditTarget(target)) { toast('Open canceled because the drawing changed.'); return; }
   if (!result.data) await loadImage(result);
   else {
@@ -777,6 +778,7 @@ async function openDocument(picker) {
     fit();
   }
   rememberDocumentFile(result.targetFormat === state.format ? result.target : undefined, state.format, result.encodedBytes);
+  void refreshRecent();
 }
 async function saveDocument(format, name, { saveAs = false } = {}) {
   settleForOutput();
@@ -802,6 +804,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   state.name = receipt.name ? receipt.name.replace(/\.[^.]+$/, '') : name; state.format = format;
   state.project = project;
   rememberDocumentFile(receipt.target, format, receipt.encodedBytes);
+  void refreshRecent();
   if (canMarkSaved) { doc.markSaved(revision); if (recovery) await recovery.settled(); }
   else toast('Image exported. Save a project to preserve editable layers.');
   changed();
@@ -988,7 +991,7 @@ const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||v
 const menus={
   ai:[['Remove background','remove-background'],['Object select','object-select'],null,...Object.values(releaseCapabilities.generation).map(value=>[value.title,value.action]),null,['Set up local AI','ai-setup']],
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
-  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
+  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Recent','recent'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
   view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
@@ -1237,13 +1240,14 @@ function sjOutlineEntries(){
 // The menu is built again each time it opens, so this keeps far fewer pixels than the library.
 const outlinePreviews=createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color),shape:true,budget:16*2**20});
 function showMenu(name,anchor){
-  commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
+  commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}closeSubmenu();if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
   const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,...sjOutlineEntries()]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
   const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
   m.innerHTML=entries.map(item=>{
     if(!item)return '<hr role="separator">';
     if(!item[0])return `<div class="menu-heading" role="presentation">${item[2]==='sj'?'<span class="sj-badge" title="SJ Paint tools">SJ</span>':''}${esc(item[1])}</div>`;
+    if(item[1]==='recent')return `<button type="button" role="menuitem" data-submenu="recent" aria-haspopup="menu" aria-expanded="false" aria-controls="submenu"${recentFiles.length?'':' disabled'}><span>${esc(item[0])}</span><span class="menu-arrow" aria-hidden="true">\u203a</span></button>`;
     const [title,command,shortcut,glyph]=item,tool=command.startsWith('tool:')?command.slice(5):null;
     const shapeStyle=name==='outline'||name==='fillStyle';
     const sjBrush=command.startsWith('sjbrush:');
@@ -1273,16 +1277,103 @@ function showMenu(name,anchor){
   const first = search ?? (name==='sj-brushes' ? brushLibrary.shown() : m.querySelector('button:not(:disabled)'));
   first?.focus({preventScroll:true});
   first?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(name==='file')void refreshRecent();
 }
-function closeMenu(){const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
+// Recent files. The cached list lets the submenu open without waiting on the desktop app.
+let recentFiles=[],recentTimer=0,recentPointer=null;
+const recentSignature=list=>JSON.stringify(list.map(({id,name,folder})=>[id,name,folder]));
+async function refreshRecent(){
+  const list=await listRecentFiles();
+  if(recentSignature(list)===recentSignature(recentFiles))return;
+  recentFiles=list;syncRecentMenu();
+}
+function recentTrigger(){return $('#menu').querySelector('[data-submenu="recent"]');}
+function syncRecentMenu(){
+  const trigger=recentTrigger();if(!trigger||$('#menu').hidden)return;
+  trigger.disabled=!recentFiles.length;
+  if($('#submenu').hidden)return;
+  if(!recentFiles.length){closeSubmenu();return;}
+  const sub=$('#submenu'),index=[...sub.querySelectorAll('button')].indexOf(document.activeElement);
+  renderRecent();
+  if(index>=0)sub.querySelectorAll('button')[Math.min(index,recentFiles.length-1)]?.focus({preventScroll:true});
+}
+function renderRecent(){
+  const names=new Map();for(const f of recentFiles)names.set(f.name,(names.get(f.name)||0)+1);
+  $('#submenu').innerHTML=recentFiles.map(f=>{
+    const shared=names.get(f.name)>1&&f.folder;
+    return `<button type="button" role="menuitem" data-recent-file="${esc(f.id)}" title="${esc(shared?`${f.name} (${f.folder})`:f.name)}"><span class="recent-name">${esc(f.name)}</span>${shared?`<span class="recent-folder">${esc(f.folder)}</span>`:''}</button>`;
+  }).join('');
+}
+function placeSubmenu(){
+  const menu=$('#menu'),sub=$('#submenu'),trigger=recentTrigger();if(!trigger)return;
+  const m=menu.getBoundingClientRect(),t=trigger.getBoundingClientRect(),w=sub.offsetWidth,h=sub.offsetHeight;
+  // Beside the menu when it fits, else on its left, else against the window edge so the Recent entry stays visible.
+  let left=m.right-2;if(left+w>innerWidth-10)left=m.left-w+2<10?innerWidth-w-10:m.left-w+2;
+  sub.style.left=Math.max(10,Math.min(left,innerWidth-w-10))+'px';
+  sub.style.top=Math.max(10,Math.min(t.top-6,innerHeight-h-10))+'px';
+}
+function openSubmenu({focus=false}={}){
+  const trigger=recentTrigger();if(!trigger||trigger.disabled||$('#menu').hidden||!recentFiles.length)return;
+  clearTimeout(recentTimer);
+  const sub=$('#submenu');
+  if(sub.hidden){renderRecent();sub.hidden=false;trigger.setAttribute('aria-expanded','true');placeSubmenu();}
+  if(focus)sub.querySelector('button')?.focus({preventScroll:true});
+}
+function closeSubmenu({focus=false}={}){
+  clearTimeout(recentTimer);
+  const sub=$('#submenu'),trigger=recentTrigger();
+  if(sub.hidden)return;
+  const inside=sub.contains(document.activeElement);
+  sub.hidden=true;sub.innerHTML='';trigger?.setAttribute('aria-expanded','false');
+  if((focus||inside)&&trigger?.isConnected)trigger.focus({preventScroll:true});
+}
+// Is the pointer moving from its last position toward the submenu? Then the move is not a change of mind.
+function headingForSubmenu(from,to){
+  const sub=$('#submenu');if(sub.hidden||!from)return false;
+  const r=sub.getBoundingClientRect(),edge=r.left>=$('#menu').getBoundingClientRect().left?r.left:r.right;
+  const [a,b]=[{x:edge,y:r.top},{x:edge,y:r.bottom}];
+  const side=(p,q,s)=>(q.x-p.x)*(s.y-p.y)-(q.y-p.y)*(s.x-p.x);
+  const d1=side(from,a,to),d2=side(a,b,to),d3=side(b,from,to);
+  return !((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0));
+}
+$('#menu').addEventListener('pointerover',e=>{
+  const item=e.target.closest('button');if(!item||$('#submenu').hidden&&!item.matches('[data-submenu]'))return;
+  if(item.matches('[data-submenu]')){openSubmenu();return;}
+  const from=recentPointer;
+  if(headingForSubmenu(from,{x:e.clientX,y:e.clientY})){clearTimeout(recentTimer);recentTimer=setTimeout(()=>closeSubmenu(),400);}
+  else closeSubmenu();
+});
+$('#menu').addEventListener('pointermove',e=>{recentPointer={x:e.clientX,y:e.clientY};});
+$('#submenu').addEventListener('pointerenter',()=>clearTimeout(recentTimer));
+function recentKeydown(e){
+  if($('#menu').hidden||e.ctrlKey||e.metaKey||e.altKey)return false;
+  const sub=$('#submenu'),active=document.activeElement;
+  if(!sub.hidden&&sub.contains(active)){
+    const items=[...sub.querySelectorAll('button')],index=items.indexOf(active);
+    if(e.key==='ArrowLeft'||e.key==='Escape'){e.preventDefault();closeSubmenu({focus:true});return true;}
+    if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:items.length-1))%items.length]?.focus();return true;}
+    return e.key==='Tab';
+  }
+  if(active?.matches?.('[data-submenu]')&&e.key==='ArrowRight'){e.preventDefault();openSubmenu({focus:true});return true;}
+  if((e.key==='Escape'||e.key==='ArrowLeft')&&!sub.hidden){e.preventDefault();closeSubmenu({focus:true});return true;}
+  return false;
+}
+function closeMenu(){closeSubmenu();const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
+void refreshRecent();
 $('#menu').setAttribute('role','menu');
 for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup',['sj','sj-brushes'].includes(opener.dataset.menu)?'dialog':'menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
-document.addEventListener('focusin',e=>{if(!$('#menu').hidden&&!$('#menu').contains(e.target)&&e.target!==menuAnchor)closeMenu();});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#submenu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
+document.addEventListener('focusin',e=>{
+  if($('#menu').hidden)return;
+  if(!$('#menu').contains(e.target)&&!$('#submenu').contains(e.target)&&e.target!==menuAnchor)closeMenu();
+  else if($('#menu').contains(e.target)&&!e.target.matches('[data-submenu]'))closeSubmenu();
+});
 document.addEventListener('click',safe(async e=>{
   const t=e.target.closest('button,[data-layer]');if(!t)return;
   if(t.dataset.tool){chooseTool(t.dataset.tool);return;}
   if(t.dataset.menu){showMenu(t.dataset.menu,t);return;}
+  if(t.dataset.submenu){openSubmenu({focus:true});return;}
+  if(t.dataset.recentFile){const id=t.dataset.recentFile;closeMenu();await withFileOperation(()=>openDocument(()=>openRecentFile(id)));return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:')||cmd.startsWith('sjbrush:'))chooseTarget(cmd);else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
@@ -1347,6 +1438,7 @@ document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
   if(e.isComposing)return;
   if(document.querySelector('dialog[open]'))return;
+  if(recentKeydown(e))return;
   if(e.key==='Escape'&&!$('#menu').hidden){e.preventDefault();closeMenu();return;}
   if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='selection'&&e.key==='Delete'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
     e.preventDefault();if(doc.selection){closeMenu();await executeAction('delete-selection',e);}return;
@@ -1366,7 +1458,7 @@ document.addEventListener('keydown',safe(async e=>{
   if(textEditor&&e.target===textEditor.el&&e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&['b','i','u'].includes(key)){e.preventDefault();actions[{b:'bold',i:'italic',u:'underline'}[key]]();return;}
   if(edit&&!(mod&&key==='s'))return;let action;
   // Space in an open menu chooses the focused entry, also when Space is a custom shortcut.
-  if(!edit&&!(key===' '&&e.target.closest('#menu'))&&useShortcut(keyShortcut(e),{key:keyId(e)},e.repeat)){e.preventDefault();return;}
+  if(!edit&&!(key===' '&&e.target.closest('#menu,#submenu'))&&useShortcut(keyShortcut(e),{key:keyId(e)},e.repeat)){e.preventDefault();return;}
   if(e.altKey||(e.ctrlKey&&e.metaKey))return;
   if(key==='f2'&&!mod&&!e.shiftKey&&e.target.closest('#layer-list [data-layer]')){e.preventDefault();await renameLayer(e.target.closest('[data-layer]').dataset.layer);return;}
   if(e.ctrlKey&&key===' '&&!e.shiftKey&&!e.altKey&&(e.target===overlay||e.target===selectionRotation)&&(doc.selection||pendingShape)){

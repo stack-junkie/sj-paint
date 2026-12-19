@@ -122,3 +122,13 @@ test('destroyed owner cannot save and a completed write cannot grant a replaceme
   assert.deepEqual(await fs.readFile(f.destination), f.replacement, 'An authorized atomic write may already have completed');
   assert.equal(f.targets.targets.size, 0);
 });
+
+test('reports a reusable save to onSaved and leaves one-way exports out', async t => {
+  const saved = [];
+  const f = await fixture(t, { onSaved: destination => { saved.push(destination); } });
+  f.state.response = 1;
+  assert(await f.save({}, 'png', {}, f.replacement));
+  assert.deepEqual(saved, [f.destination]);
+  assert(await f.save({}, 'png', {}, f.replacement, { reusable: false }));
+  assert.deepEqual(saved, [f.destination]);
+});
