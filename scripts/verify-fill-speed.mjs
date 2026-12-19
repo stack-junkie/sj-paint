@@ -211,6 +211,19 @@ export async function verifyFillSpeed(page, check) {
     }
     check('Escape or Cancel ends a search of a large picture and leaves the drawing and its history as they were', Object.values(results).every(r => r.open && r.same && r.toast.endsWith('canceled.')), results);
 
+    // The pictures are read in bands. Here the read fails after some of them, in the search and then while the new picture is painted.
+    const failed = {};
+    for (const [tool, reads] of [['wand', 40], ['wand', 300], ['fill', 40], ['line-fill', 40]]) {
+      await page.evaluate(([tool, reads]) => {
+        const real = CanvasRenderingContext2D.prototype.getImageData; let left = reads; window.readFailed = false;
+        CanvasRenderingContext2D.prototype.getImageData = function (...box) { if (!left--) { CanvasRenderingContext2D.prototype.getImageData = real; window.readFailed = true; throw new Error('Read failed.'); } return real.apply(this, box); };
+        clickLarge(tool);
+      }, [tool, reads]);
+      await ended();
+      failed[`${tool} ${reads}`] = { reached: await page.evaluate(() => readFailed), same: await state() === before, toast: await toast() };
+    }
+    check('a search of a large picture that fails leaves the drawing and its history as they were', Object.values(failed).every(r => r.reached && r.same && r.toast.includes('Read failed.')), failed);
+
     // Keys and clicks go nowhere while it runs, and the window keeps drawing frames.
     const held = await page.evaluate(async () => {
       const gaps = []; let last = performance.now(), on = true;
