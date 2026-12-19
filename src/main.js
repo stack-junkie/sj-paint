@@ -831,7 +831,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   const destination = saveAs ? undefined : currentFileTarget(format);
   const options = { target: destination, resolution: doc.resolution };
   const receipt = format === 'paint' ? await savePaintFile(doc, name, options) : format === PROJECT.extension ?
-    await saveProjectFile(doc.serialize(), name, options) : await saveImageFile(doc.composite(), format, name, options);
+    await saveProjectFile(await doc.projectText(), name, options) : await saveImageFile(doc.composite(), format, name, options);
   if (!receipt || doc.captureEditTarget().generation !== target.generation) return;
   state.name = receipt.name ? receipt.name.replace(/\.[^.]+$/, '') : name; state.format = format;
   state.project = project;

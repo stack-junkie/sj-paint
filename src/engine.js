@@ -425,6 +425,8 @@ export class PaintDocument extends EventTarget {
     this._undo = [];
     this._redo = [];
     this._transaction = null;
+    this._encoded = new Map();
+    this._surfaceVersions = new WeakMap();
     this.newDocument(width, height);
   }
 
@@ -492,6 +494,7 @@ export class PaintDocument extends EventTarget {
     if (this.selection?.canvas === current || states.some(state => refersTo(state, current))) layer[key] = keep ? copy(current) : createCanvas(current.width, current.height);
     const next = layer[key], later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
     if (next === current) this._forget(current);
+    this._touch(next);
     for (const [index, state] of states.entries()) {
       for (const [surface, known] of later[index]) state.near.set(surface, { to: next, rect: union(known.rect, rect), exact: false });
       if (refersTo(state, current)) state.near.set(current, { to: next, rect, exact });
@@ -507,6 +510,8 @@ export class PaintDocument extends EventTarget {
     for (const layer of layers) for (const key of SURFACES) {
       const surface = layer[key];
       if (!surface) continue;
+      this._touch(surface);
+      (this._transaction.handed ??= new Set()).add(surface);
       let original = null;
       const kept = () => original ??= copy(surface), replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept() }) : selection;
       this.selection = replaced(this.selection);
@@ -516,6 +521,11 @@ export class PaintDocument extends EventTarget {
       }
       this._forget(surface);
     }
+  }
+  /** Say that a layer surface's pixels have changed, or may change from here on. The saved PNG of it can no longer be used. */
+  _touch(surface) {
+    this._surfaceVersions.set(surface, (this._surfaceVersions.get(surface) ?? 0) + 1);
+    this._encoded.delete(surface);
   }
   /** Drop what is known about a surface whose pixels change in place. */
   _forget(surface) {
@@ -663,7 +673,11 @@ export class PaintDocument extends EventTarget {
     if (!this._transaction) return;
     const { before, strokeOnly, outside } = this._transaction;
     // What was found while outside code could still write may no longer hold.
-    if (outside) for (const layer of this.layers) for (const key of SURFACES) this._forget(layer[key]);
+    if (outside) {
+      for (const layer of this.layers) for (const key of SURFACES) this._forget(layer[key]);
+      // Outside code wrote to these until now.
+      for (const surface of this._transaction.handed ?? []) this._touch(surface);
+    }
     try {
       assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     } catch (error) { this.cancel(); throw error; }
@@ -853,6 +867,7 @@ export class PaintDocument extends EventTarget {
     this._selectionSession = null;
     this._editEpoch = (this._editEpoch ?? 0) + 1;
     this._compositeScratch = null;
+    this._encoded.clear();
     this._nextRevision ??= 1;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
     this._changed();
@@ -1796,20 +1811,41 @@ export class PaintDocument extends EventTarget {
   serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }
 
   /**
-   * The text of a project file. Captures all surfaces in one turn, so later edits stay out of it, and encodes them in a
-   * worker, so the drawing thread encodes nothing.
+   * The text of a recovery copy. A layer that has not changed since the last copy keeps the PNG it was encoded to then.
+   * Everything else is captured in one turn, so later edits stay out of the copy, and encoded in a worker.
    */
-  async recoveryText() {
-    const captures = [];
-    const project = this._projectData(canvas => captures.push(createImageBitmap(canvas)) - 1);
+  recoveryText() { return this._encodeProject({ cache: true }); }
+  /**
+   * The text of a project file, for a save the user asked for. Captures every layer now, so edits made while it encodes
+   * stay out of the file, and encodes every layer afresh in a worker.
+   */
+  projectText() { return this._encodeProject({ cache: false }); }
+  async _encodeProject({ cache }) {
+    // Painting from outside the engine can change any surface without telling it, so nothing is reused or kept then.
+    const keep = cache && !this._transaction?.outside, sources = [];
+    const live = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean));
+    for (const surface of this._encoded.keys()) if (!live.has(surface)) this._encoded.delete(surface);
+    const project = this._projectData(canvas => {
+      const known = keep && this._encoded.get(canvas), version = this._surfaceVersions.get(canvas) ?? 0;
+      sources.push(known && known.version === version ? { blob: known.blob }
+        : { bitmap: createImageBitmap(canvas), surface: keep && live.has(canvas) ? canvas : null, version });
+      return sources.length - 1;
+    });
     const worker = new Worker(new URL('./recovery-worker.js', import.meta.url), { type: 'module' });
     try {
-      const bitmaps = await Promise.all(captures);
-      return await new Promise((resolve, reject) => {
+      const items = await Promise.all(sources.map(async ({ blob, bitmap }) => blob ? { blob } : { bitmap: await bitmap }));
+      const { text, blobs } = await new Promise((resolve, reject) => {
         worker.onerror = () => reject(new Error('Could not encode this drawing.'));
-        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.text);
-        worker.postMessage({ project, bitmaps, limit: PAINT_LIMITS.maxEncodedProjectBytes }, bitmaps);
+        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
+        worker.postMessage({ project, items, limit: PAINT_LIMITS.maxEncodedProjectBytes,
+          message: `The project exceeds the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} file limit.` }, items.flatMap(item => item.bitmap ?? []));
       });
+      // Keep a PNG only for a surface that is still in the drawing and has not changed since it was captured.
+      const stillLive = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean));
+      sources.forEach(({ surface, version }, index) => {
+        if (surface && blobs[index] && stillLive.has(surface) && (this._surfaceVersions.get(surface) ?? 0) === version) this._encoded.set(surface, { version, blob: blobs[index] });
+      });
+      return text;
     } finally { worker.terminate(); }
   }
   _projectData(encode) {
@@ -1832,7 +1868,7 @@ export class PaintDocument extends EventTarget {
     this.groups = groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
     this.layers = layers; this.activeLayerId = activeLayerId; this.selection = null;
     this._transaction = null; this._selectionSession = null; this._settlement = null; this._maskEditing = false;
-    this._undo = []; this._redo = []; this._compositeScratch = null;
+    this._undo = []; this._redo = []; this._compositeScratch = null; this._encoded.clear();
     this._editEpoch++;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
     this._changed();

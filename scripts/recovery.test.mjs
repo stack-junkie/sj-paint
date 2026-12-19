@@ -15,14 +15,15 @@ function fixture() {
     writeRecovery: async request => calls.push(['write', JSON.parse(request.project).revision]),
     discardRecovery: async id => calls.push(['delete', id]),
   };
-  let seq = 0, busy = false;
+  let seq = 0, busy = false, time = 0;
   const clock = {
+    now: () => time, advance(ms) { time += ms; },
     setTimeout(fn, delay) { callbacks.set(++seq, { fn, delay }); return seq; },
     clearTimeout(id) { callbacks.delete(id); }
   };
   const recovery = startRecovery({ doc, desktop, clock, storage: { getItem(){}, setItem(){}, removeItem(){} },
     busy: () => busy, name: () => 'Ink', report: message => messages.push(message) });
-  return { doc, desktop, recovery, calls, messages, callbacks, setBusy(value) { busy = value; } };
+  return { doc, desktop, recovery, calls, messages, callbacks, clock, setBusy(value) { busy = value; } };
 }
 
 test('continuous drawing cannot postpone the first backup forever', async () => {
@@ -88,4 +89,49 @@ test('a recovered draft survives a failed handoff and an opt-out', async () => {
   await recovery.settled();
   assert.deepEqual(calls.slice(-2), [['write',2],['delete','previous']]);
   assert.equal(recovery.warning, undefined);
+});
+
+test('the wait after a copy is 20 times what the copy took, from 15 seconds up to 5 minutes', async () => {
+  const delayAfter = async took => {
+    const {doc,clock,callbacks,recovery} = fixture();
+    doc.recoveryText = async () => { clock.advance(took); doc.change(); return '{}'; };
+    doc.change();
+    callbacks.clear();
+    await recovery.flush();
+    return [...callbacks.values()].at(-1).delay;
+  };
+  assert.equal(await delayAfter(100), 15000);
+  assert.equal(await delayAfter(2000), 40000);
+  assert.equal(await delayAfter(60000), 300000);
+});
+
+test('a failed copy waits 60 seconds', async () => {
+  const {doc,callbacks,recovery} = fixture();
+  doc.recoveryText = async () => { throw new Error('no'); };
+  doc.change();
+  callbacks.clear();
+  await recovery.flush();
+  assert.equal([...callbacks.values()].at(-1).delay, 60000);
+});
+
+test('a flush asked for while a copy is being written runs when that write ends', async () => {
+  const {doc,desktop,calls,callbacks,recovery} = fixture();
+  const started = Promise.withResolvers(), wait = Promise.withResolvers();
+  const write = desktop.writeRecovery;
+  desktop.writeRecovery = async input => { started.resolve(); await wait.promise; return write(input); };
+  doc.change();
+  const first = recovery.flush();
+  await started.promise;
+  // The drawing is saved and edited again while the first copy is still being written.
+  doc.generation++; doc.change(false); doc.change();
+  callbacks.clear();
+  void recovery.flush();
+  wait.resolve();
+  await first;
+  const next = [...callbacks.values()].at(-1);
+  assert.equal(next?.delay, 0);
+  next.fn();
+  await new Promise(resolve => setImmediate(resolve));
+  await recovery.settled();
+  assert.deepEqual(calls.filter(([kind]) => kind === 'write').at(-1), ['write', 4]);
 });
