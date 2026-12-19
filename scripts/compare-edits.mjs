@@ -1,0 +1,92 @@
+// Makes the same random edits with the code of another commit and with the working tree, and compares all that must not change:
+// every pixel, the history and its size, what undo and redo give back, and whether the drawing counts as saved.
+// node scripts/compare-edits.mjs <commit> [--documents 400] [--steps 40] [--seed 1]
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { root, takeOption } from './brush-tools.mjs';
+
+const args = process.argv.slice(2), [documents, steps, seed] = [['--documents', 400], ['--steps', 40], ['--seed', 1]].map(([name, fallback]) => Number(takeOption(args, name) ?? fallback));
+if (args.length !== 1) throw new Error('Usage: node scripts/compare-edits.mjs <commit> [--documents n] [--steps n] [--seed n]');
+const commit = execFileSync('git', ['rev-parse', '--short', `${args[0]}^{commit}`], { cwd: root, encoding: 'utf8' }).trim(), folder = path.join(root, 'output', 'compare-edits', commit);
+await fs.mkdir(folder, { recursive: true });
+execFileSync('git', ['archive', '-o', path.join(folder, 'src.tar'), commit, 'src'], { cwd: root });
+execFileSync('tar', ['-xf', 'src.tar'], { cwd: folder });
+
+/** Runs in the page. Returns the first difference of each document that has one, as text. */
+async function compare({ old, from, to, steps }) {
+  const engines = [await import(`${old}/engine.js`), await import('/src/engine.js')];
+  const { EDITS, seeded } = await import('/scripts/verify-large-edits.mjs');
+  const transforms = {
+    turn(d, pick) { d.rotate([90, 180, 270, 17, 45, 359.5, 90.5][pick(7)]); },
+    flip(d, pick) { d.flip(pick(2) === 0); },
+    scale(d, pick) { const size = [12 + pick(60), 10 + pick(60)]; d.resize(...size, { scale: true, smooth: pick(4) > 0, target: ['document', 'selection-or-document'][pick(2)] }); },
+    skew(d, pick) { d.resize(d.width, d.height, { scale: pick(2) === 0, skewX: pick(41) - 20, skewY: pick(3) ? 0 : pick(41) - 20, target: 'document' }); },
+    shift(d, pick) { d.translateSelection(pick(40) / 8 - 2, pick(40) / 8 - 2); },
+    turnSelection(d, pick) { if (d.selection) d.rotate(pick(360)); },
+    sizeSelection(d, pick) { if (d.selection) d.resizeSelection(1 + pick(50), 1 + pick(50)); },
+    filter(d, pick) {
+      if (d.maskEditing || !d.layerShown(d.activeLayer)) return;
+      const image = d.editableImage(), count = pick(image.data.length / 4);
+      for (let i = count * 4; i < Math.min(image.data.length, count * 4 + pick(400)); i++) image.data[i] = pick(256);
+      d.applyEffect(d.captureEditTarget(), 'Filter', image, pick(5) === 0 && !d.selection && d.layers.length < 5);
+    },
+  };
+  const edits = { ...EDITS, ...transforms }, names = [...Object.keys(edits), ...Object.keys(transforms)];
+  const words = canvas => canvas && Array.from(new Uint32Array(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.buffer));
+  /** Everything there is to know about a document. Ids are random, so they stay out. */
+  const state = d => ({
+    size: [d.width, d.height, d.background, d.resolution.xDpi, d.resolution.yDpi], active: d.layers.indexOf(d.activeLayer), maskEditing: d.maskEditing,
+    groups: d.groups.map(({ id, ...group }) => group), layers: d.layers.map(({ id, group, canvas, mask, ...layer }) => ({ ...layer, group: d.groups.findIndex(item => item.id === group), canvas: words(canvas), mask: words(mask) })),
+    selection: d.selection && { transform: d.selection.transform, outlined: d.selection.outlined, layer: d.layers.findIndex(layer => layer.id === d.selection.layerId), size: [d.selection.canvas.width, d.selection.canvas.height], canvas: words(d.selection.canvas), mask: d.selection.mask && [...d.selection.mask] },
+    history: d.history, bytes: d._retainedSnapshotBytes(), dirty: d.dirty, session: d.hasSelectionSession, undo: [d.canUndo, d.canRedo],
+  });
+  /** The places where two states differ, or null. */
+  const differences = (a, b) => {
+    const [one, two] = [a, b].map(value => Object.entries(value).flatMap(([key, part]) => key === 'layers' ? part.flatMap((layer, index) => Object.entries(layer).map(([name, item]) => [`layer ${index} ${name}`, JSON.stringify(item)])) : [[key, JSON.stringify(part)]]));
+    const other = new Map(two), found = one.filter(([key, text]) => other.get(key) !== text).map(([key, text]) => `${key}: ${text?.slice(0, 120)} became ${other.get(key)?.slice(0, 120)}`);
+    return found.length || one.length !== two.length ? found.join('; ') || 'another number of layers' : null;
+  };
+  const wrong = [];
+  for (let seed = from; seed < to; seed++) {
+    const size = (pick => [8 + pick(90), 8 + pick(90)])(n => Math.floor(seeded(seed * 7919)() * n)), log = [];
+    const documents = engines.map(({ PaintDocument }) => { const d = new PaintDocument(...size), random = seeded(seed); return { d, pick: n => Math.floor(random() * n) }; });
+    const choose = seeded(seed + 0x5eed);
+    let problem = null;
+    for (let step = 0; step < steps && !problem; step++) {
+      const name = names[Math.floor(choose() * names.length)]; log.push(name);
+      const [before, after] = documents.map(({ d, pick }) => { let error = null; try { edits[name](d, pick); } catch (caught) { error = caught.message; } return { ...state(d), error }; });
+      problem = differences(before, after);
+      if (!problem) continue;
+      wrong.push(`seed ${seed}, ${size.join(' x ')}, step ${step}, ${log.slice(-5).join(' > ')}: ${problem}`);
+    }
+    // Back to the first picture and forward again, one step at a time.
+    for (const way of ['undo', 'redo']) for (let left = 60; left && !problem && documents[0].d[way === 'undo' ? 'canUndo' : 'canRedo']; left--) {
+      const [before, after] = documents.map(({ d }) => { d[way](); return state(d); });
+      if ((problem = differences(before, after))) wrong.push(`seed ${seed}, ${way} at the end, ${log.slice(-5).join(' > ')}: ${problem}`);
+    }
+    if (wrong.length > 5) break;
+  }
+  return wrong;
+}
+
+const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, watch: null } });
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ headless: true, args: ['--disable-gpu'],
+    ...(process.env.PAINT_CHROME_PATH ? { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+  const address = `http://127.0.0.1:${server.httpServer.address().port}/compare`, workers = 4, share = Math.ceil(documents / workers);
+  const results = await Promise.all(Array.from({ length: workers }, async (_, at) => {
+    // An empty page, because the editor's own page reloads when the development server asks for it.
+    const page = await (await browser.newContext()).newPage();
+    await page.route(address, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await page.goto(address);
+    return page.evaluate(compare, { old: `/output/compare-edits/${commit}/src`, from: seed + at * share, to: seed + (at + 1) * share, steps });
+  }));
+  const wrong = results.flat();
+  for (const text of wrong) console.log(text);
+  console.log(`${share * workers} documents with ${steps} random edits compared with ${commit}. ${wrong.length} differ.`);
+  if (wrong.length) process.exitCode = 1;
+} finally { await browser?.close(); await server.close(); }
