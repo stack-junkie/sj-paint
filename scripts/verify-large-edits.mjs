@@ -190,7 +190,7 @@ export async function verifyLargeEdits(page, check) {
     count('let go', () => d.commit()); count('drop', () => d.commitSelection()); count('undo', () => d.undo()); count('redo', () => d.redo());
     return found;
   });
-  const writes = ['fill', 'select all', 'select', 'drop'];
+  const writes = ['fill', 'select all'];
   check('an edit on one of several layers neither copies nor reads the others', Object.values(work).every(item => item.touched === 0), work);
   check('an edit copies at most the one layer it writes to', Object.entries(work).every(([name, item]) => item.copies <= (writes.includes(name) ? 1 : 0)), work);
   check('renaming, reordering, selecting everything and deselecting compare no pixels', ['rename', 'reorder', 'select all', 'deselect'].every(name => work[name].read === 0), work);

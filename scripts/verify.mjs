@@ -88,6 +88,7 @@ import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
 import { verifyHeldStrokes } from './verify-held-strokes.mjs';
 import { verifyLargeEdits } from './verify-large-edits.mjs';
+import { verifyPictureEdits } from './verify-picture-edits.mjs';
 import { verifyRandomEdits } from './verify-random-edits.mjs';
 import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
@@ -194,6 +195,7 @@ try{
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
  await verifyLargeEdits(page,check);
+ await verifyPictureEdits(page,check);
  await verifyRandomEdits(page,check);
  await verifyPaintTransaction(page,check);
  await verifyHeldStrokes(page,check);

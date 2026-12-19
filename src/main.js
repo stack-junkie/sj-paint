@@ -738,10 +738,10 @@ function visibleCanvasOrigin(){
   return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
 // An image too large for the document limits is offered at the largest size that fits.
-// That image arrives as an ImageBitmap. The selection is a copy, so the image is let go here whatever the answer: waiting for
-// the browser to do that can hold several hundred megabytes until it stalls a later edit.
+// That image arrives as an ImageBitmap. Unless it became the selection, the image is let go here whatever the answer: waiting
+// for the browser to do that can hold several hundred megabytes until it stalls a later edit.
 async function placePaste(image){
-  try{await placeCanvas(image);}finally{if(typeof image.getContext==='function')image.width=image.height=0;else image.close();}
+  try{await placeCanvas(image);}finally{if(typeof image.getContext!=='function')image.close();else if(doc.selection?.canvas!==image)image.width=image.height=0;}
 }
 async function placeCanvas(image){
   const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
@@ -755,7 +755,7 @@ async function placeCanvas(image){
     if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}
     const small=createCanvas(width,height),c=small.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(image,0,0,width,height);image=small;
   }
-  doc.pasteCanvas(image,growCanvas?{growCanvas}:visibleCanvasOrigin());state.tool='select';changed();
+  doc.pasteCanvas(image,{...(growCanvas?{growCanvas}:visibleCanvasOrigin()),owned:true});state.tool='select';changed();
 }
 function loadImage(result,target){if(!result)return;doc.loadPicture(result,target);state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;

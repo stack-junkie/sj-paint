@@ -48,7 +48,8 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     </div>`, 'Apply');
   const form = document.querySelector('#dialog form');
   const field = key => form.elements.namedItem(key);
-  const before = form.querySelector('#fx-before').getContext('2d');
+  // In main memory like the picture, which would otherwise all be sent to the graphics card for this.
+  const before = form.querySelector('#fx-before').getContext('2d', { willReadFrequently: true });
   before.drawImage(canvas, 0, 0, pw, ph);
   let base = before.getImageData(0, 0, pw, ph);
   const after = form.querySelector('#fx-after').getContext('2d');
@@ -57,11 +58,15 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   status.className = 'fx-status';
   status.setAttribute('role', 'status');
   form.querySelector('footer').prepend(status);
-  function hasPaint(image) {
-    for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return true;
+  function hasPaint(context, w, h) {
+    const rows = Math.max(1, Math.floor(2 ** 20 / w));
+    for (let y = 0; y < h; y += rows) {
+      const { data } = context.getImageData(0, y, w, Math.min(rows, h - y));
+      for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+    }
     return false;
   }
-  const painted = hasPaint(base) || (scale < 1 && hasPaint(doc.editableImage()));
+  const painted = hasPaint(before, pw, ph) || (scale < 1 && hasPaint(canvas.getContext('2d'), width, height));
   if (!painted) {
     const note = document.createElement('p');
     note.className = 'fx-empty';
@@ -184,32 +189,34 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     status.textContent = error.message || 'The filter could not finish. Try a smaller selection.';
   }
   const finish = form.onsubmit;
-  form.onsubmit = event => {
+  form.onsubmit = async event => {
     event.preventDefault();
     if (!painted || busy) return;
     const values = read(), asCopy = field('copyLayer')?.checked;
     const settings = { values, mix: values.effectMix ?? 100, mask: target.mask, lockAlpha };
-    function commit(image) {
+    function commit(image, changed) {
       if (!form.isConnected || !form.closest('dialog[open]')) return;
-      doc.applyEffect(target, fx.label, image, asCopy);
+      doc.applyEffect(target, fx.label, image, asCopy, changed);
       previous.set(fx.id, values);
       finish(event);
     }
     try {
       if (!doc.matchesEditTarget(target)) throw new Error('The drawing changed. Reopen the filter.');
-      const source = doc.editableImage();
-      if (width * height <= 65536) return commit(renderEffect(fx, source, settings));
+      if (width * height <= 65536) return commit(renderEffect(fx, doc.editableImage(), settings));
       working(true);
+      // The bitmap shares the pixels of the canvas, so reading them is left to the worker.
+      const bitmap = await createImageBitmap(canvas);
+      if (!form.isConnected || !form.closest('dialog[open]')) return bitmap.close();
       worker = new Worker(new URL('./effect-worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => {
         try {
           if (data.error) throw new Error(data.error);
-          commit(data.image);
+          commit(data.image, data.changed);
         } catch (error) { fail(error); }
       };
       worker.onerror = event => { event.preventDefault(); fail(new Error('Could not run the filter.')); };
       worker.onmessageerror = () => fail(new Error('Could not read the filter result.'));
-      worker.postMessage({ id: fx.id, source, settings }, [source.data.buffer]);
+      worker.postMessage({ id: fx.id, bitmap, settings }, [bitmap]);
     } catch (error) { fail(error); }
   };
   const first = form.querySelector('.fx-controls input, .fx-controls select');

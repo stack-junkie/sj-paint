@@ -16,6 +16,16 @@ export const imageSurface = ({ data, width, height }) => ({ width, height, read(
   for (let row = 0, from = (y * width + x) * 4; row < down; row++, from += width * 4) part.set(data.subarray(from, from + across * 4), row * across * 4);
   return { data: part };
 } });
+/** A canvas in main memory for a worker. */
+export const makeOffscreen = (width, height) => { const canvas = new OffscreenCanvas(width, height); canvas.getContext('2d', { willReadFrequently: true }); return canvas; };
+/** An ImageBitmap as a surface. A part of it has to be drawn to be read. */
+export const bitmapSurface = bitmap => ({ width: bitmap.width, height: bitmap.height, read(x, y, width, height) {
+  const part = makeOffscreen(width, height), context = part.getContext('2d');
+  context.drawImage(bitmap, -x, -y);
+  const image = context.getImageData(0, 0, width, height);
+  part.width = part.height = 0;
+  return image;
+} });
 const words = (surface, ...area) => { const { data } = readSurface(surface, ...area); return new Uint32Array(data.buffer, data.byteOffset, data.length / 4); };
 /**
  * The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search.

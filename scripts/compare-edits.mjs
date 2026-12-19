@@ -34,6 +34,12 @@ async function compare({ old, from, to, steps, large, background }) {
       for (let left = 1 + pick(7); left; left--) c.fillRect(pick(d.width), pick(d.height), 1, 1);
       d.commit();
     },
+    maskWork(d, pick) {
+      d.addLayerMask(d.activeLayerId, { fromSelection: pick(3) === 0, hide: pick(3) === 0 }); if (d.activeLayer.mask) d.maskEditing = true;
+      for (let left = pick(3); left; left--) EDITS.stroke(d, pick);
+      const steps = pick(3); for (let left = steps; left; left--) d.undo(); for (let left = steps; left; left--) d.redo();
+      if (pick(2)) d.invertLayerMask(); if (pick(2)) d.removeLayerMask(d.activeLayerId, { apply: true });
+    },
     filter(d, pick) {
       if (d.maskEditing || !d.layerShown(d.activeLayer)) return;
       const image = d.editableImage(), count = pick(image.data.length / 4);
