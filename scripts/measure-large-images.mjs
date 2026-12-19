@@ -1,6 +1,8 @@
 // Times pasting, moving, undoing, drawing on and saving a large picture in the real editor, headless, and reports its memory.
 // node scripts/measure-large-images.mjs [--size 5000x4000] [--layers 1] [--noise]
 // The picture is pasted into a new drawing that then gets the extra layers. --noise makes it a hard one to compress.
+// Moving is measured at fit zoom and at 100%. The pencil draws on a new picture of the same size, at both zooms, at the end.
+// A frame is the middle time between two frames of a drag that gets one pointer move a frame.
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -54,9 +56,14 @@ try {
       frame: () => new Promise(requestAnimationFrame),
       async settled() { await this.frame(); await this.frame(); },
       async time(work) { const at = performance.now(); await work(); await this.settled(); return Math.round(performance.now() - at); },
-      send(type, x, y) { const { doc, state } = paintApp, r = overlay.getBoundingClientRect(); overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x * state.zoom, clientY: r.top + y * state.zoom })); },
+      send(type, x, y) { const { state } = paintApp, r = document.querySelector('#stage').getBoundingClientRect(); overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x * state.zoom, clientY: r.top + y * state.zoom })); },
+      async zoom(to) {
+        const viewport = document.querySelector('#viewport');
+        if (to === 'fit') paintApp.actions.fit(); else paintApp.setZoom(to);
+        await this.settled(); viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2; viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2; await this.settled();
+      },
       async drag(from, to, steps) {
-        const { doc } = paintApp; await this.settled();
+        await this.settled();
         const down = await this.time(() => this.send('pointerdown', ...from)), frames = [];
         for (let i = 1; i <= steps; i++) frames.push(await (async () => { const at = performance.now(); this.send('pointermove', from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps); await this.frame(); return performance.now() - at; })());
         const up = await this.time(() => this.send('pointerup', ...to)); frames.sort((a, b) => a - b);
@@ -72,16 +79,16 @@ try {
   if (result.size !== `${width} x ${height}`) throw new Error(`The paste was refused: ${JSON.stringify(result)}`);
   const times = { paste: result.paste };
   Object.assign(times, await page.evaluate(async layers => {
-    const out = {}, { doc, state } = paintApp, w = doc.width, h = doc.height;
-    const move = await measure.drag([w / 2, h / 2], [w / 2 + 300, h / 2 + 200], 12);
-    out.moveStart = move.down; out.moveFrame = move.frame; out.moveEnd = move.up;
+    const out = {}, { doc } = paintApp, w = doc.width, h = doc.height;
+    for (const [name, zoom] of [['Fit', 'fit'], ['100', 1]]) {
+      await measure.zoom(zoom); const move = await measure.drag([w / 2, h / 2], [w / 2 + 300, h / 2 + 200], 30);
+      out[`moveStart${name}`] = move.down; out[`moveFrame${name}`] = move.frame; out[`moveEnd${name}`] = move.up;
+    }
+    await measure.zoom('fit');
     out.drop = await measure.time(() => doc.commitSelection());
     out.undo = await measure.time(() => doc.undo()); out.redo = await measure.time(() => doc.redo());
     while (doc.layers.length < layers) doc.addLayer();
     out.selectAll = await measure.time(() => doc.selectAll()); out.deselect = await measure.time(() => doc.commitSelection());
-    state.tool = 'pencil'; state.size = 20;
-    const draw = await measure.drag([w / 4, h / 4], [w / 2, h / 2], 12);
-    out.penDown = draw.down; out.penFrame = draw.frame; out.penUp = draw.up;
     out.layerSetting = await measure.time(() => doc.setLayer(doc.activeLayerId, { name: 'Renamed' }));
     return out;
   }, layers));
@@ -90,9 +97,19 @@ try {
   times.recoveryCopyAgain = await page.evaluate(() => { const { doc } = paintApp; doc.setLayer(doc.activeLayerId, { name: 'Again' }); return measure.time(() => doc.recoveryText()); });
   memory.saved = await usage();
   await page.waitForTimeout(1500);
-  const from = await usage(); await page.waitForTimeout(4000);
+  const from = await usage(); await page.waitForTimeout(4000); const idleFull = await idle(from);
+  Object.assign(times, await page.evaluate(async ({ width, height, layers }) => {
+    const out = {}, { doc, state } = paintApp; doc.newDocument(width, height); while (doc.layers.length < layers) doc.addLayer();
+    state.tool = 'pencil'; state.size = 20;
+    for (const [name, zoom] of [['Fit', 'fit'], ['100', 1]]) {
+      await measure.zoom(zoom); const draw = await measure.drag([width / 2, height / 2], [width / 2 + 300, height / 2 + 200], 30);
+      out[`penDown${name}`] = draw.down; out[`penFrame${name}`] = draw.frame; out[`penUp${name}`] = draw.up;
+    }
+    return out;
+  }, { width, height, layers }));
+  memory.drawn = await usage();
   console.log(`${width} x ${height}, ${layers} layers. Times in ms, memory in MB.`);
   console.table(times);
   console.table(Object.fromEntries(Object.entries(memory).map(([key, { now, peak }]) => [key, { now, peak }])));
-  console.log(`Processor use while idle, percent of one core: ${idleEmpty} empty, ${await idle(from)} with the picture`);
+  console.log(`Processor use while idle, percent of one core: ${idleEmpty} empty, ${idleFull} with the picture`);
 } catch (error) { console.error(error.message); process.exitCode = 1; } finally { await browser.close(); await server.close(); }
