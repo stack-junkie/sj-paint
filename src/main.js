@@ -504,10 +504,10 @@ function beginDraft(name){draftKept=doc.beginStroke(name,{still:true});}
 /** The shape or text that is not on the layer yet, as `paint(context)` and the `box` around its pixels, null when that is not known. `accepting` leaves out the side of a polygon that follows the pointer. */
 function openDraft({accepting=false}={}){
   if(stroke?.draft)return stroke.draft;
-  const options={...shapeOptions(),draft:!accepting};
+  const options=shapeOptions();
   const bent=shapePreview&&state.tool==='curve'?createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:options.constrain}):curve;
   if(bent)return {box:curveBox(bent,options),paint:c=>paintCurve(c,bent,options)};
-  const shape=pendingShape&&{...pendingShape,options:{...pendingShape.options,draft:!accepting}};if(shape)return {box:pendingShapeBox(shape),paint:c=>paintPendingShape(c,shape)};
+  const shape=pendingShape;if(shape)return {box:pendingShapeBox(shape),paint:c=>paintPendingShape(c,shape)};
   const points=!accepting&&polygon.length&&drag?.hover?[...polygon,drag.hover]:polygon;
   if(polygon.length&&points.length<2)return null;
   const drawn=polygon.length?[points.length<3?'line':'polygon',...points[0],...points.at(-1),{...options,constrain:false,points:points.map(([x,y])=>({x,y}))}]:shapePreview&&[state.tool,...shapePreview,options];

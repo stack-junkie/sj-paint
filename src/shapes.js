@@ -1,4 +1,3 @@
-import { createCanvas } from './engine.js';
 import { createSjStroke } from './sj-brushes.js';
 
 const TEXTURED_STYLES = new Set(['crayon', 'marker', 'oil', 'natural-pencil', 'watercolor']);
@@ -10,17 +9,15 @@ const MAX_CACHED_PATTERNS = 24;
  * Small, repeatable pigment masks approximate the named drawing media. These
  * are Canvas textures, not reproductions of Microsoft's proprietary rasters.
  * Cost is bounded by tile size, independent of the shape's document area.
- * With `draft` the tile lies in main memory. That fills a canvas there about eight times as fast and rounds some pixels
- * a step or two differently, so it is for shapes that are not on the layer yet.
  */
-function shapePaint(ctx, style, color, draft) {
+function shapePaint(ctx, style, color) {
   if (!TEXTURED_STYLES.has(style)) return color;
   let cache = patternCaches.get(ctx);
   if (!cache) {
     cache = new Map();
     patternCaches.set(ctx, cache);
   }
-  const key = `${style}\0${color}\0${draft}`;
+  const key = `${style}\0${color}`;
   if (cache.has(key)) {
     const cached = cache.get(key);
     cache.delete(key);
@@ -77,9 +74,7 @@ function shapePaint(ctx, style, color, draft) {
   texture.globalCompositeOperation = 'source-in';
   texture.fillStyle = color;
   texture.fillRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-  const held = draft ? createCanvas(TEXTURE_SIZE, TEXTURE_SIZE) : tile;
-  if (draft) held.getContext('2d').putImageData(texture.getImageData(0, 0, TEXTURE_SIZE, TEXTURE_SIZE), 0, 0);
-  const pattern = ctx.createPattern(held, 'repeat');
+  const pattern = ctx.createPattern(tile, 'repeat');
   if (!pattern) throw new Error('Could not create a shape texture.');
   if (cache.size >= MAX_CACHED_PATTERNS) cache.delete(cache.keys().next().value);
   cache.set(key, pattern);
@@ -161,7 +156,7 @@ export function shapeBox(type, x0, y0, x1, y1, options = {}) {
 /** Draw a Paint-style shape in document coordinates. */
 export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
   const { stroke = '#000000', fill = '#ffffff', lineWidth = 2,
-    outline = 'solid', fillStyle = 'none', constrain = false, opacity = 1, draft = false } = options;
+    outline = 'solid', fillStyle = 'none', constrain = false, opacity = 1 } = options;
   if (![x0, y0, x1, y1, lineWidth].every(Number.isFinite)) return;
   if (constrain) [x1, y1] = constrainedEnd(type, x0, y0, x1, y1);
   // An SJ brush outline needs the outline as points, so the path is traced while it is built.
@@ -185,8 +180,8 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
     const radius = i % 2 ? inner : 0.5;
     return [0.5 + Math.cos(angle) * radius, 0.5 + Math.sin(angle) * radius];
   }));
-  const strokePaint = shapePaint(ctx, outline, stroke, draft);
-  const fillPaint = shapePaint(ctx, fillStyle, fill, draft);
+  const strokePaint = shapePaint(ctx, outline, stroke);
+  const fillPaint = shapePaint(ctx, fillStyle, fill);
   ctx.save();
   ctx.globalAlpha *= Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
   ctx.strokeStyle = strokePaint;
