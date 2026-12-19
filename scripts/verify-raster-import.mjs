@@ -94,7 +94,7 @@ export async function verifyRasterImport(page, check) {
       // The first layer's decode waits here until the drawing has changed.
       window.createImageBitmap = function (...args) { return new Promise(resolve => { release = () => resolve(nativeBitmap.apply(window, args)); }); };
       let pending;
-      try { pending = target.load(project); await new Promise(resolve => setTimeout(resolve)); }
+      try { pending = target.load(project); }
       finally { window.createImageBitmap = nativeBitmap; }
       if (change === 'edit') target.setBackground('#ff0000');
       else if (change === 'replacement') target.newDocument(7, 5);
