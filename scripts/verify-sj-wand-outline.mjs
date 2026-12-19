@@ -30,6 +30,21 @@ export async function verifySjWandOutline(page, check) {
     await page.evaluate(() => { const d = paintApp.doc; d.deselect(); d.selectRect(10, 10, 50, 50); }); await frame();
     const rect = await read();
     check('a rectangle selection is not marked', rect.outlined === false && rect.inside === 0, rect);
+    // Two colors at random: the edge has over a million pieces, which Chromium does not draw as one path.
+    const noise = await page.evaluate(() => {
+      const d = paintApp.doc, size = 3000; d.newDocument(size, size); d.begin('Noise');
+      const c = d.activeLayer.canvas.getContext('2d'), image = c.createImageData(size, size); let seed = 3;
+      for (let i = 0; i < image.data.length; i += 4) { seed = Math.imul(seed, 1664525) + 1013904223 | 0; image.data[i] = seed < 0 && i / 4 % size < size / 2 ? 255 : 0; image.data[i + 3] = 255; }
+      image.data[0] = 255; c.putImageData(image, 0, 0); d.commit(); paintApp.setZoom(.25);
+      d.selectByColor(0, 0, { contiguous: false }); const at = performance.now(); return { at };
+    });
+    await frame();
+    Object.assign(noise, await page.evaluate(at => {
+      const time = Math.round(performance.now() - at), overlay = document.querySelector('#overlay'), s = overlay.width / paintApp.doc.width;
+      const cover = x => { const data = overlay.getContext('2d').getImageData(x * s, 500 * s, 200 * s, 200 * s).data; let on = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 60) on++; return on / (data.length / 4); };
+      return { time, selected: cover(600), clear: cover(2200) };
+    }, noise.at));
+    check('an area picked out of noise is marked as well', noise.selected > .9 && noise.clear === 0, noise);
     await page.evaluate(() => paintApp.doc.deselect());
   } finally {
     await page.evaluate(async ({ project, state }) => { await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.doc.markSaved(); }, initial);

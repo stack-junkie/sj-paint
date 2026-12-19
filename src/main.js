@@ -9,7 +9,8 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES, lazyPixels } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
+import { runSearch } from './search-progress.js';
 import { createDocumentView } from './document-view.js';
 import { imageProperties, fileSizeLabel } from './image-properties.js';
 import { drawShape } from './shapes.js';
@@ -40,7 +41,7 @@ const showAiSetupUi=async()=>{const {showAiSetup,withAiUi}=await import('./ai-se
 import { createGradientStroke, GRADIENT_TYPES } from './sj-gradient.js';
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
-import { lineArtFill } from './sj-fill.js';
+import { lineFillSteps } from './sj-fill.js';
 import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { createSprigCursor } from './sprig-cursor.js';
 import { isMedia, placeApplies, settingApplies } from './natural-media.js';
@@ -389,7 +390,9 @@ overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor
 let middlePanPointerId=null;
 document.addEventListener('pointerdown',e=>{if(e.pointerId===middlePanPointerId)middlePanPointerId=null;},true);
 document.addEventListener('pointerup',e=>{if(e.button===1&&e.pointerId===middlePanPointerId){middlePanPointerId=null;e.preventDefault();}},true);
-const beginPointer=safe(e=>{
+/** Run the steps of a command that looks through the whole picture. The pointer is let go first, since a dialog may cover the picture. */
+function search(label,steps){releasePointer();return runSearch(doc,label,steps,toast);}
+const beginPointer=safe(async e=>{
   if(e.button>2||activePointerId!==null||canvasResize.candidate)return;
   if(e.currentTarget===selectionRotation)e.preventDefault();
   const p=point(e),secondary=e.button===2,pan=e.button===1||e.altKey&&!held;
@@ -409,17 +412,15 @@ const beginPointer=safe(e=>{
   if(state.tool==='polygon'){if(!polygon.length){doc.deselect();doc.begin('Polygon',{paint:true});}polygon.push(p);drag={kind:'polygon',hover:p};changed();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
-  if(state.tool==='picker'){const c=doc.composite().getContext('2d').getImageData(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))),1,1).data;const picked='#'+[...c].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
-  if(state.tool==='wand'){doc.selectByColor(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode});return;}
+  if(state.tool==='picker'){const picked=doc.colorAt(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))));state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
+  if(state.tool==='wand'){await search('Magic wand',doc.selectByColorSteps(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode}));return;}
   if(state.tool==='line-fill'){
-    doc.deselect();const x=Math.floor(p[0]),y=Math.floor(p[1]);if(x<0||y<0||x>=doc.width||y>=doc.height)return;
-    const {image:source,ready}=lazyPixels(doc.pixelSource({onlyActive:!state.fillAllLayers}));
-    const {mask:region,bounds}=lineArtFill(source.data,doc.width,doc.height,x,y,{tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand,ready});
+    const x=Math.floor(p[0]),y=Math.floor(p[1]);if(x<0||y<0||x>=doc.width||y>=doc.height){doc.deselect();return;}
     const hex=secondary?state.secondary:state.primary,ink=[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),alpha=Math.round(state.opacity*255);
-    doc.fillMask('Line art fill',region,bounds,[...ink,alpha]);return;
+    await search('Line art fill',lineFillSteps(doc,x,y,[...ink,alpha],{onlyActive:!state.fillAllLayers,tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand}));return;
   }
   if(doc.maskEditing&&(['fill','line-fill','text','gradient'].includes(state.tool)||SHAPES.includes(state.tool))){toast('Mask editing works with the brushes, pencil, pixel pen and eraser. Turn off Edit mask to use this tool.');return;}
-  if(state.tool==='fill'){doc.deselect();doc.fill(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),Math.round(state.tolerance*2.55));return;}
+  if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
   if(['select','lasso'].includes(state.tool)){
     doc.setSelectionTransparency(state.transparentSelection,state.secondary);
     if(doc.selection){const hit=e.currentTarget===selectionRotation?{kind:'rotate'}:doc.hitSelection(p,{zoom:state.zoom});if(hit){if(doc.beginSelectionTransform(hit,p))drag={kind:'selection-transform',hit};return;}doc.deselect();}
@@ -913,7 +914,7 @@ const actions={
   'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
-  'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
+  'invert-selection':()=>search('Invert selection',doc.invertSelectionSteps()),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
   crop:()=>{doc.crop();fit();},resize:resizeDialog,
   'rotate-menu':e=>showMenu('rotate',e.currentTarget||e.target.closest('button')),'flip-menu':e=>showMenu('flip',e.currentTarget||e.target.closest('button')),
   'rotate-right':()=>doc.rotate(90),'rotate-left':()=>doc.rotate(-90),'rotate-180':()=>doc.rotate(180),

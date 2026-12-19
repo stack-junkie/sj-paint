@@ -3,7 +3,8 @@
 // Tools are driven with pointer events, commands through paintApp.actions, menus and dialogs. Document methods stand in only where no
 // action exists (recovery copy). Every entry starts from a new document with the same content, so one entry cannot slow the next.
 // Per entry: ms = until the result shows (two animation frames after the work settles), block = the longest block of the main thread
-// (the larger of the longest task and the largest gap between frames, less one frame), and for drags the median and 95th percentile frame.
+// (the larger of the longest task and the largest gap between frames, less one frame), progress = how long a progress message was on screen,
+// which holds a command to the limit for block and not to the one for ms, and for drags the median and 95th percentile frame.
 // A miss is measured again twice and judged on the medians. --check exits with 1 when something misses. --profile prints, for each miss,
 // the functions that took the main thread's time (a V8 CPU profile over CDP).
 import { chromium } from 'playwright-core';
@@ -81,7 +82,7 @@ function installSweep(config) {
     let gap = 0; const marks = [start, ...ticks.filter(t => t >= start)];
     for (let i = 1; i < marks.length; i++) gap = Math.max(gap, marks[i] - marks[i - 1]);
     const longest = Math.max(0, ...longtasks.filter(t => t.start + t.dur >= start && t.start <= end).map(t => t.dur));
-    return { ms: end - start, longtask: longest, gap, block: Math.max(longest, gap - 16.7), error: failure, pageErrors: S.errors.slice(errors), ...Object.fromEntries(['down', 'up', 'fMed', 'fP95', 'open', 'bytes'].filter(key => typeof extra?.[key] === 'number').map(key => [key, extra[key]])) };
+    return { ms: end - start, longtask: longest, gap, block: Math.max(longest, gap - 16.7), error: failure, pageErrors: S.errors.slice(errors), ...Object.fromEntries(['down', 'up', 'fMed', 'fP95', 'open', 'bytes', 'progress'].filter(key => typeof extra?.[key] === 'number').map(key => [key, extra[key]])) };
   }
 
   const act = (name, ...args) => { S.used.add(name); return paint().actions[name](...args); };
@@ -161,8 +162,15 @@ function installSweep(config) {
     return { down, ...stats(times), up };
   }
   async function tap(x, y) {
-    let at = performance.now(); send('pointerdown', x, y); await settle(); const down = performance.now() - at;
-    at = performance.now(); send('pointerup', x, y); await settle(); return { down, up: performance.now() - at };
+    let at = performance.now(); send('pointerdown', x, y); const progress = await searched(); await settle(); const down = performance.now() - at;
+    at = performance.now(); send('pointerup', x, y); await settle(); return { down, up: performance.now() - at, progress };
+  }
+  /** Wait for a search of a large picture to end. Returns how long its progress message was on screen, or undefined when it was not seen. */
+  async function searched() {
+    if (!$('.search-progress')) return undefined;
+    let shown;
+    while ($('.search-progress')) { if (getComputedStyle($('.search-progress')).opacity !== '0') shown ??= performance.now(); await frame(); }
+    return shown && performance.now() - shown;
   }
   /** One value per frame, for sliders and scrolling. */
   async function perFrame(count, change) {
@@ -250,7 +258,7 @@ function installSweep(config) {
   add('select-lasso', 'select', 'drag', { tool: 'lasso' }, async () => drag(route(40, .3, .7, .25)));
   add('select-all', 'select', 'quick', {}, async () => act('select-all'));
   add('deselect', 'select', 'quick', { prep: async () => { act('select-all'); await settle(); } }, async () => act('deselect'));
-  add('invert-selection', 'select', 'quick', { prep: liftPrep }, async () => act('invert-selection'));
+  add('invert-selection', 'select', 'quick', { prep: liftPrep }, async () => { const done = act('invert-selection'), progress = await searched(); await done; return { progress }; });
   add('delete-selection', 'select', 'quick', { prep: liftPrep }, async () => act('delete-selection'));
   add('transparent-selection', 'select', 'quick', { prep: liftPrep }, async () => act('transparent-selection'));
   add('crop', 'select', 'block', { prep: liftPrep }, async () => act('crop'));
@@ -381,13 +389,15 @@ function installSweep(config) {
 }
 
 const median = values => { const sorted = values.filter(Number.isFinite).sort((a, b) => a - b); return sorted.length ? sorted[sorted.length >> 1] : undefined; };
-const METRICS = ['ms', 'block', 'longtask', 'gap', 'down', 'fMed', 'fP95', 'up', 'open'];
+const METRICS = ['ms', 'block', 'longtask', 'gap', 'down', 'fMed', 'fP95', 'up', 'open', 'progress'];
 /** The targets an entry's numbers are held to. */
 function verdict(row) {
   const misses = [];
   const check = (what, value, limit) => { if (value !== undefined && value > limit) misses.push({ what, value, limit, ratio: value / limit }); };
   if (row.error) return [{ what: `error: ${row.error}`, value: 0, limit: 1, ratio: 99 }];
   if (row.kind === 'drag') { check('pen down', row.down, T.down); check('frame median', row.fMed, T.frame); check('frame p95', row.fP95, T.p95); check('pen up', row.up, T.quick); check('block', row.block, T.block); }
+  // With a progress message a command may take longer, as long as the window responds.
+  else if (row.progress !== undefined) check('block', row.block, T.block);
   else if (row.kind === 'tap') check('click until result', row.down ?? row.ms, T.quick);
   else if (row.kind === 'block') check('block', row.block, T.block);
   else check('time', row.ms, T.quick);
@@ -440,13 +450,13 @@ try {
   misses.sort((a, b) => b.worst - a.worst);
   const known = misses.filter(item => item.row.known), real = misses.filter(item => !item.row.known);
   console.log(`${width} x ${height} (${large ? 'large' : 'ordinary'}), ${layers} layers, ${selected.length} entries in ${seconds} s. Times in ms. Targets: frame ${T.frame}/${T.p95}, pen down ${T.down}, quick ${T.quick}, block ${T.block}.`);
-  const describe = ({ row, list }) => `${row.name} [${row.group}] ${list.map(m => `${m.what} ${fmt(m.value)} > ${m.limit}`).join(', ')} | ms ${fmt(row.ms)} block ${fmt(row.block)} (task ${fmt(row.longtask)}, gap ${fmt(row.gap)})${row.fMed !== undefined ? ` frame ${fmt(row.fMed)}/${fmt(row.fP95)}` : ''}${row.down !== undefined ? ` down ${fmt(row.down)} up ${fmt(row.up)}` : ''}${row.open !== undefined ? ` open ${fmt(row.open)}` : ''}${row.pageErrors?.length ? ` PAGE ERRORS ${row.pageErrors.join('; ')}` : ''}${row.runs ? ' (median of 3)' : ''}`;
+  const describe = ({ row, list }) => `${row.name} [${row.group}] ${list.map(m => `${m.what} ${fmt(m.value)} > ${m.limit}`).join(', ')} | ms ${fmt(row.ms)} block ${fmt(row.block)} (task ${fmt(row.longtask)}, gap ${fmt(row.gap)})${row.fMed !== undefined ? ` frame ${fmt(row.fMed)}/${fmt(row.fP95)}` : ''}${row.down !== undefined ? ` down ${fmt(row.down)} up ${fmt(row.up)}` : ''}${row.open !== undefined ? ` open ${fmt(row.open)}` : ''}${row.progress !== undefined ? ` progress message for ${fmt(row.progress)}` : ''}${row.pageErrors?.length ? ` PAGE ERRORS ${row.pageErrors.join('; ')}` : ''}${row.runs ? ' (median of 3)' : ''}`;
   console.log(`\nMISSES (${real.length}), worst first:`); real.forEach(item => console.log('  ' + describe(item)));
   console.log(`\nKNOWN AND BEING FIXED (${known.length}):`); known.forEach(item => console.log('  ' + describe(item)));
   const warm = rows.filter(r => r.first && verdict(r.first).length && !verdict(r).length);
   if (warm.length) console.log(`\nMissed on the first run only (warm-up): ${warm.map(r => r.name).join(', ')}`);
   console.log('\nALL ENTRIES:');
-  console.table(Object.fromEntries(rows.map(r => [r.name, { group: r.group, ms: fmt(r.ms), block: fmt(r.block), task: fmt(r.longtask), gap: fmt(r.gap), down: fmt(r.down), fMed: fmt(r.fMed), fP95: fmt(r.fP95), up: fmt(r.up), open: fmt(r.open), MB: r.bytes ? Math.round(r.bytes / 104857.6) / 10 : '', ok: r.error ? 'ERROR' : verdict(r).length ? (r.known ? 'known' : 'MISS') : 'ok' }])));
+  console.table(Object.fromEntries(rows.map(r => [r.name, { group: r.group, ms: fmt(r.ms), block: fmt(r.block), task: fmt(r.longtask), gap: fmt(r.gap), down: fmt(r.down), fMed: fmt(r.fMed), fP95: fmt(r.fP95), up: fmt(r.up), open: fmt(r.open), progress: fmt(r.progress), MB: r.bytes ? Math.round(r.bytes / 104857.6) / 10 : '', ok: r.error ? 'ERROR' : verdict(r).length ? (r.known ? 'known' : 'MISS') : 'ok' }])));
   const errors = rows.filter(r => r.error); if (errors.length) { console.log('\nERRORS:'); errors.forEach(r => console.log(`  ${r.name}: ${r.error}`)); }
   const withPageErrors = rows.filter(r => r.pageErrors?.length); if (withPageErrors.length) { console.log('\nPAGE ERRORS:'); withPageErrors.forEach(r => console.log(`  ${r.name}: ${r.pageErrors.join('; ')}`)); }
   if (!only.length) {
