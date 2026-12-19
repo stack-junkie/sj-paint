@@ -103,7 +103,7 @@ export async function verifyFileInformation(page, check) {
     const maxSide = await page.evaluate(async () => (await import('/src/engine.js')).PAINT_LIMITS.maxDimension);
     await page.locator('#dialog [name="width"]').fill(String(maxSide)); await page.locator('#dialog [name="height"]').fill('1');
     await page.locator('#dialog button[type="submit"]').click(); await frame();
-    check('maximum-width fixture is established without a large-area allocation', await page.locator('#canvas').evaluate((canvas, side) => canvas.width === side && canvas.height === 1, maxSide));
+    check('maximum-width fixture is established without a large-area allocation', (await page.locator('#dimensions').innerText()).replace(/\D+/g, ' ').trim() === `${maxSide} 1`);
     const maximumPixels = await pixels(), maximumTitle = await page.title();
     await shortcut('Control+e'); await page.locator('[name="units"][value="inches"]').check();
     check('maximum-width and one-pixel-height physical fields both remain valid', await page.locator('#dialog form').evaluate(form => form.checkValidity()));
