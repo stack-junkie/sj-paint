@@ -78,8 +78,14 @@ export async function verifyFillSpeed(page, check) {
 
       counts.outline = (counts.outline ?? 0) + 1;
       for (const mask of [old, seeds, Uint8Array.from(old, v => v * pick([1, 2, 255]))]) {
-        const t = ref.traceOutlineOld(mask, w, h), n = traceMask(mask, w, h);
-        if (!same(t.edge, n.edge) || !same(t.area, n.area)) fail('outline', label);
+        const t = ref.traceOutlineOld(mask, w, h), flat = [], area = [];
+        traceMask(mask, w, h, (...piece) => flat.push(piece), (x, y, length) => area.push(x, y, length, 1));
+        // Horizontal pieces and runs come in the old order. Vertical pieces may come in another, and the stroke is the same.
+        const pieces = list => { const out = []; for (let i = 0; i < list.length; i += 4) out.push(list.slice(i, i + 4)); return out; };
+        const order = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3], horizontal = piece => piece[1] === piece[3];
+        const oldPieces = pieces(t.edge);
+        const upright = list => JSON.stringify(list.filter(piece => !horizontal(piece)).sort(order));
+        if (!same(t.area, area) || JSON.stringify(oldPieces.filter(horizontal)) !== JSON.stringify(flat.filter(horizontal)) || upright(oldPieces) !== upright(flat)) fail('outline', label);
       }
     }
     // The document's magic wand, fill and invert selection against the same steps made with the old functions.

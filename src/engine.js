@@ -334,11 +334,13 @@ export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous
  * The test of matchRegion as a function of a pixel index. Looks at the colors only when a pixel differs from the last one it was asked about,
  * and fully transparent pixels match each other whatever color they hold.
  */
-export function colorTest(data, words, x, y, width, tolerance, allowed = null) {
+export function colorTest(data, words, x, y, width, tolerance, allowed = null, remember = false) {
   const limit = Math.max(0, Math.min(255, tolerance)), seed = y * width + x, wanted = words[seed];
   const [red, green, blue, alpha] = data.subarray(seed * 4, seed * 4 + 4), exact = limit < 1 && alpha > 0;
   let last = wanted, same = true;
-  return pixel => {
+  // Where pixels rarely repeat a color and are asked about again from the next row, each answer is kept.
+  const known = remember && !exact ? new Uint8Array(words.length) : null;
+  const test = pixel => {
     const word = words[pixel];
     if (word !== last) {
       last = word;
@@ -352,6 +354,13 @@ export function colorTest(data, words, x, y, width, tolerance, allowed = null) {
     }
     return same && (!allowed || allowed[pixel] !== 0);
   };
+  return known ? pixel => {
+    const was = known[pixel];
+    if (was) return was === 1;
+    const answer = test(pixel);
+    known[pixel] = answer ? 1 : 2;
+    return answer;
+  } : test;
 }
 const BAND = 64;
 /**
@@ -377,7 +386,7 @@ export function pixelWords(data, count) {
 export function findRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null, ready = null) {
   const count = width * height, seed = y * width + x, mask = new Uint8Array(count);
   ready?.(y);
-  const words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed);
+  const words = pixelWords(data, count), fits = colorTest(data, words, x, y, width, tolerance, allowed, contiguous);
   if (!contiguous) {
     // Without `allowed`, pixels of one color are asked about once.
     if (allowed) { for (let pixel = 0; pixel < count; pixel++) if (fits(pixel)) mask[pixel] = 1; }
@@ -1409,20 +1418,38 @@ export class PaintDocument extends EventTarget {
     }, { selection: selectionTarget, paint: !selectionTarget });
   }
 
-  /** Like editPixels for an edit that changes only pixels inside `area` ({x, y, width, height}). `callback` gets an ImageData of that area alone. */
-  editArea(label, area, callback) {
-    if (typeof callback !== 'function') throw new TypeError('A pixel edit requires a callback.');
-    const selected = this.selection, canvas = selected?.canvas ?? this.activeLayer.canvas;
-    const x = Math.max(0, Math.floor(area.x)), y = Math.max(0, Math.floor(area.y));
-    const box = { x, y, width: Math.min(canvas.width, Math.ceil(area.x + area.width)) - x, height: Math.min(canvas.height, Math.ceil(area.y + area.height)) - y };
-    if (box.width <= 0 || box.height <= 0) return;
+  /**
+   * Set the pixels of the active layer that a document-sized mask marks inside `area` ({x, y, width, height}) to one color, as one edit.
+   * Reads and writes only the pixels that change. A floating selection is put down first.
+   */
+  fillMask(label, mask, area, [red, green, blue, alpha]) {
+    const word = new Uint32Array(Uint8Array.of(red, green, blue, alpha).buffer)[0];
     this._edit(label, () => {
-      const image = context(canvas).getImageData(box.x, box.y, box.width, box.height);
-      callback(image);
-      const edited = selected ? copy(canvas) : this._writable(this.activeLayer, 'canvas', box);
-      context(edited).putImageData(image, box.x, box.y);
-      if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
-    }, { selection: Boolean(selected), paint: !selected });
+      this._stampSelection();
+      const canvas = this.activeLayer.canvas, { width } = canvas;
+      const x = Math.max(0, Math.floor(area.x)), y = Math.max(0, Math.floor(area.y));
+      const box = { x, y, width: Math.min(width, Math.ceil(area.x + area.width)) - x, height: Math.min(canvas.height, Math.ceil(area.y + area.height)) - y };
+      if (box.width <= 0 || box.height <= 0) return;
+      const image = context(canvas).getImageData(box.x, box.y, box.width, box.height), words = new Uint32Array(image.data.buffer);
+      let x0 = box.width, x1 = -1, y0 = -1, y1 = -1;
+      for (let row = 0; row < box.height; row++) {
+        let first = -1, last = -1;
+        for (let column = 0, pixel = (box.y + row) * width + box.x, at = row * box.width; column < box.width; column++, pixel++, at++) {
+          if (!mask[pixel] || words[at] === word) continue;
+          words[at] = word;
+          if (first < 0) first = column;
+          last = column;
+        }
+        if (first < 0) continue;
+        if (first < x0) x0 = first;
+        if (last > x1) x1 = last;
+        if (y0 < 0) y0 = row;
+        y1 = row;
+      }
+      if (y0 < 0) return;
+      const changed = { x: box.x + x0, y: box.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+      context(this._writable(this.activeLayer, 'canvas', changed, { exact: true })).putImageData(image, box.x, box.y, x0, y0, changed.width, changed.height);
+    }, { paint: true });
   }
 
   addLayer(name) {
