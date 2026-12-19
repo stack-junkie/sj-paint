@@ -47,6 +47,9 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   return [w, h];
 }
 
+// A canvas for a surface that is drawn again in every frame of a drag. The browser keeps it where drawing is fastest, on the
+// graphics card when there is one. Never draw one onto a surface from `createCanvas`: that moves the target there as well.
+const createFrameCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
 export function createCanvas(width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -228,9 +231,12 @@ function sameSavedContent(a, b, differing, settled) {
     const left = known(layer.canvas, first), right = known(other.canvas, second);
     if (left && left === right) return true;
     if (layer.canvas === other.canvas && first?.canvas === second?.canvas && samePlace(first.transform, second.transform)) return true;
+    const reach = union(first && selectionReach(first, a), second && selectionReach(second, b));
+    // This stops at the first difference, so it comes before the search through the whole layer.
+    if (!sameWithSelections([layer.canvas, first], [other.canvas, second], reach)) return false;
     // Where no selection draws, a saved pixel is the layer's own, so one difference there is an answer.
-    const reach = union(first && selectionReach(first, a), second && selectionReach(second, b)), own = differing(layer.canvas, other.canvas);
-    return (!own || contains(reach, own)) && sameWithSelections([layer.canvas, first], [other.canvas, second], reach);
+    const own = differing(layer.canvas, other.canvas);
+    return !own || contains(reach, own);
   });
 }
 /** The part of the document a selection may draw on, with a margin for smoothed edges. */
@@ -617,7 +623,8 @@ export class PaintDocument extends EventTarget {
       this._editEpoch++;
       if (ownTransaction) this.commit();
       else {
-        if (this._selectionSession) this._refreshSelectionRevision(this._transaction.before);
+        if (this._transaction.selectionGesture) this._noteDrag();
+        else if (this._selectionSession) this._refreshSelectionRevision(this._transaction.before);
         this._changed();
       }
       if (selection && this._selectionSession && (finishSelection || !this.selection)) this.commitSelection();
@@ -656,8 +663,18 @@ export class PaintDocument extends EventTarget {
     if (!session) return;
     session.changed = !this._sameSaved(session.before);
     if (!session.changed) this._revision = session.before.revision;
-    else if (!this._sameSaved(before)) this._revision = this._nextRevision++;
+    else this._revision = this._sameSaved(before) ? before.revision : this._nextRevision++;
     if (this._transaction) this._transaction.selectionUpdated = true;
+  }
+  /**
+   * A frame of a drag takes the selection as changed whenever it is away from where the drag began. Comparing pixels is too
+   * slow for every frame, so `commit` does that once, at the end.
+   */
+  _noteDrag() {
+    const { before, selectionGesture: { source, changed } } = this._transaction, session = this._selectionSession;
+    const away = this.selection?.canvas !== source.canvas || !samePlace(source.transform, this.selection.transform);
+    if (session) session.changed = changed || away;
+    this._revision = away ? this._nextRevision++ : before.revision;
   }
   /** The whole pixels of the document that a { left, top, right, bottom } box touches. */
   _pixelRect({ left, top, right, bottom }) {
@@ -885,9 +902,11 @@ export class PaintDocument extends EventTarget {
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
+   * `drag` is a caller-owned object that keeps the surfaces of one `selectionDrag` from frame to frame. `count` renders
+   * only that many of the lowest layers.
    * Returns the canvas pixels drawn as { x, y, width, height }, or null when the region is out of sight.
    */
-  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null } = {}) {
+  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null, drag = null, count = this.layers.length } = {}) {
     if (layerPreview && typeof layerPreview.paint !== 'function') throw new TypeError('A layer preview requires a paint callback.');
     const { x, y, width, height, scale } = part ?? { x: 0, y: 0, width: this.width, height: this.height, scale: 1 };
     let drawn = { x: 0, y: 0, width, height };
@@ -902,7 +921,8 @@ export class PaintDocument extends EventTarget {
     const limit = target => { if (region) { target.beginPath(); target.rect(drawn.x, drawn.y, drawn.width, drawn.height); target.clip(); } };
     // Makes a target take document coordinates.
     const place = target => target.setTransform(scale, 0, 0, scale, -x, -y);
-    const still = part && this._transaction?.selectionGesture ? this._stillSurfaces(part, place) : null;
+    const still = part && drag ? this._stillSurfaces(drag, part, place) : null;
+    const frameCanvas = part ? createCanvas : createFrameCanvas;
     const paintReduced = (target, surface, draw) => {
       place(target);
       if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
@@ -926,7 +946,14 @@ export class PaintDocument extends EventTarget {
         ctx.fillStyle = this.background;
         ctx.fillRect(0, 0, width, height);
       }
-      for (const layer of this.layers) {
+      let first = 0;
+      const moving = drag && count === this.layers.length ? this.layers.findIndex(layer => layer.id === this.selection?.layerId) : 0;
+      if (moving > 1) {
+        // What lies below the dragged selection is the same in every frame.
+        if (!drag.below) this.renderTo((drag.below = frameCanvas(width, height)).getContext('2d'), { part, drag, count: moving });
+        ctx.drawImage(drag.below, 0, 0); first = moving;
+      }
+      for (const layer of this.layers.slice(first, count)) {
         if ((onlyActive && layer.id !== this.activeLayerId) || !this.layerShown(layer)) continue;
         ctx.globalAlpha = this.layerOpacity(layer);
         // A layer shown alone has nothing below it to blend with.
@@ -940,26 +967,32 @@ export class PaintDocument extends EventTarget {
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
           // Share one scratch surface between selections and pending shape previews.
-          if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
+          if (drag) drag.scratch ??= frameCanvas(width, height);
+          else if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
             this._compositeScratch = createCanvas(width, height);
           }
-          const combined = this._compositeScratch;
-          const scratch = context(combined);
+          const combined = drag ? drag.scratch : this._compositeScratch;
+          const scratch = combined.getContext('2d');
           scratch.save();
           try {
             scratch.resetTransform();
-            // Clipping a rotated selection changes how its edges are smoothed, so temporary content is drawn whole.
-            if (!selection && !preview) limit(scratch);
+            // Clipping a rotated selection changes how its edges are smoothed, so temporary content is drawn whole. Where the
+            // canvas holds part of the document, its sides clip the selection already, and a drag may clip it further.
+            const wholly = preview || selection && !(part && drag);
+            if (wholly) scratch.save();
+            limit(scratch);
             scratch.globalAlpha = 1;
             scratch.globalCompositeOperation = 'source-over';
             scratch.clearRect(0, 0, width, height);
             paintSurface(scratch, layer.canvas);
+            if (wholly) scratch.restore();
             if (selection) {
               const source = still ? still.lighter(selection, scale) : selection;
               paintReduced(scratch, source.canvas, to => paintSelection(to, source));
             }
             place(scratch);
             if (preview) preview.paint(scratch);
+            if (wholly) { scratch.resetTransform(); limit(scratch); }
             scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
             if (lockBase) paintSurface(scratch, lockBase);
             if (clipBase) paintSurface(scratch, clipBase.canvas);
@@ -976,15 +1009,11 @@ export class PaintDocument extends EventTarget {
     } finally { ctx.restore(); }
     return drawn;
   }
-  /**
-   * A dragged selection changes nothing but its own transform, so each layer is brought to the size of the display once
-   * for the whole drag. Any other edit changes the epoch, and the copies are made again.
-   */
-  _stillSurfaces({ x, y, width, height, scale }, place) {
-    const gesture = this._transaction.selectionGesture, key = [x, y, width, height, scale].join();
-    if (gesture.still?.key === key && gesture.still.epoch === this._editEpoch) return gesture.still;
+  /** Each layer, and the dragged selection, brought to the size of the display once for the whole drag. */
+  _stillSurfaces(drag, { width, height }, place) {
+    if (drag.still) return drag.still;
     const copies = new Map(), made = (id, make) => copies.get(id) ?? copies.set(id, make()).get(id);
-    return gesture.still = { key, epoch: this._editEpoch,
+    return drag.still = {
       shown: surface => made(surface, () => {
         const canvas = createCanvas(width, height);
         place(context(canvas)); drawReduced(context(canvas), surface, surface.width, surface.height);
@@ -1706,21 +1735,37 @@ export class PaintDocument extends EventTarget {
     if (next.transform.every((value, index) => value === this.selection.transform[index])) return;
     this._edit(label, () => { this.selection = next; }, { selection: true });
   }
+  /**
+   * While a selection is dragged, an object that stays the same for as long as nothing changes but the place, size and
+   * angle of that selection. Null at any other time.
+   */
+  get selectionDrag() {
+    const gesture = this._transaction?.selectionGesture;
+    if (!gesture || !this.selection) return null;
+    if (gesture.epoch !== this._editEpoch) { gesture.epoch = this._editEpoch; gesture.steady = {}; }
+    return gesture.steady;
+  }
+  /** The part of the document the floating selection may draw on, as { left, top, right, bottom }. */
+  get selectionReach() {
+    if (!this.selection) return null;
+    const { x, y, width, height } = selectionReach(this.selection, this);
+    return { left: x, top: y, right: x + width, bottom: y + height };
+  }
   beginSelectionTransform(hit, point) {
     if (!this.selection || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite) ||
       !hit || !['move', 'resize', 'rotate'].includes(hit.kind) ||
       (hit.kind === 'resize' && (!Number.isInteger(hit.index) || hit.index < 0 || hit.index > 7))) return false;
     if (this._transaction) return false;
     this._open('Transform selection');
-    this._transaction.selectionGesture = { hit: { ...hit }, start: [...point], source: this.selection };
+    this._transaction.selectionGesture = { hit: { ...hit }, start: [...point], source: this.selection, changed: this._selectionSession?.changed };
     return true;
   }
   updateSelectionTransform(point) {
     const gesture = this._transaction?.selectionGesture;
     if (!gesture || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) return;
-    const still = gesture.still?.epoch === this._editEpoch ? gesture.still : null;
+    const steady = gesture.epoch === this._editEpoch;
     this._setSelectionTransform(gestureTransform(gesture.source, gesture.hit, gesture.start, point));
-    if (still) still.epoch = this._editEpoch;
+    if (steady) gesture.epoch = this._editEpoch;
   }
   translateSelection(dx, dy) {
     if (!this.selection || !Number.isFinite(dx) || !Number.isFinite(dy)) return;

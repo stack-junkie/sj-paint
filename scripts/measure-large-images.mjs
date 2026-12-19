@@ -1,8 +1,10 @@
 // Times pasting, moving, undoing, drawing on and saving a large picture in the real editor, headless, and reports its memory.
 // node scripts/measure-large-images.mjs [--size 5000x4000] [--layers 1] [--noise]
 // The picture is pasted into a new drawing that then gets the extra layers. --noise makes it a hard one to compress.
-// Moving is measured at fit zoom and at 100%. The pencil draws on a new picture of the same size, at both zooms, at the end.
-// A frame is the middle time between two frames of a drag that gets one pointer move a frame.
+// Moving the paste is measured at fit zoom and at 100%. Then the picture is opened again, and all of its pixels are selected
+// and moved, resized and rotated at both zooms, followed by a small part of them. At the end the pencil draws on
+// a new picture of the same size, at both zooms. A frame is the middle time between two frames of a drag that gets one pointer
+// move a frame. For the selection drags, first is the first frame, p95 is the 95th percentile and drop deselects.
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -53,21 +55,22 @@ try {
     const overlay = document.querySelector('#overlay');
     overlay.setPointerCapture = overlay.releasePointerCapture = () => {}; overlay.hasPointerCapture = () => false;
     window.measure = {
+      blob,
       frame: () => new Promise(requestAnimationFrame),
       async settled() { await this.frame(); await this.frame(); },
       async time(work) { const at = performance.now(); await work(); await this.settled(); return Math.round(performance.now() - at); },
-      send(type, x, y) { const { state } = paintApp, r = document.querySelector('#stage').getBoundingClientRect(); overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x * state.zoom, clientY: r.top + y * state.zoom })); },
+      send(type, x, y, target = overlay) { const { state } = paintApp, r = document.querySelector('#stage').getBoundingClientRect(); target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x * state.zoom, clientY: r.top + y * state.zoom })); },
       async zoom(to) {
         const viewport = document.querySelector('#viewport');
         if (to === 'fit') paintApp.actions.fit(); else paintApp.setZoom(to);
         await this.settled(); viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2; viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2; await this.settled();
       },
-      async drag(from, to, steps) {
+      async drag(from, to, steps, grip) {
         await this.settled();
-        const down = await this.time(() => this.send('pointerdown', ...from)), frames = [];
+        const down = await this.time(() => this.send('pointerdown', ...from, grip)), frames = [];
         for (let i = 1; i <= steps; i++) frames.push(await (async () => { const at = performance.now(); this.send('pointermove', from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps); await this.frame(); return performance.now() - at; })());
-        const up = await this.time(() => this.send('pointerup', ...to)); frames.sort((a, b) => a - b);
-        return { down, frame: Math.round(frames[steps >> 1]), up };
+        const up = await this.time(() => this.send('pointerup', ...to)), first = Math.round(frames[0]); frames.sort((a, b) => a - b);
+        return { down, first, frame: Math.round(frames[steps >> 1]), p95: Math.round(frames[Math.ceil(steps * .95) - 1]), up };
       },
     };
   }, { width, height, noise });
@@ -108,8 +111,24 @@ try {
     return out;
   }, { width, height, layers }));
   memory.drawn = await usage();
+  const drags = await page.evaluate(async layers => {
+    const rows = {}, { doc, state } = paintApp, image = await createImageBitmap(measure.blob), { width, height } = image;
+    doc.newDocument(width, height); doc.activeLayer.canvas.getContext('2d').drawImage(image, 0, 0); image.close();
+    while (doc.layers.length < layers) doc.addLayer();
+    doc.selectLayer(doc.layers[0].id); state.tool = 'select';
+    for (const [what, size, kinds] of [['all', [width, height], ['move', 'resize', 'rotate']], ['400 x 300', [400, 300], ['move']]]) for (const kind of kinds) for (const zoom of ['fit', 1]) {
+      await measure.zoom(zoom);
+      const select = await measure.time(() => doc.selectRect((width - size[0]) / 2, (height - size[1]) / 2, ...size));
+      const { center, handles, rotationHandle } = doc.getSelectionGeometry({ zoom: state.zoom }), from = kind === 'move' ? center : kind === 'resize' ? handles[4] : rotationHandle;
+      const drag = await measure.drag(from, [from[0] + (kind === 'resize' ? -300 : 300), from[1] + (kind === 'resize' ? -200 : 200)], 30, kind === 'rotate' ? document.querySelector('#selection-rotation') : undefined);
+      const drop = await measure.time(() => doc.commitSelection()), undo = await measure.time(() => doc.undo());
+      rows[`${kind} ${what}, ${zoom === 1 ? '100%' : zoom}`] = { select, ...drag, drop, undo };
+    }
+    return rows;
+  }, layers);
   console.log(`${width} x ${height}, ${layers} layers. Times in ms, memory in MB.`);
   console.table(times);
+  console.log('Dragging a selection of existing pixels'); console.table(drags);
   console.table(Object.fromEntries(Object.entries(memory).map(([key, { now, peak }]) => [key, { now, peak }])));
   console.log(`Processor use while idle, percent of one core: ${idleEmpty} empty, ${idleFull} with the picture`);
 } catch (error) { console.error(error.message); process.exitCode = 1; } finally { await browser.close(); await server.close(); }
