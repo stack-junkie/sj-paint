@@ -308,13 +308,17 @@ function checkPngDimensions(url, width, height) {
   }
 }
 
-function imageFromURL(url) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('A project layer contains an unreadable PNG.'));
-    image.src = url;
-  });
+/**
+ * Decode a base64 PNG data URL to a bitmap. The caller closes it, which frees the decoded pixels at once. An image element
+ * leaves them in the browser's image cache, which kept growing by a decoded layer per project opened.
+ */
+async function imageFromURL(url) {
+  const start = url.indexOf(',') + 1;
+  try {
+    const text = atob(url.slice(start)), bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  } catch { throw new Error('A project layer contains an unreadable PNG.'); }
 }
 
 /**
@@ -1931,20 +1935,19 @@ export class PaintDocument extends EventTarget {
       }
     }
     // Decode sequentially, and publish the new document only after every layer is valid.
-    for (const layer of data.layers) {
-      const image = await imageFromURL(layer.png);
-      ensureCurrent();
-      if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error('Project layer dimensions do not match the document.');
-      const canvas = createCanvas(width, height);
-      context(canvas).drawImage(image, 0, 0);
-      let mask = null;
-      if (layer.mask !== undefined) {
-        const picture = await imageFromURL(layer.mask);
+    const decode = async (url, message) => {
+      const image = await imageFromURL(url);
+      try {
         ensureCurrent();
-        if (picture.naturalWidth !== width || picture.naturalHeight !== height) throw new Error('Project layer mask dimensions do not match the document.');
-        mask = createCanvas(width, height);
-        context(mask).drawImage(picture, 0, 0);
-      }
+        if (image.width !== width || image.height !== height) throw new Error(message);
+        const canvas = createCanvas(width, height);
+        context(canvas).drawImage(image, 0, 0);
+        return canvas;
+      } finally { image.close(); }
+    };
+    for (const layer of data.layers) {
+      const canvas = await decode(layer.png, 'Project layer dimensions do not match the document.');
+      const mask = layer.mask === undefined ? null : await decode(layer.mask, 'Project layer mask dimensions do not match the document.');
       layers.push({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, group: layer.group ?? null, mask, canvas });
     }
     ensureCurrent();
