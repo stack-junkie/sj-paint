@@ -18,12 +18,20 @@ test('Windows physical size is exact at 100, 125, 150 and 200 percent', async ()
   }
 });
 
-test('Windows query starts no process and reports no pending work', async () => {
-  const owner = windows(1707, 1067, 1.5);
-  assert.equal(owner.active, false);
-  await owner.load();
-  assert.equal(owner.active, false);
-  await owner.cancel();
+// These physical sizes share their DIP size with a more even size, so the DIP size alone cannot tell them apart.
+const ambiguous = { '2.25 1366x768': '1368x768', '2.5 1680x1050': '1680x1048', '3 1366x768': '1368x768', '3 1680x1050': '1680x1048', '3.5 1366x768': '1368x768', '3.5 1680x1050': '1680x1048' };
+
+test('Windows physical size is exact for common sizes at every common scale', async () => {
+  const sizes = [[1280,720],[1366,768],[1440,900],[1600,900],[1680,1050],[1920,1080],[1920,1200],[2256,1504],[2560,1440],[2560,1600],[2736,1824],[2880,1920],[3000,2000],[3440,1440],[3840,2160],[5120,2880]];
+  for (const scale of [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5]) {
+    for (const [width, height] of sizes) {
+      // Chromium: Display bounds are ScaleToEnclosingRect(physical, 1 / scale).
+      const dip = value => Math.ceil(value / scale - 1e-9);
+      const metrics = await windows(dip(width), dip(height), scale).load();
+      const key = `${scale} ${width}x${height}`;
+      assert.equal(`${metrics.width}x${metrics.height}`, ambiguous[key] ?? `${width}x${height}`, key);
+    }
+  }
 });
 
 test('invalid display values fail closed', async () => {

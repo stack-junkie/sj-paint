@@ -5,12 +5,25 @@ function validateMetrics(value) {
   return { width: value.width, height: value.height };
 }
 
-// Display.size is in DIPs, rounded up from the physical size (Chromium encloses
-// the physical rect), so the physical size is the largest whole number of pixels
-// that still rounds up to it. screen.dipToScreenRect rounds the other way and
-// returns 2561x1601 for a 2560x1600 display at 150%.
+// Chromium builds Display bounds from the physical monitor rect with
+// gfx::ScaleToEnclosingRect(screen_rect, 1 / scale) in ui/display/win/screen_win.cc
+// (CreateDisplayFromDisplayInfo), so the DIP size D is ceil(W / s) and W lies in
+// ((D - 1) * s, D * s]. At scales above 1 that range can hold several whole
+// numbers. Screen sizes are even, so take the candidate divisible by the highest
+// power of two (the largest wins a tie). screen.dipToScreenRect is not used: it
+// rounds the DIP size to 2561x1601 for a 2560x1600 display at 150%.
 function physicalExtent(dip, scale) {
-  return Math.floor(dip * scale + 1e-6);
+  if (!Number.isSafeInteger(dip) || dip <= 0) return 0;
+  const epsilon = 1e-4;
+  const low = Math.floor((dip - 1) * scale + epsilon) + 1;
+  const high = Math.floor(dip * scale + epsilon);
+  let best = high, bestPower = -1;
+  for (let candidate = high; candidate >= low; candidate--) {
+    let power = 0;
+    while (candidate % (2 ** (power + 1)) === 0) power++;
+    if (power > bestPower) { best = candidate; bestPower = power; }
+  }
+  return best;
 }
 
 function createDisplayMetrics({ platform = process.platform, getPrimaryDisplay } = {}) {
@@ -25,7 +38,7 @@ function createDisplayMetrics({ platform = process.platform, getPrimaryDisplay }
     }
     return { ...validateMetrics({ width: physicalExtent(display.size?.width, scaleFactor), height: physicalExtent(display.size?.height, scaleFactor) }), source: 'windows-primary-pixels' };
   }
-  return { load, active: false, cancel: () => Promise.resolve() };
+  return { load };
 }
 
 module.exports = { createDisplayMetrics, validateMetrics };
