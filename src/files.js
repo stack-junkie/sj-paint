@@ -1,6 +1,7 @@
 import { memoryError } from './canvas-memory.js';
 import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
 import { LARGE_PIXELS } from './brushes.js';
+import { checkProject } from './project-check.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint, writePaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
@@ -12,8 +13,8 @@ import { normalizeResolution, readImageResolution, writeImageResolution, resolut
 // Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
 const MAX_BYTES = PAINT_LIMITS.maxFileBytes;
 const MAX_PROJECT_TEXT = PAINT_LIMITS.maxEncodedProjectBytes;
-// SVG is plain text drawn from shapes, so it keeps a smaller limit of its own. The desktop process holds the same number.
-const MAX_SVG_BYTES = 64 * 1024 * 1024;
+// SVG is plain text drawn from shapes, so it keeps a smaller limit of its own.
+const MAX_SVG_BYTES = PROJECT.limits.maxTextBytes;
 const MAX_SIDE = PAINT_LIMITS.maxDimension;
 const MAX_PIXELS = PAINT_LIMITS.maxPixels;
 const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif', tiff: 'image/tiff' };
@@ -298,35 +299,9 @@ async function saveExport(bytes, format, name) {
 }
 
 function validateProject(data) {
-  if (!data || !PROJECT.readableFormats.includes(data.format) || data.version !== PROJECT.schemaVersion) throw new Error('This is not a supported SJ Paint project.');
+  checkProject(data);
   dimensions(data.width, data.height);
-  normalizeResolution(data.resolution);
-  if ((data.background !== null && typeof data.background !== 'string') ||
-      !Array.isArray(data.layers) || data.layers.length < 1 || data.layers.length > PAINT_LIMITS.maxLayers) {
-    throw new Error('Invalid project background or layer count.');
-  }
   assertDocumentBudget(data.width, data.height, data.layers.length);
-  const ids = new Set();
-  for (const layer of data.layers) {
-    if (!layer || typeof layer.id !== 'string' || !layer.id || ids.has(layer.id) ||
-        typeof layer.name !== 'string' || typeof layer.visible !== 'boolean' ||
-        !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1 ||
-        typeof layer.png !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/.test(layer.png)) {
-      throw new Error('Invalid project layer data.');
-    }
-    ids.add(layer.id);
-    const encoded = layer.png.slice(layer.png.indexOf(',') + 1);
-    // Inspect the PNG IHDR before the consumer allocates decoded layer canvases.
-    if (encoded.length < 44) throw new Error('A project layer has incomplete PNG data.');
-    const header = Uint8Array.from(atob(encoded.slice(0, 44)), char => char.charCodeAt(0));
-    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
-    if (!pngSignature.every((value, index) => header[index] === value)) throw new Error('A project layer is not PNG data.');
-    const view = new DataView(header.buffer);
-    if (view.getUint32(16) !== data.width || view.getUint32(20) !== data.height) {
-      throw new Error('Project layer dimensions do not match the canvas.');
-    }
-  }
-  if (!ids.has(data.activeLayerId)) throw new Error('The active project layer is missing.');
   return data;
 }
 
@@ -399,10 +374,8 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
   return result ? { ...result, encodedBytes: bytes.length } : null;
 }
 
-// `data` is a project object, or the text of one that the document encoded itself.
-export async function saveProjectFile(data, name = 'Untitled', { target } = {}) {
-  if (typeof data !== 'string') validateProject(data);
-  const text = typeof data === 'string' ? data : JSON.stringify({ ...data, format: PROJECT.format, version: PROJECT.schemaVersion });
+/** Save the text of a project, as `projectText()` of the document gives it. That text was checked where it was made. */
+export async function saveProjectFile(text, name = 'Untitled', { target } = {}) {
   const blob = new Blob([text], { type: 'application/json' });
   if (blob.size > MAX_PROJECT_TEXT) throw new Error(`The project exceeds the ${describeBytes(MAX_PROJECT_TEXT)} file limit.`);
   const suggestedName = filename(name, PROJECT.extension);

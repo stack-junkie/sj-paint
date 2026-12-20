@@ -57,13 +57,14 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
         right: Math.min(doc.width, Math.ceil((x + width) / scale)), bottom: Math.min(doc.height, Math.ceil((y + height) / scale)) };
     },
     /**
-     * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area.
+     * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area or fit
+     * the scale of the screen.
      * Returns true when the canvases were moved or sized, so the picture and the overlay must both be drawn again.
      */
     place() {
       Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
       const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose();
-      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale}`;
+      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale} ${visible ? globalThis.devicePixelRatio : ''}`;
       if (key === placed && (!visible || covers(part, visible))) return false;
       placed = key; part = next;
       const unit = zoom() / part.scale;

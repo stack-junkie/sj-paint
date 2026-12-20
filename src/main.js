@@ -377,6 +377,9 @@ function cancelPointerInteraction() {
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
 viewport.addEventListener('scroll',()=>{if(documentView.partial)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
+// The scale of the screen changes when the window moves to another screen, or in the display settings. Each query sees one change.
+function watchScreenScale(){matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change',()=>{schedule();watchScreenScale();},{once:true});}
+watchScreenScale();
 // The size is known after layout, so what came into view is drawn at once and not in the next frame.
 new ResizeObserver(()=>{$('#brush-preview').hidden=true;if(documentView.partial&&documentView.place())drawView();renderEraserCursor();renderBrushCursor();}).observe(viewport);
 window.addEventListener('resize',renderEraserCursor);

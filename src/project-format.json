@@ -5,5 +5,11 @@
   "schemaVersion": 1,
   "extension": "sjpaint",
   "readableFormats": ["sj-paint", "paint-linux"],
-  "readableExtensions": ["sjpaint", "linuxpaint"]
+  "readableExtensions": ["sjpaint", "linuxpaint"],
+  "limits": {
+    "maxLayers": 64,
+    "maxFileBytes": 1073741824,
+    "maxProjectBytes": 524288000,
+    "maxTextBytes": 67108864
+  }
 }

@@ -1,5 +1,6 @@
 import { createRecoveryStore } from '../electron/recovery-store.cjs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { writeFileAtomically } from '../electron/atomic-write.cjs';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PAINT_LIMITS } from '../src/engine.js';
@@ -90,8 +91,78 @@ async function verifyRecoveryCopies(page, check) {
   } finally { await page.evaluate(() => window.__copies?.restore()); }
 }
 
+/**
+ * A project that cannot be written whole must not replace anything. The worker gets PNGs that cannot end up in a project file:
+ * one that is too large for a string, one whose text is no PNG and one of another size.
+ */
+async function verifyRefusedProjects(page, check) {
+  const directory = await mkdtemp(join(tmpdir(), 'sj-refused-project-')), file = join(directory, 'drawing.sjpaint');
+  const store = createRecoveryStore(directory, PAINT_LIMITS.maxEncodedProjectBytes);
+  const context = await page.context().browser().newContext({ viewport: { width: 800, height: 560 } });
+  const draft = async () => {
+    const names = (await readdir(join(directory, 'recovery')).catch(() => [])).filter(name => name.endsWith('.draft'));
+    return Promise.all(names.map(name => readFile(join(directory, 'recovery', name), 'utf8')));
+  };
+  try {
+    const editor = await context.newPage();
+    for (const [key, action] of Object.entries({
+      listRecovery: store.list, writeRecovery: store.write, discardRecovery: store.discard,
+      saveProject: async request => { await writeFileAtomically(file, request.text); return { name: 'drawing.sjpaint', target: 'drawing' }; },
+    })) await editor.exposeFunction(key, action);
+    await editor.addInitScript(() => {
+      window.paintDesktop = { listRecovery, writeRecovery, discardRecovery, saveProject, setTitle() {}, confirmSaveChanges: async () => 'discard' };
+      const Real = Worker;
+      window.__png = { swap: null, answers: 0 };
+      window.Worker = class extends Real {
+        constructor(...args) { super(...args); if (String(args[0]).includes('recovery-worker')) this.addEventListener('message', () => { __png.answers++; }); }
+        postMessage(data, transfer) { return __png.swap && data?.items ? super.postMessage({ ...data, items: data.items.map(() => ({ blob: __png.swap })) }) : super.postMessage(data, transfer); }
+      };
+    });
+    await editor.goto(page.url());
+    await editor.waitForFunction(() => window.paintApp);
+    const ink = x => editor.evaluate(x => { const { doc } = paintApp; doc.begin('Ink', { paint: true }); doc.paintCanvas.getContext('2d').fillRect(x, 3, 6, 6); doc.commit(); }, x);
+    const backUp = () => editor.evaluate(async () => {
+      const before = __png.answers;
+      window.dispatchEvent(new Event('blur'));
+      for (let i = 0; i < 600 && __png.answers === before; i++) await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise(resolve => setTimeout(resolve, 600));
+    });
+    await editor.evaluate(() => { paintApp.doc.newDocument(48, 48); Object.assign(paintApp.state, { name: 'drawing', project: true, format: 'sjpaint' }); });
+    await ink(2); await editor.evaluate(() => paintApp.actions.save());
+    const saved = await readFile(file, 'utf8');
+    await ink(12); await backUp();
+    const good = await draft();
+    check('a drawing has a saved file and a newer recovery copy', JSON.parse(saved).layers.length === 1 && good.length === 1 && !good[0].includes(saved), good.length);
+    for (const [name, kind, message] of [['a layer too large for a project file', 'huge', /500 MiB/], ['a layer that does not encode to a PNG', 'text', /not saved/], ['a layer PNG of another size', 'size', /not saved/]]) {
+      await ink(22);
+      await editor.evaluate(async kind => {
+        if (kind === 'huge') { const part = new Uint8Array(50 * 1024 * 1024); __png.swap = new Blob(Array(8).fill(part), { type: 'image/png' }); }
+        else if (kind === 'text') __png.swap = new Blob(['not a picture'], { type: 'text/plain' });
+        else __png.swap = await (() => { const canvas = new OffscreenCanvas(9, 9); canvas.getContext('2d'); return canvas.convertToBlob(); })();
+        document.querySelector('#toast').textContent = '';
+        document.querySelector('#overlay').focus();
+      }, kind);
+      const count = await editor.evaluate(() => __png.answers);
+      await editor.keyboard.press('Control+s');
+      await editor.waitForFunction(count => __png.answers > count, count);
+      await editor.waitForFunction(() => document.querySelector('#toast').textContent || !paintApp.doc.dirty);
+      const after = await editor.evaluate(() => ({ toast: document.querySelector('#toast').textContent, dirty: paintApp.doc.dirty }));
+      check(`a save with ${name} is refused and keeps the file and the unsaved mark`, message.test(after.toast) && after.dirty && await readFile(file, 'utf8') === saved, after);
+      await backUp();
+      const kept = await draft();
+      check(`a recovery copy with ${name} is refused and keeps the last good one`, kept.length === 1 && kept[0] === good[0], kept.map(text => text.slice(0, 400)));
+    }
+    await editor.evaluate(async () => { __png.swap = null; await paintApp.actions.save(); });
+    check('the next save that fits is written and clears the unsaved mark', await readFile(file, 'utf8') !== saved && await editor.evaluate(() => !paintApp.doc.dirty));
+  } finally {
+    await context.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 export async function verifyRecovery(page, check) {
   await verifyRecoveryCopies(page, check);
+  await verifyRefusedProjects(page, check);
   const directory = await mkdtemp(join(tmpdir(), 'sj-drawing-recovery-'));
   const store = createRecoveryStore(directory, PAINT_LIMITS.maxEncodedProjectBytes);
   const context = await page.context().browser().newContext({viewport:{width:800,height:560}});

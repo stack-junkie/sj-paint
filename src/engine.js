@@ -7,11 +7,12 @@ import { matrix, translation, multiply, inverse, mapPoint, around, rotation, sel
 // from 1 to 8 GiB, and an eighth of that for undo history. Chromium reports at most 32 GB. Without a report, assume 8.
 const MEMORY_GIB = Math.min(32, Math.max(4, globalThis.navigator?.deviceMemory ?? 8));
 // The side and area are the largest canvas that draws, reads back, encodes and decodes correctly in Electron 44.
-// A project file is JSON text, and V8 holds at most 2^29 - 24 characters in one string.
+// The file limits are in project-format.json, where the desktop process reads them too. A project file is JSON text, and V8
+// holds at most 2^29 - 24 characters in one string.
 export const PAINT_LIMITS = Object.freeze({
-  maxDimension: 65535, maxPixels: 256 * 1024 * 1024, maxLayers: 64,
+  maxDimension: 65535, maxPixels: 256 * 1024 * 1024, maxLayers: PROJECT.limits.maxLayers,
   maxDocumentBytes: MEMORY_GIB / 4 * 1024 ** 3, historyBytes: MEMORY_GIB / 32 * 1024 ** 3,
-  maxEncodedProjectBytes: 500 * 1024 * 1024, maxFileBytes: 1024 ** 3,
+  maxEncodedProjectBytes: PROJECT.limits.maxProjectBytes, maxFileBytes: PROJECT.limits.maxFileBytes,
 });
 // A byte count for messages that name a limit: 1 GiB, 500 MiB.
 export const describeBytes = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(2)} GiB` : `${+(bytes / 1024 ** 2).toFixed(2)} MiB`;

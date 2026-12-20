@@ -5,7 +5,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 ## [0.30.0] - Unreleased
 
 - Very large pictures can be pasted, opened and saved. A picture can have up to 268 million pixels, such as 16384 x 16384, and up to 65535 pixels on a side. How much all layers may hold together depends on the computer's memory.
-- Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB.
+- Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB. Saving or opening a larger project is refused with a message.
 - Saving a picture that is too long for JPEG, WebP or PSD shows a message. Before, part of a JPEG or WebP could be cut off without one.
 - Select all, deselect, undo, dropping a paste and layer changes are faster on large pictures, because only the layer that changes is copied.
 - The newest edit can always be undone and every undo can be redone, also when they are larger than the undo memory.
