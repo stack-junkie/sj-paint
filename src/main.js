@@ -88,7 +88,7 @@ $('#app').innerHTML=`
   <div id="menu" class="menu" hidden></div><div id="submenu" class="menu submenu" role="menu" aria-label="Recent files" hidden></div><div id="toast" role="status" hidden></div><dialog id="dialog"></dialog>`;
 const canvas=$('#canvas'),overlay=$('#overlay'),viewport=$('#viewport'),stage=$('#stage');
 const documentView=createDocumentView({doc,stage,viewport,canvas,overlay,zoom:()=>state.zoom});
-const panelsView=createHiddenPanels({viewport,focus:overlay,icon});
+const panelsView=createHiddenPanels({viewport,focus:overlay,icon,busy:()=>activePointerId!==null||drag!==null||stroke!==null});
 // Browsers may leave partly visible toolbar controls clipped when Tab focuses
 // them. Reveal the complete control within its existing scroll container.
 for(const bar of document.querySelectorAll('.toolbar,.sj-bar,.contextbar'))bar.addEventListener('focusin',e=>{
@@ -1067,7 +1067,7 @@ const menus={
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
   file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Recent','recent'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
-  view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],['Hide panels','hide-panels'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
+  view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1'],null,['','SJ Paint tools','sj'],['Hide panels','hide-panels']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
   rotate:[['Rotate right 90°','rotate-right'],['Rotate left 90°','rotate-left'],['Rotate 180°','rotate-180'],['Custom rotate','rotate-custom']],
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],

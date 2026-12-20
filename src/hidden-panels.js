@@ -27,20 +27,22 @@ export function scrollAfterShow(before, whileHidden, now) {
 
 /**
  * `viewport` is the scrolling area of the picture and `focus` takes the keyboard when the control that had it goes out of sight.
+ * While `busy()` is true the panels neither hide nor return.
  * The hidden state is never stored: the app starts with its panels showing.
  */
-export function createHiddenPanels({ viewport, focus, icon }) {
+export function createHiddenPanels({ viewport, focus, icon, busy = () => false }) {
   const body = document.body;
   let hidden = false, wantButton = loadPanelsButton(), before = [0, 0], whileHidden = [0, 0];
   const button = document.createElement('button');
   button.type = 'button'; button.id = 'show-panels'; button.hidden = true;
   button.title = 'Show panels'; button.setAttribute('aria-label', 'Show panels');
-  button.innerHTML = icon('swatches', 16);
+  button.innerHTML = icon('show-panels', 16);
   document.body.append(button);
   const draw = () => { button.hidden = !(hidden && wantButton); };
 
   function set(next) {
-    if (next === hidden) return;
+    // The picture must not move under a stroke, drag or pan that is going on.
+    if (next === hidden || busy()) return;
     const scroll = () => [viewport.scrollLeft, viewport.scrollTop];
     const here = scroll();
     hidden = next;
