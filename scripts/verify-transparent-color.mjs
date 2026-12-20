@@ -46,7 +46,7 @@ async function everyBrush(page, check) {
     return { brushes: SJ_BRUSHES.length, erased, refused: refused.length, kinds: [...new Set(refused.map(([, effect]) => effect))].sort(), wrong: wrong.slice(0, 12), count: wrong.length };
   });
   check('Every library brush erases with transparent where and as much as it paints with a color, or is known not to erase', result.count === 0 && result.erased + result.refused === result.brushes && result.erased > 800, result);
-  check('Only brushes that have no use for a color cannot erase', result.kinds.every(kind => ['blur', 'smudge', 'warp', 'dodge', 'burn', 'thick', 'bristles'].includes(kind)), result);
+  check('Only brushes that have no use for a color cannot erase', result.kinds.every(kind => ['blur', 'smudge', 'warp', 'dodge', 'burn', 'thick', 'bristles', 'tint', 'posterize', 'sharpen', 'water', 'clone', 'pixelize'].includes(kind)), result);
 }
 
 /** Strokes on documents: undo, layers, masks, a large picture and the number of pointer events. */

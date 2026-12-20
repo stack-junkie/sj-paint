@@ -10,7 +10,9 @@ import { createPathMemory } from './media-path.js';
 import { createShape } from './media-shape.js';
 import { createGrid } from './media-grid.js';
 import { createWarp } from './media-warp.js';
-import { createTone } from './media-tone.js';
+import { createPosterize, createTint, createTone } from './media-tone.js';
+import { createSharpen, createWater } from './media-soft.js';
+import { createClone, createPixelize } from './media-copy.js';
 import { changesPlace } from './brush-textures.js';
 import { createTextureMap } from './texture-map.js';
 
@@ -25,9 +27,15 @@ const MEDIA = {
   path: { label: 'Path memory', create: createPathMemory, settings: ['joins', 'reach', 'chance', 'fade', 'gap', 'pathLine', 'overlap', 'spacing', 'shades'], ink: true },
   grid: { label: 'Grid rings and fans', create: createGrid, settings: ['gridMark', 'gridSize', 'spacing', 'shades'], ink: true },
   shape: { label: 'Shape builder', create: createShape, settings: ['shape', 'smoothing', 'pathLine'], ink: true },
-  warp: { label: 'Warp', create: createWarp, settings: ['warp', 'hardness'] },
+  warp: { label: 'Warp', create: createWarp, settings: ['warp', 'moves', 'hardness'] },
   dodge: { label: 'Dodge (lighten)', create: createTone, settings: ['tones', 'hardness'], textured: true },
   burn: { label: 'Burn (darken)', create: createTone, settings: ['tones', 'hardness'], textured: true },
+  tint: { label: 'Mix in the color', create: createTint, settings: ['mix', 'tones', 'overlap', 'hardness'], textured: true },
+  posterize: { label: 'Fewer colors', create: createPosterize, settings: ['levels', 'hardness'], textured: true },
+  sharpen: { label: 'Sharpen', create: createSharpen, settings: ['detail', 'overlap', 'hardness'], textured: true },
+  water: { label: 'Clear water', create: createWater, settings: ['pooling', 'bleed'] },
+  clone: { label: 'Clone', create: createClone, settings: ['copyStart', 'hardness'], textured: true },
+  pixelize: { label: 'Pixelize', create: createPixelize, settings: ['cell', 'hardness'] },
 };
 export const MEDIA_EFFECTS = Object.entries(MEDIA).map(([id, { label }]) => [id, label]);
 export const MEDIA_FIELDS = [
@@ -54,14 +62,22 @@ export const MEDIA_FIELDS = [
   { name: 'shape', label: 'Shape', options: [['holes', 'Filled, empty where it crosses'], ['solid', 'Filled all through'], ['cut', 'Cut out of the picture'], ['boxes', 'Boxes along the path']], value: 'holes' },
   { name: 'smoothing', label: 'Corner smoothing', min: 0, max: 100, value: 0, unit: '%' },
   { name: 'warp', label: 'Warp', options: [['push', 'Push'], ['pinch', 'Pinch'], ['bulge', 'Bulge'], ['twirl', 'Twirl right'], ['untwirl', 'Twirl left']], value: 'push' },
+  { name: 'moves', label: 'Moved pixels', options: [['mixed', 'Mixed, for smooth edges'], ['whole', 'Whole, for pixel art']], value: 'mixed' },
+  { name: 'mix', label: 'Color mix', options: [['color', 'Color'], ['overlay', 'Overlay']], value: 'color' },
+  { name: 'levels', label: 'Color levels', min: 2, max: 16, value: 4 },
+  { name: 'detail', label: 'Detail size', min: 1, max: 20, value: 2, unit: 'px' },
+  { name: 'cell', label: 'Cell size', min: 2, max: 100, value: 25, unit: '%' },
+  { name: 'copyStart', label: 'Source', options: [['follow', 'Moves along with the brush'], ['again', 'Starts over with each stroke']], value: 'follow' },
   { name: 'tones', label: 'Tones', options: [['all', 'All'], ['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']], value: 'all' },
 ];
 const MEDIA_ONLY = new Set(MEDIA_FIELDS.map(field => field.name));
+/** Settings of one effect that stamps its tip. */
+const STAMP_ONLY = { added: 'smudge', slope: 'normal', green: 'normal' };
 const SHARED = ['effect', 'tipSize', 'flow', 'pressure', 'speed', 'taper'], INK = ['hueVary', 'rainbow'], TEXTURE = ['grain', 'texture', 'textureScale', 'textureAngle', 'textureLock'];
 /** Whether a brush setting changes anything for an effect. */
 export function settingApplies(name, effect) {
   const medium = MEDIA[effect];
-  return medium ? SHARED.includes(name) || medium.settings.includes(name) || Boolean(medium.ink) && INK.includes(name) || Boolean(medium.textured) && TEXTURE.includes(name) : !MEDIA_ONLY.has(name);
+  return medium ? SHARED.includes(name) || medium.settings.includes(name) || Boolean(medium.ink) && INK.includes(name) || Boolean(medium.textured) && TEXTURE.includes(name) : Object.hasOwn(STAMP_ONLY, name) ? STAMP_ONLY[name] === effect : !MEDIA_ONLY.has(name);
 }
 export const isMedia = effect => Object.hasOwn(MEDIA, effect);
 /** Whether a texture position means something for an effect. Paint that is simulated has no stamps and no direction to carry a texture. */
@@ -97,7 +113,8 @@ function createInk(color, brush, sample) {
  * `touched(step)`, the { reach, inner, outer } of the paint of one step, and `shade` reads the texture from the map. The map
  * follows the path and has earlier paint shaded again where a new pass changes its look. lift() must leave nothing moving, because the edit is closed right after it.
  * `second` is the other color in use, or null when that is transparent. A copy can also have show(), which is called before the
- * surface is shown, for work that is cheaper once per frame than once per step.
+ * surface is shown, for work that is cheaper once per frame than once per step. `base` is the matrix from stroke to picture pixels
+ * and `copies` those of the mirrored copies. `options.cloneFrom` ({ dx, dy }) is how far away a clone brush copies from.
  */
 export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   const { color, erase, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
@@ -108,7 +125,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   let texture = null;
   const map = settings => brush.grain && changesPlace(brush.texture, brush.textureLock) ? texture = createTextureMap(ctx.canvas, brush, { radius: size * brush.tipSize / 200, copies: matrices, base: transform, seed, ...settings }) : null;
   const second = options.secondaryColor ?? '#ffffff';
-  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, erase, ink: createInk(color, brush, sample), second: isHex(second) ? toRgb(second) : null, random: name => randomSource(`${seed}:${name}`) });
+  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, erase, ink: createInk(color, brush, sample), second: isHex(second) ? toRgb(second) : null, from: options.cloneFrom ?? null, base: transform, copies: matrices, random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
   let surface, painters, previous, heading, waiting = [], last, travel = 0, untilStep = 0, pace = 0;
 
