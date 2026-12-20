@@ -8,6 +8,7 @@ New SJ Paint tools:
 
 - Quick menu: a round menu at the pointer with favorite brushes, recent colors, zoom and view commands. Set its key or mouse button in Custom shortcuts, or open it from the SJ menu.
 - Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
+- Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
 - Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
 - Arrange colors… in the SJ Palette ••• menu changes the order of a saved palette in the same way. Undo palette edit brings the old order back.
 - Detect swatches shows its colors in order below the picture. Excluding or adding a swatch keeps a custom order.
