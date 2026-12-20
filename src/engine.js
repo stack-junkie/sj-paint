@@ -390,10 +390,12 @@ function keepAlpha(before, after) {
 }
 /**
  * The same for an area of a context on the graphics card, without reading it back. `before` is a canvas in
- * which the context starts at (`dx`, `dy`), and nothing in the area may have become more transparent than it was.
+ * which the context starts at (`dx`, `dy`), and nothing in the area may have become more transparent than it was. `scratch` is
+ * two contexts of frame canvases, at least as large as the area.
  */
-function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy) {
-  const color = createFrameCanvas(width, height).getContext('2d'), shade = createFrameCanvas(width, height).getContext('2d');
+function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy, scratch) {
+  const [color, shade] = scratch;
+  for (const ctx of scratch) { ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
   // A color is stored multiplied by its alpha. Color dodge divides by one minus a shade, and black paint on white has that shade.
   shade.drawImage(target.canvas, -x, -y);
   shade.globalCompositeOperation = 'source-in'; shade.fillStyle = '#000'; shade.fillRect(0, 0, width, height);
@@ -402,8 +404,7 @@ function keepAlphaOnCard(target, before, { x, y, width, height }, dx, dy) {
   color.globalCompositeOperation = 'color-dodge'; color.drawImage(shade.canvas, 0, 0);
   color.globalCompositeOperation = 'destination-in'; color.drawImage(before, -x - dx, -y - dy);
   target.save(); target.resetTransform(); target.globalAlpha = 1; target.globalCompositeOperation = 'source-over';
-  target.clearRect(x, y, width, height); target.drawImage(color.canvas, x, y); target.restore();
-  for (const { canvas } of [color, shade]) canvas.width = canvas.height = 0;
+  target.clearRect(x, y, width, height); target.drawImage(color.canvas, 0, 0, width, height, x, y, width, height); target.restore();
 }
 function cropMask(mask, stride, { x, y, width, height }) {
   const cropped = new Uint8Array(width * height);
@@ -786,8 +787,8 @@ export class PaintDocument extends EventTarget {
     (this._transaction.handed ??= new Set()).add(canvas);
     this._transaction.kept = null;
   }
-  /** Free the old pixels that strokes of the open edit kept. */
-  _releaseKept() { const { kept, lent = [] } = this._transaction; for (const held of [kept, ...lent]) held?.release(); }
+  /** Free the old pixels that strokes of the open edit kept, and what it was shown with. */
+  _releaseKept() { const { kept, lent = [] } = this._transaction; for (const held of [kept, ...lent]) held?.release(); this._freeLockScratch(); }
   _open(label, { paint = false } = {}) {
     assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     this._transaction = { label, before: this._snapshot(), paint: Boolean(paint), outside: false, kept: null, selectionUpdated: false, changed: this._selectionSession?.changed };
@@ -1250,7 +1251,7 @@ export class PaintDocument extends EventTarget {
     }
     const { x: left, y: top, width, height } = area;
     if (width < 1 || height < 1) return;
-    if (scale === 1 && !exact && !preview && this._transaction.adds && !base.areas && !isLarge(this)) { keepAlphaOnCard(target, base, area, x, y); return; }
+    if (scale === 1 && !exact && !preview && this._transaction.adds && !base.areas && !isLarge(this)) { keepAlphaOnCard(target, base, area, x, y, this._lockScratch(width, height)); return; }
     let before;
     if (scale === 1) before = readSurface(base, left + x, top + y, width, height).data;
     else {
@@ -1262,6 +1263,14 @@ export class PaintDocument extends EventTarget {
     keepAlpha(before, image.data);
     target.putImageData(image, left, top);
   }
+  /** The two surfaces for `keepAlphaOnCard`. The open edit keeps them, because making them takes longer than all that is drawn on them in a frame. */
+  _lockScratch(width, height) {
+    const held = this._transaction.lockScratch;
+    if (held?.[0].canvas.width >= width && held[0].canvas.height >= height) return held;
+    this._freeLockScratch();
+    return this._transaction.lockScratch = [0, 1].map(() => createFrameCanvas(width, height).getContext('2d'));
+  }
+  _freeLockScratch() { for (const { canvas } of this._transaction.lockScratch ?? []) canvas.width = canvas.height = 0; }
   /** Draw what a layer looked like before a stroke: the old pixels around what is painted by now, and the layer itself elsewhere. */
   _paintKept(target, kept, live, drawn, { x, y, scale }, paintReduced, exact) {
     const painted = kept.areas.reduce(union, null), limit = (value, low, high) => Math.min(high, Math.max(low, value));
