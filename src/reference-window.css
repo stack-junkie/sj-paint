@@ -1,0 +1,25 @@
+/* Reference window: a picture panel that docks and floats like the other panels. */
+.reference-panel { gap: 6px; }
+.reference-panel .ref-actions { display: flex; flex: none; gap: 2px; flex-wrap: wrap; }
+.reference-panel .ref-actions button:disabled { opacity: .4; }
+.ref-view {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 90px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #8884;
+  background-image: conic-gradient(#8883 25%, transparent 0 50%, #8883 0 75%, transparent 0);
+  background-size: 16px 16px;
+  cursor: grab;
+  touch-action: none;
+}
+.ref-view.panning { cursor: grabbing; }
+.ref-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ref-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ref-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 10px; text-align: center; color: var(--muted); font-size: 12px; background: var(--panel); }
+.ref-empty[hidden] { display: none; }
+.ref-status { flex: none; min-height: 16px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.reference-panel.floating-pane { min-width: 200px; }
+.ref-view.picking { cursor: copy; }
