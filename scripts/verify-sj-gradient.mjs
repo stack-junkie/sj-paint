@@ -41,6 +41,50 @@ export async function verifySjGradient(page, check) {
     const options = { center: await pixel(100, 50), far: await pixel(195, 50), state: await page.evaluate(() => [paintApp.state.gradientType, paintApp.state.gradientFade]) };
     await page.evaluate(() => paintApp.doc.undo());
     check('the type and fade options apply, and the right button starts from the second color', options.state.join() === 'radial,true' && near(options.center, [0, 0, 255, 255], 14) && !near(options.far, [0, 0, 255, 255], 14), options);
+
+    // A large picture gets its gradient in parts, under a progress dialog.
+    const parts = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), { createGradientDraft } = await import('/src/sj-gradient.js'), { finish } = await import('/src/pixel-region.js');
+      const width = 700, height = 3200, results = {};
+      for (const lockAlpha of [false, true]) for (const type of ['linear', 'radial', 'mirror']) {
+        const [whole, steps] = [0, 1].map(() => {
+          const d = new PaintDocument(width, height); d.begin(); const c = d.activeLayer.canvas.getContext('2d'); c.clearRect(0, 0, width, height);
+          ['#ff0000', '#00ff0080', 'rgba(0,0,255,.03)'].forEach((color, i) => { c.fillStyle = color; c.fillRect(90 + i * 150, 300 + i * 700, 250, 1100); });
+          d.commit(); d.setLayer(d.activeLayerId, { lockAlpha }); return d;
+        });
+        const bytes = d => new Uint32Array(d.activeLayer.canvas.getContext('2d').getImageData(0, 0, width, height).data.buffer), same = (a, b) => a.every((value, i) => value === b[i]), start = bytes(whole);
+        const drag = createGradientDraft(whole, { from: '#ffee00', to: '#2040c0', type, opacity: .7 }); drag.move(100.5, 200); drag.move(500, 2900);
+        whole.begin('Gradient', { paint: true }); drag.draft.paint(whole.paintCanvas.getContext('2d')); whole.commit();
+        finish(steps.coverSteps('Gradient', drag.draft.paint));
+        const after = bytes(steps), kept = d => JSON.stringify([d._retainedSnapshotBytes().history, d.history.labels, d.dirty]);
+        const result = { pixels: same(bytes(whole), after), changed: !same(start, after), history: kept(whole) === kept(steps) };
+        steps.undo(); result.undo = same(bytes(steps), start); steps.redo(); result.redo = same(bytes(steps), after);
+        results[`${type}${lockAlpha ? ', locked' : ''}`] = result;
+      }
+      return results;
+    });
+    check('a gradient that is drawn in parts has the pixels, the undo step and the history size of one drawn whole', Object.values(parts).every(result => Object.values(result).every(Boolean)), parts);
+
+    await page.evaluate(() => {
+      const d = paintApp.doc; d.newDocument(5900, 5900); paintApp.setZoom(.1); Object.assign(paintApp.state, { primary: '#ff0000', secondary: '#0000ff', opacity: 1, gradientType: 'linear', gradientFade: false, tool: 'gradient' });
+      window.largeGradient = () => JSON.stringify([[...d.activeLayer.canvas.getContext('2d').getImageData(5899, 100, 1, 1).data], d.history, d.revision, Boolean(d._transaction)]);
+      window.dragLarge = () => {
+        const overlay = document.querySelector('#overlay'), box = overlay.getBoundingClientRect(); overlay.setPointerCapture = () => {};
+        const send = (type, x) => overlay.dispatchEvent(new PointerEvent(type, { clientX: box.x + x, clientY: box.y + 60, pointerId: 1, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true }));
+        send('pointerdown', 20); send('pointermove', 60); send('pointermove', 200); send('pointerup', 200);
+        return { open: document.querySelector('.search-progress[open]') !== null };
+      };
+    });
+    await frame();
+    const ended = () => page.waitForFunction(() => !document.querySelector('.search-progress'), null, { timeout: 60000 }), state = () => page.evaluate(() => largeGradient());
+    const before = await state(), canceled = await page.evaluate(() => dragLarge());
+    await page.keyboard.press('Escape'); await ended();
+    const left = await state(), pressed = await page.evaluate(() => dragLarge());
+    await ended();
+    const large = { canceled: canceled.open && left === before, pressed: pressed.open, after: await pixel(5899, 100), labels: await page.evaluate(() => paintApp.doc.history.labels) };
+    await page.evaluate(() => paintApp.doc.undo());
+    large.undone = JSON.parse(await state())[0].join() === JSON.parse(before)[0].join();
+    check('the gradient of a large picture can be canceled while it is drawn, and is one undo step when it is done', large.canceled && large.pressed && large.after.join() === '0,0,255,255' && large.labels.at(-1) === 'Gradient' && large.undone, large);
   } finally {
     await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }

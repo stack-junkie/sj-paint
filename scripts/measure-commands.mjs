@@ -158,8 +158,8 @@ function installSweep(config) {
     let at = performance.now(); send('pointerdown', ...points[0]); await settle(); const down = performance.now() - at;
     const times = []; let last = performance.now();
     for (let i = 1; i < points.length; i++) { send('pointermove', ...points[i]); await frame(); const now = performance.now(); times.push(now - last); last = now; }
-    at = performance.now(); send('pointerup', ...points.at(-1)); await settle(); const up = performance.now() - at;
-    return { down, ...stats(times), up };
+    at = performance.now(); send('pointerup', ...points.at(-1)); const progress = await searched(); await settle(); const up = performance.now() - at;
+    return { down, ...stats(times), up, progress };
   }
   async function tap(x, y) {
     let at = performance.now(); send('pointerdown', x, y); const progress = await searched(); await settle(); const down = performance.now() - at;
@@ -213,6 +213,7 @@ function installSweep(config) {
   drawEntry('brush@100%', 'brush', { zoom: 1 });
   drawEntry('eraser', 'eraser'); drawEntry('eraser@100%', 'eraser', { zoom: 1 });
   drawEntry('pixel-pen', 'pixel-pen'); drawEntry('gradient', 'gradient'); drawEntry('gradient@100%', 'gradient', { zoom: 1 });
+  add('gradient-locked', 'draw', 'drag', { tool: 'gradient' }, async () => { const { doc } = paint(); doc.setLayer(doc.activeLayerId, { lockAlpha: true }); await settle(); return drag(route(30)); });
   add('stabilizer', 'draw', 'drag', { tool: 'pencil' }, async () => { paint().state.sjStabilizer = 60; return drag(route(30)); });
   add('mask-paint', 'draw', 'drag', { tool: 'brush', panels: true }, async () => { act('mask-add'); await settle(); return drag(route(30)); });
   add('snap-shapes on', 'draw', 'drag', { tool: 'pencil' }, async () => { act('sj-snap'); return drag(route(30)); });

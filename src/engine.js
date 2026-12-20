@@ -382,10 +382,11 @@ async function imageFromURL(url) {
 
 /** Give the pixels of RGBA `after` the transparency they have in `before`, and their old color where one of the two shows none. */
 function keepAlpha(before, after) {
-  for (let i = 0; i < after.length; i += 4) {
-    if (after[i + 3] === before[i + 3]) continue;
-    if (!after[i + 3] || !before[i + 3]) { after[i] = before[i]; after[i + 1] = before[i + 1]; after[i + 2] = before[i + 2]; }
-    after[i + 3] = before[i + 3];
+  // The alpha of a pixel is the highest byte of its word.
+  const old = new Uint32Array(before.buffer, before.byteOffset, before.length / 4), next = new Uint32Array(after.buffer, after.byteOffset, after.length / 4);
+  for (let i = 0; i < next.length; i++) {
+    const was = old[i], is = next[i];
+    if ((was ^ is) >>> 24) next[i] = was >>> 24 && is >>> 24 ? was & 0xff000000 | is & 0xffffff : was;
   }
 }
 /**
@@ -869,10 +870,12 @@ export class PaintDocument extends EventTarget {
     if (!base) return;
     const changed = differing(base, layer.canvas);
     if (!changed) return;
-    const { x, y, width, height } = changed, ctx = context(this._writable(layer, 'canvas', changed));
-    const image = ctx.getImageData(x, y, width, height);
-    keepAlpha(readSurface(base, x, y, width, height).data, image.data);
-    ctx.putImageData(image, x, y);
+    const { x, width, height } = changed, ctx = context(this._writable(layer, 'canvas', changed));
+    for (const [top, rows] of bands(width, height)) {
+      const y = changed.y + top, image = ctx.getImageData(x, y, width, rows);
+      keepAlpha(readSurface(base, x, y, width, rows).data, image.data);
+      ctx.putImageData(image, x, y);
+    }
   }
   /** The layer a clipped layer is clipped to: the nearest layer below that is not itself clipped. */
   _clipBase(layer) {
@@ -1650,6 +1653,32 @@ export class PaintDocument extends EventTarget {
     // History keeps the old pixels of the box that changed. Where that is most of the picture, the old surface itself costs less than a copy of it.
     const rect = bounds.width * bounds.height * 2 > width * height ? { x: 0, y: 0, width, height } : bounds;
     this._edit(label, () => { this._stampSelection(); this._replaceSurface(this.activeLayer, next, rect, { exact: true }); }, { paint: true });
+  }
+
+  /**
+   * Steps that draw on all of the active layer in one edit. `paint` draws on a context that holds the layer, and is called for
+   * each part of it. A floating selection is put down first. Alpha lock is as for any paint edit. The document changes in the last step.
+   */
+  *coverSteps(label, paint) {
+    const layer = this.activeLayer, { width, height } = this, source = this._stampedLayer(), next = createCanvas(width, height), ctx = context(next);
+    yield;
+    let changed = null;
+    for (const [top, rows] of bands(width, height)) {
+      const band = { x: 0, y: top, width, height: rows };
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, top, width, rows); ctx.clip();
+      ctx.drawImage(source, 0, 0); paint(ctx);
+      ctx.restore();
+      if (layer.lockAlpha) {
+        const image = ctx.getImageData(0, top, width, rows);
+        keepAlpha(readSurface(source, 0, top, width, rows).data, image.data);
+        ctx.putImageData(image, 0, top);
+      }
+      changed = union(changed, differingRect(source, next, band));
+      yield;
+    }
+    if (!changed) { this.deselect(); return; }
+    this._edit(label, () => { this._stampSelection(); this._replaceSurface(this.activeLayer, next, changed, { exact: true }); });
   }
 
   addLayer(name) {

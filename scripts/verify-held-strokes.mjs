@@ -28,6 +28,21 @@ export async function verifyHeldStrokes(page, check) {
   });
   // The strokes cover an area of about 240 by 110 pixels, which lies in at most four tiles. A whole copy of the layer would be a share of 1.
   check('a stroke allocates no surface of the size of the picture, on a layer or a mask', Object.values(cost).every(item => !item.whole && item.share < .9), cost);
+
+  const ready = await page.evaluate(async () => {
+    const { createKeptPixels } = await import('/src/stroke-surfaces.js'), Plain = globalThis.OffscreenCanvas, picture = document.createElement('canvas'), made = [];
+    picture.width = 6000; picture.height = 1000; picture.getContext('2d').fillRect(0, 0, 6000, 1000);
+    globalThis.OffscreenCanvas = class extends Plain { constructor(...args) { super(...args); if (args[0] > 500) made.push(this); } };
+    const turn = () => new Promise(resolve => setTimeout(resolve, 60)), during = [];
+    try {
+      const kept = createKeptPixels(picture), tile = index => kept.keep({ left: index * 512 + 10, top: 10, right: index * 512 + 20, bottom: 20 });
+      for (let index = 0; index < 11; index++) { const before = made.length; tile(index); during.push(made.length - before); await turn(); }
+      const held = made.filter(canvas => canvas.width).length; tile(11); kept.release();
+      const left = made.filter(canvas => canvas.width).length, count = made.length; await turn();
+      return { during, held, left, late: made.length - count };
+    } finally { globalThis.OffscreenCanvas = Plain; picture.width = picture.height = 0; }
+  });
+  check('a long stroke makes its tiles between the frames, and none are left or made after it', ready.during[0] > 0 && ready.during.slice(5).every(count => count === 0) && ready.held <= 24 && ready.left === 0 && ready.late === 0, ready);
   check('every way of painting leaves one undo step', Object.entries(cost).every(([name, item]) => item.changed || name.endsWith(', mask')), cost);
 
   const exact = await page.evaluate(async () => {

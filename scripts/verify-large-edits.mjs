@@ -188,12 +188,15 @@ export async function verifyLargeEdits(page, check) {
     count('pick up', () => d.beginSelectionTransform({ kind: 'move' }, [45, 35]));
     count('move', () => { for (let i = 1; i < 9; i++) d.updateSelectionTransform([45 + i, 35 + i]); });
     count('let go', () => d.commit()); count('drop', () => d.commitSelection()); count('undo', () => d.undo()); count('redo', () => d.redo());
+    d.selectRect(10, 10, 40, 30); count('invert selection', () => d.invertSelection()); count('invert back', () => d.invertSelection()); count('put down', () => d.deselect());
     return found;
   });
-  const writes = ['fill', 'select all'];
+  const writes = ['fill', 'select all', 'invert selection', 'invert back', 'put down'];
   check('an edit on one of several layers neither copies nor reads the others', Object.values(work).every(item => item.touched === 0), work);
   check('an edit copies at most the one layer it writes to', Object.entries(work).every(([name, item]) => item.copies <= (writes.includes(name) ? 1 : 0)), work);
   check('renaming, reordering, selecting everything and deselecting compare no pixels', ['rename', 'reorder', 'select all', 'deselect'].every(name => work[name].read === 0), work);
+
+  check('inverting a selection that was not moved, and putting it down, compare no pixels', ['invert selection', 'invert back', 'put down'].every(name => work[name].read < .1), work);
 
   const exact = await page.evaluate(async () => {
     const { PaintDocument } = await import('/src/engine.js');
