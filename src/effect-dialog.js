@@ -1,5 +1,5 @@
 import { errorMessage } from './canvas-memory.js';
-import { renderEffect } from './effect-render.js';
+import { renderEffect, BAND_PIXELS } from './effect-render.js';
 import { createCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
 
@@ -230,8 +230,14 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
           const { image, changed, pixels } = data;
           let made;
           if (isLarge(image) && changed && changed.width * changed.height * 2 > width * height && !target.selection && !asCopy) {
-            // Putting all of a large result on a canvas takes long enough to be a step of its own. The dialog stays open in between.
-            made = createCanvas(width, height); made.getContext('2d').putImageData(image, 0, 0);
+            // Putting all of a large result on a canvas at once would freeze the window, so it goes in bands. The dialog stays open meanwhile.
+            made = createCanvas(width, height);
+            const ctx = made.getContext('2d', { willReadFrequently: true }), rows = Math.max(1, Math.floor(BAND_PIXELS / width));
+            for (let y = 0; y < height; y += rows) {
+              await new Promise(resolve => setTimeout(resolve));
+              if (!form.isConnected || !form.closest('dialog[open]')) return;
+              ctx.putImageData(image, 0, 0, 0, y, width, Math.min(rows, height - y));
+            }
             await new Promise(resolve => setTimeout(resolve));
           }
           commit(image, { changed, pixels, made });
