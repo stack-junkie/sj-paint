@@ -104,6 +104,7 @@ import { verifySjPixel } from './verify-sj-pixel.mjs';
 import { verifyPanelDocks } from './verify-panel-docks.mjs';
 import { verifyHiddenPanels } from './verify-hidden-panels.mjs';
 import { verifyReferenceWindow } from './verify-reference-window.mjs';
+import { verifyMirrorView } from './verify-mirror-view.mjs';
 import { verifySjMasks } from './verify-sj-masks.mjs';
 import { verifySjGroups } from './verify-sj-groups.mjs';
 import { verifyPalettePicture } from './verify-palette-picture.mjs';
@@ -220,6 +221,7 @@ try{
  await verifyPanelDocks(page,check);
  await verifyHiddenPanels(page,check);
  await verifyReferenceWindow(page,check);
+ await verifyMirrorView(page,check);
  await verifySjMasks(page,check);
  await verifySjGroups(page,check);
  await verifyPalettePicture(page,check);
