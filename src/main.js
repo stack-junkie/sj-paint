@@ -22,6 +22,7 @@ import { unionBox } from './math.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
 import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
 import { bindTextFrame } from './text-frame.js';
+import { mirroredCursor } from './resize-cursor.js';
 import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
 import { setupPalette } from './sj-palette.js';
@@ -66,7 +67,7 @@ const btn=(id,title,img=id,extra='')=>`<button type="button" data-action="${id}"
 const toolBtn=(id,title,img=id)=>`<button type="button" data-tool="${id}" title="${title}" aria-label="${title}">${icon(img)}</button>`;
 
 $('#app').innerHTML=`
-  <header class="titlebar"><span class="appmark">${icon('palette',16)}</span><span id="title">Untitled - ${PROJECT.productName}</span><span class="title-spacer"></span><span class="platform-label">${PROJECT.shortName}</span></header>
+  <header class="titlebar"><span class="appmark">${icon('palette',16)}</span><span id="title">Untitled - ${PROJECT.productName}</span><span class="title-spacer"></span><span id="view-label" role="status"></span><span class="platform-label">${PROJECT.shortName}</span></header>
   <nav class="menubar" aria-label="Main menu"><button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="view">View</button><button data-menu="ai">AI</button><button data-menu="sj" title="Every SJ Paint tool"><span class="sj-badge" aria-hidden="true">SJ</span>SJ Paint tools</button><span class="divider"></span>${btn('save','Save (Ctrl+S)','save')}${btn('undo','Undo (Ctrl+Z)')}${btn('redo','Redo (Ctrl+Y)')}<span class="divider" id="sj-quick-divider" hidden></span><span class="sj-quick" id="sj-quick" role="group" aria-label="Quick SJ Paint tools"></span><span class="grow"></span><button type="button" class="update-available" id="update-available" data-action="update-open" hidden>Update available</button>${btn('settings','Settings')}</nav>
   <section class="toolbar" aria-label="Drawing tools">
     <div class="toolgroup selection-group"><div class="group-content"><div class="split"><button data-tool="select" class="large" title="Rectangular selection" aria-label="Rectangular selection">${icon('select',26)}</button><button data-menu="selection" class="split-arrow" title="Selection options" aria-label="Selection options">⌄</button></div></div><span class="group-label">Selection</span></div>
@@ -116,9 +117,9 @@ function renderBrushCursor(){
   const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
   const show=roundBrush()&&inside&&diameter>=6&&drag?.kind!=='pan';
   brushCursor.hidden=!show;
-  if(show)Object.assign(brushCursor.style,{left:`${hoverClient[0]-rect.left-diameter/2}px`,top:`${hoverClient[1]-rect.top-diameter/2}px`,width:`${diameter}px`,height:`${diameter}px`});
+  if(show){const [x,y]=point({clientX:hoverClient[0],clientY:hoverClient[1]});Object.assign(brushCursor.style,{left:`${documentView.across(x)*state.zoom-diameter/2}px`,top:`${y*state.zoom-diameter/2}px`,width:`${diameter}px`,height:`${diameter}px`});}
   const brush=state.tool==='sj-brush'&&currentSjBrush();
-  if(show)sprigCursor.draw(brush&&stampsSprigs(brush,sjPalette.brushColors())?brush:null,diameter);
+  if(show)sprigCursor.draw(brush&&stampsSprigs(brush,sjPalette.brushColors())?brush:null,diameter,documentView.mirrored);
 }
 let brushPreviewTimer;
 function showBrushPreview(){
@@ -130,12 +131,14 @@ function showBrushPreview(){
     left:`${rect.left+viewport.clientWidth/2-diameter/2}px`,top:`${rect.top+viewport.clientHeight/2-diameter/2}px`});
   preview.hidden=false;clearTimeout(brushPreviewTimer);brushPreviewTimer=setTimeout(()=>{preview.hidden=true;},900);
 }
+/** The left side of a box of the document on the stage, in CSS pixels. */
+const leftOnStage=({x,width})=>Math.min(documentView.across(x),documentView.across(x+width))*state.zoom;
 function renderEraserCursor(){
   const rect=stage.getBoundingClientRect(), visible=viewport.getBoundingClientRect();
   const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
-  const footprint=state.tool==='eraser'&&inside&&drag?.kind!=='pan'?eraserFootprint((hoverClient[0]-rect.left)/state.zoom,(hoverClient[1]-rect.top)/state.zoom,state.size):null;
+  const footprint=state.tool==='eraser'&&inside&&drag?.kind!=='pan'?eraserFootprint(...point({clientX:hoverClient[0],clientY:hoverClient[1]}),state.size):null;
   eraserCursor.hidden=!footprint;
-  if(footprint)Object.assign(eraserCursor.style,{left:`${footprint.x*state.zoom}px`,top:`${footprint.y*state.zoom}px`,width:`${footprint.width*state.zoom}px`,height:`${footprint.height*state.zoom}px`});
+  if(footprint)Object.assign(eraserCursor.style,{left:`${leftOnStage(footprint)}px`,top:`${footprint.y*state.zoom}px`,width:`${footprint.width*state.zoom}px`,height:`${footprint.height*state.zoom}px`});
 }
 // The System theme follows the operating system setting and its later changes.
 const systemDark=matchMedia('(prefers-color-scheme: dark)');
@@ -170,7 +173,7 @@ function render({draftOnly=false}={}){
   const selection=drag?.kind==='select'?box(drag.start,drag.current):pendingShape?box(pendingShape.start,pendingShape.end):geometry?{width:geometry.frameWidth,height:geometry.frameHeight}:null;
   $('#selection-size').textContent=selection?`${Math.round(selection.width)} × ${Math.round(selection.height)}px`:'';
   selectionRotation.hidden=!geometry;
-  if(geometry){selectionRotation.style.left=`${geometry.rotationHandle[0]*state.zoom}px`;selectionRotation.style.top=`${geometry.rotationHandle[1]*state.zoom}px`;}
+  if(geometry){selectionRotation.style.left=`${documentView.across(geometry.rotationHandle[0])*state.zoom}px`;selectionRotation.style.top=`${geometry.rotationHandle[1]*state.zoom}px`;}
   $('[data-action="undo"]').disabled=!doc.canUndo&&!hasPendingDrawing;$('[data-action="redo"]').disabled=!doc.canRedo;$('[data-action="crop"]').disabled=!doc.selection;
   if(state.layers)renderLayers();if(state.history)renderHistory();updateToolState();
 }
@@ -201,7 +204,10 @@ function paintOverlay(oc,pen){
     for(let i=0;i<count;i++){const a=state.sjSymmetry==='horizontal'?0:radial?i*Math.PI*2/count-Math.PI/2:Math.PI/2+i*Math.PI/count;oc.moveTo(radial?0:-Math.cos(a)*reach,radial?0:-Math.sin(a)*reach);oc.lineTo(Math.cos(a)*reach,Math.sin(a)*reach);}
     oc.stroke();oc.restore();
   }
-  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';for(let i=rulerFrom(left);i<right;i+=100){const at=pen.edge(i);oc.fillText(String(i),at+pen.length(2),pen.length(12));oc.fillRect(at,0,pen.line,pen.length(5));}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)oc.fillText(String(i),pen.length(2),pen.edge(i));oc.restore();}
+  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';
+    // In a mirrored view a number lies on the other side of its mark and still reads from left to right.
+    const number=(value,x,y)=>{if(!documentView.mirrored){oc.fillText(String(value),x,y);return;}oc.save();oc.translate(x,y);oc.scale(-1,1);oc.textAlign='right';oc.fillText(String(value),0,0);oc.restore();};
+    for(let i=rulerFrom(left);i<right;i+=100){const at=pen.edge(i);number(i,at+pen.length(2),pen.length(12));oc.fillRect(at,0,pen.line,pen.length(5));}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)number(i,pen.length(2),pen.edge(i));oc.restore();}
   if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom,pen});
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;
   if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=pen.line;pen.dash(oc,4,4);oc.beginPath();drag.points.forEach(([x,y],i)=>i?oc.lineTo(pen.x(x),pen.y(y)):oc.moveTo(pen.x(x),pen.y(y)));oc.stroke();oc.restore();}
@@ -320,7 +326,7 @@ function updateToolState(){
 function updateCursor(){
   let hit=drag?.kind==='pending-shape'||drag?.kind==='selection-transform'?drag.hit:null;
   if(!drag&&hoverClient){const p=point({clientX:hoverClient[0],clientY:hoverClient[1]});hit=pendingShape?hitPendingShape(pendingShape,p,state.zoom):doc.hitSelection(p,{zoom:state.zoom});}
-  overlay.style.cursor=hit?.kind==='resize'?hit.cursor:hit?.kind==='move'?'move':hit?.kind==='rotate'?(drag?'grabbing':'grab'):state.tool==='eraser'?'none':state.tool==='text'?'text':state.tool==='zoom'?'zoom-in':state.tool==='picker'?'copy':'crosshair';
+  overlay.style.cursor=hit?.kind==='resize'?(documentView.mirrored?mirroredCursor(hit.cursor):hit.cursor):hit?.kind==='move'?'move':hit?.kind==='rotate'?(drag?'grabbing':'grab'):state.tool==='eraser'?'none':state.tool==='text'?'text':state.tool==='zoom'?'zoom-in':state.tool==='picker'?'copy':'crosshair';
 }
 const loadFonts=bindFontPicker($('#font'));
 // Activating the tool changes routing and focus. Explicit tool choices also
@@ -351,7 +357,9 @@ function endHold(){
   if(used&&(curve||polygon.length))finishPending();
   state.sjBrush=previous.sjBrush;setTool(previous.tool);state.brush=previous.brush;changed();
 }
-function point(e){const r=stage.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
+const point=e=>documentView.point(e);
+/** A step or a place to the right on the screen as it is in the picture, for what only needs the direction. */
+const inPicture=x=>documentView.mirrored?-x:x;
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
@@ -405,7 +413,7 @@ viewport.addEventListener('scroll',()=>{if(documentView.follows)schedule();rende
 new ResizeObserver(()=>{$('#brush-preview').hidden=true;showMoved();renderEraserCursor();renderBrushCursor();}).observe(viewport);
 // A display with another scale has other screen pixels to draw marks in.
 window.addEventListener('resize',()=>{showMoved();renderEraserCursor();});
-overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];if(activePointerId===null)sprigCursor.enter(...hoverClient);renderEraserCursor();renderBrushCursor();updateCursor();});
+overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];if(activePointerId===null)sprigCursor.enter(inPicture(e.clientX),e.clientY);renderEraserCursor();renderBrushCursor();updateCursor();});
 overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor();renderBrushCursor();updateCursor();});
 // Chromium can paste the primary selection into a focused editor on middle
 // release even when pointerdown was canceled. Own that release through pan
@@ -462,7 +470,7 @@ overlay.addEventListener('pointerdown',beginPointer);
 selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
   if(activePointerId!==null&&e.pointerId!==activePointerId)return;
-  const p=point(e);hoverClient=[e.clientX,e.clientY];sprigCursor.follow(...hoverClient,state.size*state.zoom);renderEraserCursor();renderBrushCursor();$('#coordinates').textContent=`${Math.round(p[0])}, ${Math.round(p[1])}px`;
+  const p=point(e);hoverClient=[e.clientX,e.clientY];sprigCursor.follow(inPicture(e.clientX),e.clientY,state.size*state.zoom);renderEraserCursor();renderBrushCursor();$('#coordinates').textContent=`${Math.round(p[0])}, ${Math.round(p[1])}px`;
   if(drag?.kind==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.start[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.start[1]-e.clientY;return;}
   if(curve){curve.hover=p;draftChanged();return;}
   if(!drag){updateCursor();return;}
@@ -529,7 +537,7 @@ function openDraft({accepting=false}={}){
   if(polygon.length&&points.length<2)return null;
   const drawn=polygon.length?[points.length<3?'line':'polygon',...points[0],...points.at(-1),{...options,constrain:false,points:points.map(([x,y])=>({x,y}))}]:shapePreview&&[state.tool,...shapePreview,options];
   if(drawn)return {box:shapeBox(...drawn),paint:c=>drawShape(c,...drawn)};
-  const raster=textEditor?.el.value.trim()?textRaster():null;
+  const raster=textEditor?.el.value.trim()?textRaster({accepting}):null;
   return raster&&{box:{left:raster.x,top:raster.y,right:raster.x+raster.canvas.width,bottom:raster.y+raster.canvas.height},paint:c=>c.drawImage(raster.canvas,raster.x,raster.y)};
 }
 /** Draw the draft on the layer, let go of it with `clear`, and end its edit. */
@@ -566,11 +574,16 @@ function startText(p){
   // Keep the caret in the same document coordinates as the raster. Long text
   // grows its input box and uses the document viewport, not a second scroll origin.
   t.addEventListener('scroll',()=>{if(t.scrollTop||t.scrollLeft){t.scrollTop=0;t.scrollLeft=0;invalidate();}});
-  owner.frame=bindTextFrame({viewport,stage,editor:t,box:owner,zoom:()=>state.zoom,changed:()=>{if(textEditor!==owner)return;releaseTextRaster(owner);draftChanged();}});
+  owner.frame=bindTextFrame({viewport,stage,editor:t,box:owner,view:documentView,zoom:()=>state.zoom,changed:()=>{if(textEditor!==owner)return;releaseTextRaster(owner);draftChanged();}});
   owner.observer=new ResizeObserver(()=>{owner.frame.sync();invalidate();});owner.observer.observe(t);
   styleText();t.focus();
 }
-function styleText(){if(!textEditor)return;Object.assign(textEditor.el.style,{fontFamily:fontFamilyCss(state.font),fontSize:`${state.fontSize*state.zoom}px`,fontWeight:state.bold?'bold':'normal',fontStyle:state.italic?'italic':'normal',textDecoration:'none',color:'transparent',caretColor:state.primary,background:'transparent',textAlign:state.align,lineHeight:'1.2'});textEditor.layout=null;draftChanged();revealTextCaret();}
+/**
+ * In a mirrored view text reads normally while it is typed and is turned over like the rest of the picture once it is applied. Until
+ * then left and right trade places, so each line is typed on the place in the picture that it will take.
+ */
+const typedAlign=()=>documentView.mirrored?({left:'right',right:'left'})[state.align]??state.align:state.align;
+function styleText(){if(!textEditor)return;Object.assign(textEditor.el.style,{fontFamily:fontFamilyCss(state.font),fontSize:`${state.fontSize*state.zoom}px`,fontWeight:state.bold?'bold':'normal',fontStyle:state.italic?'italic':'normal',textDecoration:'none',color:'transparent',caretColor:state.primary,background:'transparent',textAlign:typedAlign(),lineHeight:'1.2'});textEditor.layout=null;draftChanged();revealTextCaret();}
 function revealTextCaret(){
   const owner=textEditor;if(!owner||owner.caretFrame)return;
   owner.caretFrame=requestAnimationFrame(()=>{
@@ -584,19 +597,22 @@ function revealTextCaret(){
   });
 }
 function releaseTextRaster(owner){if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;owner.raster=undefined;}
-function textLayout(){
+function textLayout(align){
   const owner=textEditor,el=owner.el;
   if(!owner.layout){
     if(el.scrollHeight>el.clientHeight)el.style.height=`${el.scrollHeight}px`;
     el.scrollTop=0;el.scrollLeft=0;
-    owner.layout=layoutTextEditor(el,{scale:state.zoom});
+    owner.layout=layoutTextEditor(el,{scale:state.zoom,align});
     releaseTextRaster(owner);
   }
   return owner.layout;
 }
-function textRaster(){
-  const owner=textEditor,layout=textLayout();
-  if(owner.raster===undefined)owner.raster=(owner.angle?rasterizeRotatedTextLayout:rasterizeTextLayout)(layout,{x:owner.x,y:owner.y,angle:owner.angle,box:[owner.el.offsetWidth/state.zoom,owner.el.offsetHeight/state.zoom],color:state.primary,background:state.textBackground?state.secondary:null,underline:state.underline,strikethrough:state.strikethrough,fontSize:state.fontSize},doc);
+/** The pixels of the text. `accepting` gives the ones that go into the picture, which do not depend on the view. */
+function textRaster({accepting=false}={}){
+  const owner=textEditor,turned=documentView.mirrored&&!accepting;
+  if(documentView.mirrored&&accepting)owner.layout=null;
+  const layout=textLayout(turned?typedAlign():state.align);
+  if(owner.raster===undefined)owner.raster=(owner.angle||turned?rasterizeRotatedTextLayout:rasterizeTextLayout)(layout,{x:owner.x,y:owner.y,angle:owner.angle,box:[owner.el.offsetWidth/state.zoom,owner.el.offsetHeight/state.zoom],color:state.primary,background:state.textBackground?state.secondary:null,underline:state.underline,strikethrough:state.strikethrough,fontSize:state.fontSize,turned},doc);
   return owner.raster;
 }
 function disposeText(){const owner=textEditor;if(!owner)return;textEditor=null;cancelAnimationFrame(owner.caretFrame);owner.observer.disconnect();owner.frame.dispose();owner.host.remove();if(owner.raster)owner.raster.canvas.width=owner.raster.canvas.height=0;textPointerFocus=null;}
@@ -738,7 +754,8 @@ async function canDiscard({fileOperationOwned=false}={}){
   const saved = await (fileOperationOwned ? saveCurrent() : withFileOperation(saveCurrent));
   return Boolean(saved && !doc.dirty);
 }
-// A pasted image lands on the first fully visible document pixel. Only the
+// A pasted image lands on the first fully visible document pixel, which is
+// the top left one on the screen also in a mirrored view. Only the
 // first paste into an untouched new document grows the canvas to fit it.
 // Other apps receive copied pixels as they look on the document background,
 // so erased or empty areas arrive in the background color instead of
@@ -764,10 +781,11 @@ function ownCopy(pasted){
   if(!samePixels(pasted,copied.shown))return pasted;
   const original=createCanvas(pasted.width,pasted.height);original.getContext('2d').drawImage(copied.source,0,0);return original;
 }
-function visibleCanvasOrigin(){
+function visibleCanvasOrigin(width){
   const view=viewport.getBoundingClientRect(),paper=stage.getBoundingClientRect();
   const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
-  return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
+  const left=origin(view.left+viewport.clientLeft-paper.left,doc.width);
+  return {x:documentView.mirrored?doc.width-left-width:left,y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
 // An image too large for the document limits is offered at the largest size that fits.
 // That image arrives as an ImageBitmap. Unless it became the selection, the image is let go here whatever the answer: waiting
@@ -787,9 +805,19 @@ async function placeCanvas(image){
     if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}
     const small=createCanvas(width,height),c=small.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(image,0,0,width,height);image=small;
   }
-  doc.pasteCanvas(image,{...(growCanvas?{growCanvas}:visibleCanvasOrigin()),owned:true});state.tool='select';changed();
+  doc.pasteCanvas(image,{...(growCanvas?{growCanvas}:visibleCanvasOrigin(image.width)),owned:true});state.tool='select';changed();
 }
 function loadImage(result,target){if(!result)return;doc.loadPicture(result,target);state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
+/** Show the picture turned over left to right, or as it is. Only the view changes. Nothing happens while the pointer holds something. */
+function toggleMirror(){
+  if(activePointerId!==null||canvasResize.candidate||textEditor?.frame.active)return;
+  documentView.setMirrored(!documentView.mirrored);
+  $('#view-label').innerHTML=documentView.mirrored?'<span class="sj-badge" title="SJ Paint tools"></span>Mirrored view':'';
+  if(textEditor){styleText();textEditor.frame.sync();}
+  // The pointer is at another place in the picture now.
+  if(hoverClient){const at=point({clientX:hoverClient[0],clientY:hoverClient[1]});sprigCursor.enter(inPicture(hoverClient[0]),hoverClient[1]);if(curve)curve.hover=at;else if(drag?.kind==='polygon')drag.hover=at;}
+  changed();
+}
 let fileOperation = false, documentFile = null;
 const recovery = startRecovery({
   doc, desktop: window.paintDesktop, storage: localStorage, name: () => state.name,
@@ -972,6 +1000,7 @@ const actions={
   'toggle-background':()=>doc.setBackground(doc.background?null:state.secondary),
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   'hide-panels':()=>panelsView.toggle(),
+  'mirror-view':toggleMirror,
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
   ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
@@ -1070,13 +1099,13 @@ const menus={
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
   file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Recent','recent'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
-  view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],['Hide panels','hide-panels'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
+  view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],['Hide panels','hide-panels'],['Mirror view','mirror-view'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
   rotate:[['Rotate right 90°','rotate-right'],['Rotate left 90°','rotate-left'],['Rotate 180°','rotate-180'],['Custom rotate','rotate-custom']],
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1321,7 +1350,7 @@ function showMenu(name,anchor){
   commitText();const m=$('#menu');if(!m.hidden&&menuAnchor===anchor){closeMenu();return;}closeSubmenu();if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
   const entries=name==='brushes'?BRUSHES.filter(b=>b.id!=='pencil').map(b=>[b.label,'tool:'+b.id]):name==='sj-brushes'?[]:name==='outline'?[...menus.outline,...sjOutlineEntries()]:name==='sj'?sjMenuEntries():menus[name];
   m.classList.toggle('brush-lib',name==='sj-brushes');m.classList.toggle('menu-outline',name==='outline');m.classList.toggle('menu-sj',name==='sj');
-  const toggleStates={'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
+  const toggleStates={'mirror-view':documentView.mirrored,'transparent-selection':state.transparentSelection,grid:state.grid,rulers:state.rulers,'status-bar':state.statusBar,'sj-bar':sjLayout.visible,'sj-snap':state.sjSnap,history:name==='sj'?state.history:undefined,'sj-palette':!$('#sj-palette').hidden};
   m.innerHTML=entries.map(item=>{
     if(!item)return '<hr role="separator">';
     if(!item[0])return `<div class="menu-heading" role="presentation">${item[2]==='sj'?'<span class="sj-badge" title="SJ Paint tools">SJ</span>':''}${esc(item[1])}</div>`;
@@ -1550,7 +1579,7 @@ document.addEventListener('keydown',safe(async e=>{
   }
   if(mod){action=({n:'new',o:'open',s:e.shiftKey?'save-as':'save',z:e.shiftKey?'redo':'undo',y:'redo',c:e.shiftKey?'copy-all':'copy',x:'cut',v:'paste',a:'select-all',p:'print',e:'properties',w:'resize','+':'zoom-in','=':'zoom-in','-':'zoom-out',b:e.shiftKey?'background':undefined,h:e.shiftKey?'toggle-background':undefined,i:e.shiftKey?'invert-selection':'invert-colors',f1:'collapse'})[key];}
   else if(key==='f11')action='fullscreen';else if(key==='f12')action='save-as';else if(key==='delete')action='delete';else if(key==='enter'){if(e.target.closest('button,a[href]'))return;commitText();if(!pendingShape)finishPending();e.preventDefault();return;}
-  else if(doc.selection&&['arrowup','arrowdown','arrowleft','arrowright'].includes(key)){e.preventDefault();const step=e.shiftKey?10:1;doc.translateSelection(key==='arrowright'?step:key==='arrowleft'?-step:0,key==='arrowdown'?step:key==='arrowup'?-step:0);return;}
+  else if(doc.selection&&['arrowup','arrowdown','arrowleft','arrowright'].includes(key)){e.preventDefault();const step=e.shiftKey?10:1;doc.translateSelection(inPicture(key==='arrowright'?step:key==='arrowleft'?-step:0),key==='arrowdown'?step:key==='arrowup'?-step:0);return;}
   if(action){e.preventDefault();await executeAction(action);}
 }));
 let leaveAuthorization=null;
@@ -1582,7 +1611,7 @@ viewport.addEventListener('dragover',e=>{
 });
 viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
-const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
+const canvasResize=bindCanvasResize({doc,stage,viewport,view:documentView,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
 const renderDimensions=bindDimensions({
   doc,element:$('#dimensions'),applyIcon:icon('check',14),
   canStart:()=>activePointerId===null&&!canvasResize.candidate,

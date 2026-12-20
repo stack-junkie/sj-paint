@@ -3,7 +3,7 @@ import { createCanvas } from './engine.js';
 // The browser owns text wrapping for both the live textarea and its raster output.
 // Range probes only read the mirror after its single layout; line boundaries use
 // binary searches rather than measuring every character independently.
-function createTextMirror(editor) {
+function createTextMirror(editor, align) {
   const document = editor.ownerDocument, style = document.defaultView.getComputedStyle(editor);
   const text = editor.value;
   const padding = { left: parseFloat(style.paddingLeft) || 0, top: parseFloat(style.paddingTop) || 0 };
@@ -15,6 +15,7 @@ function createTextMirror(editor) {
     'lineHeight', 'whiteSpace', 'overflowWrap', 'wordBreak', 'tabSize', 'textAlign', 'direction', 'textIndent']) {
     mirror.style[name] = style[name];
   }
+  if (align) mirror.style.textAlign = align;
   Object.assign(mirror.style, { position: 'fixed', left: '0', top: '0', width: `${width}px`,
     height: 'auto', minHeight: '0', padding: '0', margin: '0', border: '0', boxSizing: 'content-box',
     visibility: 'hidden', pointerEvents: 'none', overflow: 'visible' });
@@ -64,9 +65,10 @@ export function measureTextCaret(editor) {
   } finally { mirror.remove(); probe?.remove(); }
 }
 
-export function layoutTextEditor(editor, { scale = 1 } = {}) {
+/** Where the lines of the text go. `align` stands in for the alignment of the editor, which in a mirrored view is the other one. */
+export function layoutTextEditor(editor, { scale = 1, align = '' } = {}) {
   if (!(scale > 0) || !Number.isFinite(scale)) throw new RangeError('Text scale must be positive and finite.');
-  const { document, style, text, padding, border, width, mirror, node, endMarker } = createTextMirror(editor);
+  const { document, style, text, padding, border, width, mirror, node, endMarker } = createTextMirror(editor, align);
   const probe = mirror.cloneNode(false), probeText = document.createTextNode('x'), baseline = endMarker.cloneNode();
   probe.append(probeText, baseline);
   document.body.append(mirror, probe);
@@ -172,7 +174,8 @@ export function rasterizeTextLayout(layout, style, { width, height }) {
 
 // A rotated text box is drawn once, with the rotation applied to the glyphs,
 // into a raster clipped to the document. `style.x`/`style.y` is the box corner
-// the text rotates about and `style.box` is the unrotated box size.
+// the text rotates about and `style.box` is the unrotated box size. `style.turned`
+// turns the text over inside its box, so that it reads normally in a mirrored view.
 export function rasterizeRotatedTextLayout(layout, style, { width, height }) {
   const cos = Math.cos(style.angle), sin = Math.sin(style.angle), pad = Math.ceil(style.fontSize) + 2;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -185,6 +188,7 @@ export function rasterizeRotatedTextLayout(layout, style, { width, height }) {
   if (!(right > left) || !(bottom > top)) return null;
   const canvas = createCanvas(right - left, bottom - top), ctx = canvas.getContext('2d');
   ctx.translate(style.x - left, style.y - top); ctx.rotate(style.angle);
+  if (style.turned) { ctx.translate(style.box[0], 0); ctx.scale(-1, 1); }
   paintTextLayout(ctx, layout, { ...style, x: 0, y: 0 });
   return { canvas, x: left, y: top };
 }

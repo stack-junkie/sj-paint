@@ -321,3 +321,4 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu.submenu .recent-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu.submenu .recent-folder{margin-left:auto;padding-left:12px;max-width:45%;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 .menu [data-submenu][aria-expanded=true]{background:var(--hover)}
+#view-label{display:flex;align-items:center;gap:4px;white-space:nowrap}
