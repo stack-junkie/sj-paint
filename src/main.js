@@ -437,15 +437,17 @@ function makeStroke(secondary){
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,kept,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(gradient)return createGradientStroke(context,gradient);
   if(state.tool==='pixel-pen')return createPixelStroke(context,{onPaint,kept,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
+  // `again` starts the same stroke over, with the same dabs, once the picture has its old pixels back. Only a stroke that has it can snap to a shape.
   if(state.tool==='sj-brush'){
-    // `again` starts the same stroke over, with the same dabs, once the picture has its old pixels back.
     const brush=currentSjBrush(),options={onPaint,kept,batch:true,seed:Math.floor(Math.random()*4294967296),palette:sjPalette.brushColors(),secondaryColor:chosenColor(colorSlot(!secondary)),color:chosenColor(colorSlot(secondary)),size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)};
     const again=()=>createSjStroke(context,brush,options),made=again();
     return {...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush,kept,again};
   }
-  return createStroke(context,state.tool,{onPaint,kept,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
+  const {tool}=state,options={onPaint,kept,batch:true,seed:Math.floor(Math.random()*4294967296),color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity};
+  const again=()=>createStroke(context,tool,options);
+  return {...again(),kept,again};
 }
-// Snap shapes: holding still at the end of an SJ brush stroke replaces it with the clean shape it resembles. See sj-snap.js.
+// Snap shapes: holding still at the end of a brush or pencil stroke replaces it with the clean shape it resembles. See sj-snap.js.
 let snapTimer=0;
 const snapPoint=e=>[...point(e),pressure(e),e.timeStamp];
 /** Wait until the hand has held still for long enough, counting from when it came to where it is now. */
@@ -1135,7 +1137,7 @@ const actions={
   'rotate-custom':async()=>{const v=await dialog('Custom rotate','<label>Angle in degrees<input name="angle" type="number" min="-360" max="360" step=".1" value="0" required></label>');if(v)await rotate(+v.angle);},
   'flip-horizontal':()=>flip(true),'flip-vertical':()=>flip(false),
   layers:()=>{state.layers=!state.layers;$('#layers-panel').hidden=!state.layers;sjPalette.panelsChanged();render();},
-  'sj-snap':()=>{state.sjSnap=!state.sjSnap;try{localStorage.setItem('sj-snap',state.sjSnap?'on':'off');}catch{}toast(state.sjSnap?'Snap shapes on. Hold still at the end of an SJ brush stroke to clean it up.':'Snap shapes off');render();},
+  'sj-snap':()=>{state.sjSnap=!state.sjSnap;try{localStorage.setItem('sj-snap',state.sjSnap?'on':'off');}catch{}toast(state.sjSnap?'Snap shapes on. Hold still at the end of a stroke to clean it up.':'Snap shapes off');render();},
   'group-layer':()=>{commitText();finishPending();if(!doc.groupLayer())toast('This layer is already in a group. Move it up or down to take it out.');},
   'mask-add':()=>{commitText();finishPending();const selected=Boolean(doc.selection);if(doc.addLayerMask(doc.activeLayerId,{fromSelection:selected})){doc.maskEditing=!selected;toast(selected?'Mask added from the selection.':'Editing the mask: paint to hide, erase to show.');}},
   'mask-edit':()=>{commitText();finishPending();doc.maskEditing=!doc.maskEditing;if(doc.maskEditing)toast('Editing the mask: paint to hide, erase to show.');},

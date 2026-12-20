@@ -1,12 +1,15 @@
-// Snap shapes: which strokes are recognized, the toggle on the SJ bar, and which tools it leaves alone.
+// Snap shapes: which strokes are recognized, the toggle on the SJ bar and in the SJ menu, and which tools it works with.
 import { recognizeShape, shapePath, createHoldWatch, HOLD } from '../src/sj-snap.js';
-import { OTHER_STROKES, ROUGH_SHAPES, roughStroke } from './rough-strokes.mjs';
+import { CORNERED_SHAPES, OTHER_STROKES, ROUGH_SHAPES, roughStroke } from './rough-strokes.mjs';
 
 export async function verifySjSnap(page, check) {
   const SIZES = [40, 100, 200, 450], TIMES = 40;
   const wrong = kind => Array.from({ length: TIMES }, (_, i) => ({ seed: i * 7919 + kind.length, size: SIZES[i % 4] })).map(setting => ({ ...setting, type: recognizeShape(roughStroke(kind, setting))?.type ?? null }))
-    .filter(({ type }) => type !== (ROUGH_SHAPES.includes(kind) ? kind : null));
+    .filter(({ type }) => type !== (ROUGH_SHAPES.includes(kind) ? kind : CORNERED_SHAPES[kind] ?? null));
   for (const kind of ROUGH_SHAPES) { const missed = wrong(kind); check(`rough strokes of a${/^[aeiou]/.test(kind) ? 'n' : ''} ${kind} are recognized at every size`, missed.length <= TIMES * .05, missed); }
+  // These come after the five above, so one that could be a careless circle, arc or rectangle is taken for that or left as drawn.
+  const rough = Object.keys(CORNERED_SHAPES).map(kind => [kind, TIMES - wrong(kind).length]);
+  check('rough corners, bent lines and other polygons are recognized most of the time', rough.every(([, right]) => right >= TIMES * .65), rough);
   const taken = OTHER_STROKES.map(kind => [kind, wrong(kind)]).filter(([, list]) => list.length);
   check('scribbles, hatching, zigzags, letters and other strokes are left as drawn', taken.reduce((sum, [, list]) => sum + list.length, 0) <= 1, taken);
 
@@ -17,6 +20,10 @@ export async function verifySjSnap(page, check) {
   const loop = [[300, 203], [98, 197], [103, 96], [302, 102], [299, 200]].flatMap((corner, i, all) => i ? Array.from({ length: 20 }, (_, n) => [0, 1].map(at => all[i - 1][at] + (corner[at] - all[i - 1][at]) * (n + 1) / 20)) : [corner]);
   const box = recognizeShape(loop), [a, b, c, d] = box?.points ?? [];
   check('a box comes out level with square corners, and starts and runs as it was drawn', box?.type === 'rectangle' && a[1] === b[1] && b[0] === c[0] && c[1] === d[1] && d[0] === a[0] && near(a, [300, 200], 4) && near(b, [100, 200], 4) && near(c, [100, 99], 4), box);
+  const through = (...points) => points.flatMap((corner, i, all) => i ? Array.from({ length: 20 }, (_, n) => [0, 1].map(at => all[i - 1][at] + (corner[at] - all[i - 1][at]) * (n + 1) / 20)) : [corner]);
+  const exact = [['polyline', [[100, 100], [220, 120], [180, 240]]], ['polyline', [[60, 200], [140, 80], [210, 210], [300, 90]]], ['quad', [[200, 60], [330, 130], [200, 200], [70, 130]]], ['polygon', [[200, 60], [300, 135], [262, 250], [138, 250], [100, 135]]]]
+    .map(([type, points]) => ({ type, points, found: recognizeShape(through(...points, ...type === 'polyline' ? [] : [points[0]])) }));
+  check('a line with corners, a diamond and a pentagon keep their corners, in the order they were drawn', exact.every(({ type, points, found }) => found?.type === type && found.closed === (type !== 'polyline') && found.points.length === points.length && points.every((p, i) => near(p, found.points[i], 4))), exact);
   const round = recognizeShape(Array.from({ length: 80 }, (_, i) => [200 + Math.cos(-i / 79 * 6.3) * 80, 200 + Math.sin(-i / 79 * 6.3) * 76])), reach = round?.points.map(p => Math.hypot(p[0] - 200, p[1] - 200)) ?? [];
   check('a nearly round stroke becomes a circle that starts and turns as it was drawn', round?.type === 'ellipse' && Math.max(...reach) - Math.min(...reach) < .5 && Math.abs(reach[0] - 78) < 1 && near(round.points[0], [278, 200], 2) && round.points[5][1] < 200, round?.points.slice(0, 6));
   check('a dot and a short mark are left alone', [[[5, 5]], [[0, 0], [3, 3]], [[0, 0], [5, 0], [8, 4]]].every(stroke => recognizeShape(stroke) === null));
@@ -61,11 +68,15 @@ export async function verifySjSnap(page, check) {
     const later = await page.context().newPage(); let started;
     try { await later.goto(page.url()); await later.locator('#overlay').waitFor(); started = await later.evaluate(() => paintApp.state.sjSnap); } finally { await later.close(); }
     check('the choice is remembered for the next session', started === true, started);
+    const PAINT = ['pencil', 'brush', 'calligraphy', 'calligraphy-pen', 'airbrush', 'oil', 'crayon', 'marker', 'natural-pencil', 'watercolor'];
     const kept = {};
-    for (const tool of ['pencil', 'brush', 'calligraphy', 'airbrush', 'oil', 'crayon', 'marker', 'natural-pencil', 'watercolor', 'eraser', 'pixel-pen']) { await choose(tool); if (tool === 'eraser') await page.evaluate(() => { const { doc } = paintApp; doc.begin('Ink'); doc.activeLayer.canvas.getContext('2d').fillRect(0, 0, 300, 220); doc.commit(); }); kept[tool] = await draw(true); if (tool === 'eraser') await page.evaluate(() => paintApp.doc.undo()); }
-    check('with the toggle on, the tools of Paint and the other tools still leave a held stroke as drawn', Object.values(kept).every(({ changed }) => !changed), kept);
+    for (const tool of [...PAINT, 'eraser', 'pixel-pen']) { await choose(tool); if (tool === 'eraser') await page.evaluate(() => { const { doc } = paintApp; doc.begin('Ink'); doc.activeLayer.canvas.getContext('2d').fillRect(0, 0, 300, 220); doc.commit(); }); kept[tool] = await draw(true); if (tool === 'eraser') await page.evaluate(() => paintApp.doc.undo()); }
+    check('with the toggle on, a held stroke of the pencil and of every brush of Paint snaps', PAINT.every(tool => kept[tool].changed && kept[tool].after.painted > 100), kept);
+    check('the eraser and the pixel pen still leave a held stroke as drawn', ['eraser', 'pixel-pen'].every(tool => !kept[tool].changed), kept);
     await choose('sj-brush'); await page.locator('[data-menu="sj"]').click(); await entry.click(); await frame();
     check('the SJ menu turns it off again', !await toggle.isChecked() && await page.evaluate(() => localStorage.getItem('sj-snap')) === 'off');
+    await choose('pencil'); const without = await draw(true); await page.locator('[data-menu="sj"]').click(); await entry.click(); await frame(); const viaMenu = await draw(true);
+    check('with the pencil the SJ menu turns it on, and off it paints as before', !await toggle.isVisible() && !without.changed && viaMenu.changed, { without, viaMenu });
   } finally {
     await page.mouse.up();
     await page.evaluate(async ({ project, state, saved }) => {

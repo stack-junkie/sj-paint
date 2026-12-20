@@ -128,7 +128,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - Stroke stabilizer and symmetry.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Gradients.
-- Snap shapes: turn it on in the SJ bar and hold still at the end of an SJ brush stroke to get a clean line, arc, ellipse, triangle or rectangle. Keep holding and move to resize and turn it. Escape takes the stroke back.
+- Snap shapes: turn it on in the SJ menu, or in the SJ bar with an SJ brush, and hold still at the end of a pencil or brush stroke to get a clean shape: a line, an arc, a line with corners, an ellipse, a triangle, a rectangle or another polygon of up to six sides. Keep holding and move to resize and turn it. Escape takes the stroke back.
 
 ![The SJ brush library with search, favorites, recent brushes and stroke previews](docs/sj-brushes.png)
 

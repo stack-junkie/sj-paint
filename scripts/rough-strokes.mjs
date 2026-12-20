@@ -43,22 +43,36 @@ function plan(kind, size, random, mess) {
     return polygon(turned(base, start));
   }
   if (kind === 'rectangle') { const tall = half * (.35 + random() * .65); return polygon(turned([[-half, -tall], [half, -tall], [half, tall], [-half, tall]], random() < .6 ? vary(.1) : start)); }
-  // Strokes that are not one of the five shapes.
-  if (kind === 'zigzag') { const turns = 4 + Math.floor(random() * 8); return turned(Array.from({ length: turns }, (_, i) => [-half + size * i / (turns - 1), (i % 2 ? 1 : -1) * half * (.3 + random() * .5)]), start); }
+  if (kind === 'corner') { const open = 1.05 + random() * 1.05, arm = half * (.8 + random() * .6); return turned([[arm, 0], [0, 0], [Math.cos(open) * half * 1.2, Math.sin(open) * half * 1.2]].map(([x, y]) => [x + vary(size * .04), y + vary(size * .04)]), start); }
+  if (kind === 'bent line') {
+    // Three to five straight parts, each at a clear angle to the one before.
+    const parts = 3 + Math.floor(random() * 3), points = [[0, 0]]; let angle = start, side = way;
+    for (let i = 0; i < parts; i++) { const step = size * (.45 + random() * .4), [x, y] = points.at(-1); points.push([x + Math.cos(angle) * step, y + Math.sin(angle) * step]); angle += side * (.8 + random() * .9); side = -side; }
+    return points;
+  }
+  // A diamond, a trapezoid, a slanted box and a kite, with corners about 30 degrees from square. Nearer to square they cannot be told from a careless rectangle.
+  if (kind === 'uneven four-sided') return polygon(turned([
+    [[0, -half * .55], [half, 0], [0, half * .55], [-half, 0]], [[-half * .45, -half * .5], [half * .45, -half * .5], [half, half * .5], [-half, half * .5]],
+    [[-half * .45, -half * .45], [half, -half * .45], [half * .45, half * .45], [-half, half * .45]], [[0, -half * .7], [half * .4, 0], [0, half], [-half * .4, 0]],
+  ][Math.floor(random() * 4)], start));
+  if (kind === 'pentagon' || kind === 'hexagon') { const sides = kind === 'pentagon' ? 5 : 6, flat = .75 + random() * .25; return polygon(turned(Array.from({ length: sides }, (_, i) => [Math.cos(i * TAU / sides) * half, Math.sin(i * TAU / sides) * half * flat]), start)); }
+  // Strokes that are no shape.
+  if (kind === 'zigzag') { const turns = 8 + Math.floor(random() * 6); return turned(Array.from({ length: turns }, (_, i) => [-half + size * i / (turns - 1), (i % 2 ? 1 : -1) * half * (.3 + random() * .5)]), start); }
   if (kind === 'hatching') { const rows = 6 + Math.floor(random() * 8); return turned(Array.from({ length: rows * 2 }, (_, i) => [((i + 1 >> 1) % 2 ? 1 : -1) * half * (.7 + random() * .3), -half + size * i / (rows * 2)]), start); }
   if (kind === 'scribble') { const [a, b, c, d] = [1, 2, 3, 4].map(() => 2 + random() * 5); return Array.from({ length: 300 }, (_, i) => { const t = i / 300 * TAU; return [half * (.6 * Math.sin(a * t) + .4 * Math.cos(b * t + 1)), half * (.6 * Math.cos(c * t) + .4 * Math.sin(d * t + 2))]; }); }
   if (kind === 'doodle') { const parts = Array.from({ length: 5 }, (_, i) => [i + .5 + random(), random() * TAU, random() * TAU, half / (i + 1.5)]); return Array.from({ length: 300 }, (_, i) => [1, 2].map(n => parts.reduce((sum, part) => sum + Math.sin(i / 299 * part[0] * TAU + part[n]) * part[3], 0))); }
   if (kind === 'wave') { const turns = 1.5 + random() * 4; return turned(Array.from({ length: 200 }, (_, i) => [-half + size * i / 199, half * .35 * Math.sin(i / 199 * turns * TAU)]), start); }
   if (kind === 'spiral') { const turns = 2 + random() * 3; return Array.from({ length: 300 }, (_, i) => { const t = i / 299; return [half * t * Math.cos(start + way * t * turns * TAU), half * t * Math.sin(start + way * t * turns * TAU)]; }); }
   if (kind === 'figure eight') return turned(Array.from({ length: 200 }, (_, i) => { const t = i / 199 * over; return [half * Math.sin(t), half * .5 * Math.sin(2 * t)]; }), start);
-  if (kind === 'corner') return turned([[-half, -half * .8], [-half, half * .8], [half, half * .8]], start);
   if (kind === 'letter S') return turned([...around(0, -half / 2, half / 2, half / 2, 0, -.5, -Math.PI * 1.15), ...around(0, half / 2, half / 2, half / 2, 0, -Math.PI / 2, Math.PI * 1.15)], start);
   if (kind === 'star') return polygon(Array.from({ length: 10 }, (_, i) => [Math.cos(i * TAU / 10) * half * (i % 2 ? .42 : 1), Math.sin(i * TAU / 10) * half * (i % 2 ? .42 : 1)]));
   if (kind === 'heart') return turned(Array.from({ length: 200 }, (_, i) => { const t = i / 199 * TAU; return [half * Math.sin(t) ** 3, -half * (.81 * Math.cos(t) - .31 * Math.cos(2 * t) - .125 * Math.cos(3 * t) - .0625 * Math.cos(4 * t))]; }), start);
   throw new Error(`Unknown stroke: ${kind}`);
 }
 export const ROUGH_SHAPES = ['line', 'arc', 'ellipse', 'triangle', 'rectangle'];
-export const OTHER_STROKES = ['zigzag', 'hatching', 'scribble', 'doodle', 'wave', 'spiral', 'figure eight', 'corner', 'letter S', 'star', 'heart'];
+/** The other strokes that snap, with the type they are recognized as. */
+export const CORNERED_SHAPES = { corner: 'polyline', 'bent line': 'polyline', 'uneven four-sided': 'quad', pentagon: 'polygon', hexagon: 'polygon' };
+export const OTHER_STROKES = ['zigzag', 'hatching', 'scribble', 'doodle', 'wave', 'spiral', 'figure eight', 'letter S', 'star', 'heart'];
 /** One rough stroke about the middle (cx, cy), with the hand held still at its end for `hold` milliseconds. */
 export function roughStroke(kind, { seed = 1, size = 200, cx = 0, cy = 0, mess = 1, hold = 500, tremble = 1 } = {}) {
   const random = chance(seed), at = along(plan(kind, size, random, mess)), total = lengthOf(Array.from({ length: 200 }, (_, i) => at(i / 199)));

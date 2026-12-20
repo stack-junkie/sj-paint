@@ -105,7 +105,7 @@ A named run of neighbouring layers with its own visibility and opacity. Groups d
 _Avoid_: folder, layer set
 
 **Snap shapes**:
-The **SJ Paint tool** that replaces an **SJ brushes** stroke with the clean line, arc, ellipse, triangle or rectangle it resembles when the pointer is held still at its end. Moving while still holding resizes and turns the shape.
+The **SJ Paint tool** that replaces a stroke of the pencil, a brush or an **SJ brushes** brush with the clean shape it resembles when the pointer is held still at its end. The shapes are a line, an arc, a line with corners, an ellipse, a triangle, a rectangle and other polygons of up to six sides. Moving while still holding resizes and turns the shape.
 _Avoid_: draw and hold, quick shape, shape recognition
 
 **Picker loupe**:

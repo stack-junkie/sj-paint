@@ -65,6 +65,19 @@ export async function verifySjSnapHold(page, check) {
     await start({ sjBrush: 'fineliner' }); await draw(at, slope); await snapped(); const line = await look(); await at.to(420, 320); await frame(); await frame(); const longer = await look(); await page.mouse.up(); await frame();
     check('a line keeps its start and its end follows the pointer', near(ends(line.box), [100, 100, 300, 180], 4) && near(ends(longer.box), [100, 100, 420, 320], 4), { line, longer });
 
+    // The pencil and the brushes of Paint follow the hand too. Grainy ones keep their grain, so going back gives the same pixels.
+    for (const [tool, size] of [['pencil', 4], ['crayon', 14], ['watercolor', 20]]) {
+      await start({ tool, size }); await draw(at); await frame(); const rough = await look(); await snapped(); const clean = await look();
+      await at.to(150, 122); await page.waitForTimeout(250); const larger = await look(); await at.to(201, 152); await page.waitForTimeout(250); const back = await look(); await page.mouse.up(); await frame(); const done = await look();
+      await page.keyboard.press('Control+z'); await frame(); const undone = await look();
+      check(`a held box of the ${tool} snaps, resizes and undoes as one step`, clean.sum !== rough.sum && larger.box[0] < clean.box[0] - 30 && back.sum === clean.sum && done.sum === clean.sum && done.steps === rough.steps + 1 && undone.painted === 0, { rough, clean, larger, back, done, undone });
+      await draw(at); await snapped(); await page.keyboard.press('Escape'); await frame(); const gone = await look(); await page.mouse.up(); await frame();
+      check(`Escape takes a held box of the ${tool} back`, gone.painted === 0 && !gone.open && gone.steps === undone.steps, { gone });
+    }
+    // A line with a corner turns around its start, and its end is under the pointer.
+    await start({ tool: 'pencil', size: 4 }); await draw(at, [[150, 100], [250, 250], [380, 120]]); await snapped(); const bent = await look(); await at.to(450, 130); await frame(); await frame(); const longerBent = await look(); await page.mouse.up(); await frame();
+    check('a line with a corner keeps its start and its end follows the pointer', near([bent.box[0], bent.box[2]], [148, 382], 5) && near([longerBent.box[0], longerBent.box[2]], [148, 452], 5), { bent, longerBent });
+
     for (const zoom of [.5, 4]) {
       await start({ zoom }, zoom < 1 ? [1200, 800] : [160, 110]); at = await mouse(); const on = zoom < 1 ? corners.map(p => p.map(n => n * 2)) : corners.map(p => p.map(n => n * .3 - 20));
       await draw(at, on.map(([x, y]) => [x, y])); const rough = await look(), [x, y] = on.at(-1);
