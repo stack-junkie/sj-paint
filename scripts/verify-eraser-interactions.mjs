@@ -191,6 +191,22 @@ export async function verifyEraserInteractions(page, check) {
         check('visibility change after canceling erasure creates only its own history edit', afterCommand.undo === before.undo + 1);
       }
     }
+
+    // A display at 100% can report its scale as a little over 1, and scales such as 110% have no exact number.
+    await fixture(); const beside = [];
+    try {
+      for (const density of [1, 1.0000000298023224, 1.1, 1.2000000476837158, 1.5]) {
+        await page.evaluate(value => { Object.defineProperty(window, 'devicePixelRatio', { value, configurable: true }); paintApp.setZoom(1); }, density);
+        const { left, top } = await page.evaluate(() => { const { left, top } = document.querySelector('#stage').getBoundingClientRect(); return { left, top }; });
+        for (let step = 0; step < 40; step++) {
+          const at = [Math.ceil(left) + 20 + step, Math.ceil(top) + 30 + step]; await page.mouse.move(...at);
+          const shown = await page.evaluate(() => { const { left, top } = document.querySelector('#eraser-cursor').style, size = paintApp.state.size; return [parseFloat(left) + size / 2, parseFloat(top) + size / 2]; });
+          const wanted = [Math.floor(at[0] - left + .001), Math.floor(at[1] - top + .001)];
+          if (shown.join() !== wanted.join()) beside.push([density, shown, wanted]);
+        }
+      }
+    } finally { await page.evaluate(() => { delete window.devicePixelRatio; paintApp.setZoom(1); }); }
+    check('the pointer is on the pixel it points at whatever scale the display reports', beside.length === 0, beside.slice(0, 6).concat([[beside.length]]));
   } finally {
     await page.keyboard.press('Escape'); await page.mouse.up(); await page.mouse.up({ button: 'right' });
     await page.evaluate(async saved => {

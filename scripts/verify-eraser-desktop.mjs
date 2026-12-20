@@ -17,7 +17,7 @@ export async function verifyEraserDesktop(page, check, { main }) {
   ] }));
   const move = async (x, y) => {
     const box = await page.locator('#overlay').boundingBox();
-    const zoom = await page.evaluate(() => paintApp.state.zoom);
+    const zoom = Number(await page.locator('#zoom-presets').inputValue());
     await page.mouse.move(box.x + x * zoom, box.y + y * zoom);
   };
   const waitPixels = expected => page.waitForFunction(value => document.querySelector('#canvas').toDataURL() === value,
@@ -39,16 +39,17 @@ export async function verifyEraserDesktop(page, check, { main }) {
     const original = await pixels(); await page.mouse.down(); await page.mouse.up();
     await page.waitForFunction(value => document.querySelector('#canvas').toDataURL() !== value, original, { polling: 100 });
     const square = await pixels();
-    check('desktop left eraser exposes exactly an eight-by-eight square of the lower yellow layer', await page.locator('#canvas').evaluate(canvas => {
-      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; let count = 0;
+    const erased = await page.locator('#canvas').evaluate(canvas => {
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, found = { size: [canvas.width, canvas.height], yellow: 0, left: Infinity, top: Infinity, right: -1, bottom: -1, others: {} };
       for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
-        const p = (y * canvas.width + x) * 4;
-        if (data[p] === 255 && data[p + 1] === 242 && data[p + 2] === 0 && data[p + 3] === 255) {
-          if (x < 26 || x >= 34 || y < 76 || y >= 84) return false; count++;
-        }
+        const color = data.slice((y * canvas.width + x) * 4, (y * canvas.width + x) * 4 + 4).join();
+        if (color === '255,242,0,255') { found.yellow++; found.left = Math.min(found.left, x); found.top = Math.min(found.top, y); found.right = Math.max(found.right, x); found.bottom = Math.max(found.bottom, y); }
+        else if (color !== '237,28,36,255' && color !== '0,255,0,255') found.others[color] = (found.others[color] ?? 0) + 1;
       }
-      return count === 64;
-    }));
+      return found;
+    });
+    check('desktop left eraser exposes exactly an eight-by-eight square of the lower yellow layer',
+      [erased.yellow, erased.left, erased.top, erased.right, erased.bottom].join() === '64,26,76,33,83' && !Object.keys(erased.others).length, { ...erased, places: await page.evaluate(() => [devicePixelRatio, ...['#stage', '#canvas', '#overlay'].map(id => { const r = document.querySelector(id)?.getBoundingClientRect(); return r && [r.left, r.top, r.width]; })]) });
     await page.keyboard.press('Control+z'); await waitPixels(original); await page.keyboard.press('Control+y'); await waitPixels(square);
     check('desktop square erasure is restored by one Undo and Redo', await pixels() === square);
     await page.keyboard.press('Control+z'); await waitPixels(original);
