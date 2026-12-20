@@ -1,4 +1,4 @@
-import { PAINT_LIMITS, assertDocumentBudget } from './engine.js';
+import { PAINT_LIMITS, assertDocumentBudget, describeBytes } from './engine.js';
 import { normalizeResolution, readTiffMetadata, resolutionRational } from './image-metadata.js';
 
 // Independent classic TIFF reader for the observed Paint 11.2605.81.0 profile
@@ -7,7 +7,7 @@ import { normalizeResolution, readTiffMetadata, resolutionRational } from './ima
 // https://libtiff.gitlab.io/libtiff/specification/index.html
 // Physical resolution accompanies pixels; descriptive metadata and unrelated
 // Exif are not preserved. Unsupported pixel/color interpretations fail explicitly.
-const MAX_BYTES = PAINT_LIMITS.maxEncodedProjectBytes;
+const MAX_BYTES = PAINT_LIMITS.maxFileBytes;
 const fail = message => { throw new Error(`Unsupported or invalid TIFF: ${message}`); };
 const check = (condition, message) => { if (!condition) fail(message); };
 const bytesOf = input => {
@@ -18,7 +18,7 @@ const bytesOf = input => {
 
 // TIFF 6.0 section 13: MSB-first codes, early width changes, and an
 // independent dictionary for each strip. No third-party encoder is included.
-function encodeLzw(input, cap) {
+function encodeLzw(input, cap, message) {
   // At most one data code per input byte, a clear per 3837 data codes,
   // the initial clear and EOI, all conservatively charged at 12 bits.
   const bound = Math.ceil((input.length + Math.ceil(input.length / 3837) + 2) * 12 / 8);
@@ -26,7 +26,7 @@ function encodeLzw(input, cap) {
   const dictionary = new Map();
   let position = 0, accumulator = 0, bits = 0, dataCodes = 0, next = 258;
   const byte = value => {
-    check(position < output.length, 'encoded image exceeds the file limit');
+    check(position < output.length, message);
     output[position++] = value;
   };
   const code = value => {
@@ -58,7 +58,9 @@ function encodeLzw(input, cap) {
 }
 
 // One producer owns encoding for both synchronous fixtures and cooperative saves.
-function* encodeTiff({ width, height, rgba }, { compression = 'lzw', resolution: requestedResolution } = {}) {
+// `maxBytes` lowers the output limit for one call. It cannot raise it.
+function* encodeTiff({ width, height, rgba }, { compression = 'lzw', resolution: requestedResolution, maxBytes = MAX_BYTES } = {}) {
+  const limit = Math.min(maxBytes, MAX_BYTES), tooLarge = `encoded image exceeds the ${describeBytes(limit)} file limit`;
   check(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 &&
     width <= PAINT_LIMITS.maxDimension && height <= PAINT_LIMITS.maxDimension && width * height <= PAINT_LIMITS.maxPixels,
   'image dimensions exceed the document limits');
@@ -76,7 +78,7 @@ function* encodeTiff({ width, height, rgba }, { compression = 'lzw', resolution:
   const bitsOffset = 8 + 2 + entryCount * 12 + 4, resolutionOffset = bitsOffset + 8;
   const offsetsOffset = resolutionOffset + axes.length * 8, lengthsOffset = offsetsOffset + (stripCount > 1 ? stripCount * 4 : 0);
   const headerLength = lengthsOffset + (stripCount > 1 ? stripCount * 4 : 0);
-  check(compressed || headerLength + pixels.length <= MAX_BYTES, 'encoded image exceeds the file limit');
+  check(compressed || headerLength + pixels.length <= limit, tooLarge);
   const strips = []; let totalBytes = headerLength;
   for (let row = 0; row < height; row += rowsPerStrip) {
     const end = Math.min(row + rowsPerStrip, height), source = pixels.subarray(row * rowBytes, end * rowBytes);
@@ -86,13 +88,13 @@ function* encodeTiff({ width, height, rgba }, { compression = 'lzw', resolution:
       for (let start = 0; start < predicted.length; start += rowBytes) {
         for (let pos = start + rowBytes - 1; pos >= start + 4; pos--) predicted[pos] = (predicted[pos] - predicted[pos - 4]) & 255;
       }
-      encoded = encodeLzw(predicted, MAX_BYTES - totalBytes);
+      encoded = encodeLzw(predicted, limit - totalBytes, tooLarge);
     }
-    check(encoded.length <= MAX_BYTES - totalBytes, 'encoded image exceeds the file limit');
+    check(encoded.length <= limit - totalBytes, tooLarge);
     strips.push(encoded); totalBytes += encoded.length;
     yield;
   }
-  // Retained encoded strips and the final output are each capped at 64 MiB;
+  // Retained encoded strips and the final output are each capped at the file limit;
   // temporary prediction/code buffers are bounded by one 64 KiB input strip.
   const result = new Uint8Array(totalBytes), view = new DataView(result.buffer);
   result.set([73, 73, 42, 0]); view.setUint32(4, 8, true); view.setUint16(8, entryCount, true);
@@ -258,7 +260,7 @@ async function inflateStrip(input, expected) {
  */
 export async function readTiff(input, { inflate } = {}) {
   const bytes = bytesOf(input);
-  check(bytes.length >= 8 && bytes.length <= MAX_BYTES, 'input exceeds the file limit or has no complete header');
+  check(bytes.length >= 8 && bytes.length <= MAX_BYTES, `input exceeds the ${describeBytes(MAX_BYTES)} file limit or has no complete header`);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const little = bytes[0] === 73 && bytes[1] === 73;
   check(little || (bytes[0] === 77 && bytes[1] === 77), 'invalid byte order');

@@ -1,7 +1,7 @@
 /** Exercise document boundary changes independently of pointer geometry. */
 export async function verifyCanvasEngine(page, check) {
   const results = await page.evaluate(async () => {
-    const { PaintDocument } = await import('/src/engine.js');
+    const { PaintDocument, PAINT_LIMITS } = await import('/src/engine.js');
     const results = [];
     const record = (name, ok, detail = null) => results.push({ name, ok, detail });
     const pixel = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
@@ -94,7 +94,7 @@ export async function verifyCanvasEngine(page, check) {
 
     const invalidCases = [
       ['zero width', 0, 5, {}], ['infinite height', 6, Infinity, {}],
-      ['dimension limit', 16385, 5, {}],
+      ['dimension limit', PAINT_LIMITS.maxDimension + 1, 5, {}],
       ['fractional offset', 8, 6, { offsetX: 0.5 }], ['infinite offset', 8, 6, { offsetY: Infinity }],
       ['unsafe offset', 8, 6, { offsetX: Number.MAX_SAFE_INTEGER + 1 }],
     ];
@@ -114,8 +114,9 @@ export async function verifyCanvasEngine(page, check) {
     }
     record('invalid canvas bounds and offsets fail before allocation without changing document or history',
       rejected.every(result => result.rangeError && result.allocations === 0 && result.unchanged && result.sameSelection && result.sameHistory), rejected);
-    // Two layers at the pixel limit exactly fill the document budget, so the combined budget needs a third layer.
-    const stacked = fixture(); stacked.addLayer('Third');
+    // Enough layers at the largest square the area limit allows to pass the document memory limit.
+    const side = Math.floor(Math.sqrt(PAINT_LIMITS.maxPixels)), count = Math.floor(PAINT_LIMITS.maxDocumentBytes / (side * side * 4)) + 1;
+    const stacked = fixture(); while (stacked.layers.length < count) stacked.addLayer(`Layer ${stacked.layers.length + 1}`);
     const stackedBefore = state(stacked), stackedUndo = stacked._undo;
     allocations = 0;
     document.createElement = function (tag, ...args) {
@@ -123,7 +124,7 @@ export async function verifyCanvasEngine(page, check) {
       return originalCreateElement.call(this, tag, ...args);
     };
     let budgetError;
-    try { stacked.resizeCanvas(6000, 4000); } catch (caught) { budgetError = caught; }
+    try { stacked.resizeCanvas(side, side); } catch (caught) { budgetError = caught; }
     finally { document.createElement = originalCreateElement; }
     record('a canvas size over the combined layer budget fails before allocation without changing document or history',
       budgetError instanceof RangeError && allocations === 0 && state(stacked) === stackedBefore && stacked._undo === stackedUndo,
@@ -144,6 +145,32 @@ export async function verifyCanvasEngine(page, check) {
     record('failed canvas surface construction restores layers, selection, revision, and history',
       caughtFailure && replacementsDrawn === 2 && state(failed) === beforeFailure && failed._transaction === null,
       { caughtFailure, replacementsDrawn });
+    // Opening a picture publishes the decoded canvas as the layer. Nothing is encoded to PNG and decoded again.
+    const opened = fixture(), pictureCanvas = (width, height, flagged) => {
+      const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext('2d', flagged ? { willReadFrequently: true } : undefined); ctx.fillStyle = '#336699'; ctx.fillRect(0, 0, width, height);
+      return canvas;
+    };
+    const encoders = []; const toDataURL = HTMLCanvasElement.prototype.toDataURL, toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) { encoders.push('toDataURL'); return toDataURL.apply(this, args); };
+    HTMLCanvasElement.prototype.toBlob = function (...args) { encoders.push('toBlob'); return toBlob.apply(this, args); };
+    const own = pictureCanvas(40, 30, true), foreign = pictureCanvas(40, 30, false);
+    try { opened.loadPicture({ canvas: own, resolution: { xDpi: 96, yDpi: 96 } }); } finally { HTMLCanvasElement.prototype.toDataURL = toDataURL; HTMLCanvasElement.prototype.toBlob = toBlob; }
+    record('opening a picture uses its canvas as the only layer with no PNG encode', opened.layers.length === 1 && opened.layers[0].canvas === own &&
+      opened.width === 40 && opened.height === 30 && opened.background === null && !opened.dirty && !opened.canUndo && encoders.length === 0 &&
+      equals(pixel(own, 3, 3), [51, 102, 153, 255]), { encoders });
+    const second = fixture(); second.loadPicture({ canvas: foreign, resolution: undefined });
+    record('a picture canvas without the read-back setting is copied to one with it', second.layers[0].canvas !== foreign &&
+      second.layers[0].canvas.getContext('2d', { willReadFrequently: true }).getContextAttributes().willReadFrequently === true && equals(pixel(second.layers[0].canvas, 3, 3), [51, 102, 153, 255]));
+    const guarded = fixture(), guardTarget = guarded.captureEditTarget(), guardBefore = state(guarded);
+    guarded.selectRect(1, 1, 2, 2);
+    let guardError = ''; try { guarded.loadPicture({ canvas: pictureCanvas(4, 4, true) }, guardTarget); } catch (error) { guardError = error.message; }
+    const tooWide = document.createElement('canvas'); tooWide.width = 1; tooWide.height = 1;
+    Object.defineProperty(tooWide, 'width', { value: PAINT_LIMITS.maxDimension + 1 });
+    const kept = fixture(), keptBefore = state(kept); let wideError;
+    try { kept.loadPicture({ canvas: tooWide }); } catch (error) { wideError = error; }
+    record('opening a picture is refused, with the drawing untouched, when the drawing changed meanwhile or the picture is too large',
+      /drawing changed/.test(guardError) && guarded.width === 6 && guardBefore !== '' && wideError instanceof RangeError && state(kept) === keptBefore, { guardError, wideError: String(wideError) });
     return results;
   });
   for (const result of results) check(result.name, result.ok, result.detail);

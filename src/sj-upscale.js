@@ -1,8 +1,9 @@
 // AI upscale, an SJ Paint tool. The main process owns inference; the document owns the edit.
+import { memoryError } from './canvas-memory.js';
 import { ensureAiReady, withAiUi, aiValue } from './ai-setup.js';
 
 const FEATURE = 'swin2sr-x2';
-const toPng = canvas => new Promise((resolve, reject) => canvas.toBlob(async blob => blob ? resolve(new Uint8Array(await blob.arrayBuffer())) : reject(new Error('Could not encode the layer.')), 'image/png'));
+const toPng = canvas => new Promise((resolve, reject) => canvas.toBlob(async blob => blob ? resolve(new Uint8Array(await blob.arrayBuffer())) : reject(memoryError()), 'image/png'));
 const isBlank = canvas => { const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; for (let i = 3; i < data.length; i += 4) if (data[i]) return false; return true; };
 /** The factors this picture may use, given the worker limits and the document limit. */
 export function upscaleFactors(doc, bounds) {

@@ -1,4 +1,5 @@
 import { createSjStroke } from './sj-brushes.js';
+import { assertCanvasMemory } from './canvas-memory.js';
 
 const TEXTURED_STYLES = new Set(['crayon', 'marker', 'oil', 'natural-pencil', 'watercolor']);
 const patternCaches = new WeakMap();
@@ -10,7 +11,7 @@ const MAX_CACHED_PATTERNS = 24;
  * are Canvas textures, not reproductions of Microsoft's proprietary rasters.
  * Cost is bounded by tile size, independent of the shape's document area.
  */
-function shapePaint(ctx, style, color) {
+function shapePaint(ctx, style, color, display) {
   if (!TEXTURED_STYLES.has(style)) return color;
   let cache = patternCaches.get(ctx);
   if (!cache) {
@@ -74,6 +75,8 @@ function shapePaint(ctx, style, color) {
   texture.globalCompositeOperation = 'source-in';
   texture.fillStyle = color;
   texture.fillRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+  // The pattern stays for later shapes on this picture, so it must not be made of a tile without memory.
+  if (!display) assertCanvasMemory(tile);
   const pattern = ctx.createPattern(tile, 'repeat');
   if (!pattern) throw new Error('Could not create a shape texture.');
   if (cache.size >= MAX_CACHED_PATTERNS) cache.delete(cache.keys().next().value);
@@ -161,8 +164,8 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
     const radius = i % 2 ? inner : 0.5;
     return [0.5 + Math.cos(angle) * radius, 0.5 + Math.sin(angle) * radius];
   }));
-  const strokePaint = shapePaint(ctx, outline, stroke);
-  const fillPaint = shapePaint(ctx, fillStyle, fill);
+  const strokePaint = shapePaint(ctx, outline, stroke, options.display);
+  const fillPaint = shapePaint(ctx, fillStyle, fill, options.display);
   ctx.save();
   ctx.globalAlpha *= Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
   ctx.strokeStyle = strokePaint;
@@ -241,8 +244,9 @@ export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
     const seed = `shape:${brushOutline.id}`;
     for (const points of path.subpaths) {
       if (points.length < 2) continue;
-      // A closed outline has no start, so the tapered start of pen brushes is left out.
-      const stroke_ = createSjStroke(ctx, { ...brushOutline, taper: 0 }, { palette: options.brushPalette, secondaryColor: fill, color: stroke, size: Math.max(1, lineWidth), opacity: 1, seed });
+      // A closed outline has no start, so the tapered start of pen brushes is left out. The whole outline goes on the picture at
+      // once: a write to a scratch surface needs a copy of it, and is lost without memory, while the picture still has to draw it.
+      const stroke_ = createSjStroke(ctx, { ...brushOutline, taper: 0 }, { palette: options.brushPalette, secondaryColor: fill, color: stroke, size: Math.max(1, lineWidth), opacity: 1, seed, batch: true, display: options.display });
       for (const [x, y] of points) stroke_.move(x, y, .5);
       stroke_.end();
     }

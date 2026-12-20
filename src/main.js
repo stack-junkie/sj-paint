@@ -9,7 +9,9 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, BLEND_MODES } from './engine.js';
+import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
+import { createDocumentView } from './document-view.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
 import { showAiSetup, withAiUi } from './ai-setup.js';
@@ -77,7 +79,8 @@ $('#app').innerHTML=`
   <div class="update-notice" id="update-notice" role="status" hidden><span id="update-text"></span><button type="button" class="accent" data-action="update-download">Download</button><button type="button" data-action="update-dismiss" title="Hide this notice" aria-label="Hide this notice">${icon('close',14)}</button></div>
   <footer class="statusbar"><span id="coordinates">${icon('pencil',14)}<span>Ready</span></span><span id="selection-size"></span><span id="dimensions"></span><span id="file-size" title="Encoded file size at the last successful Open or Save"></span><span id="document-state"></span><span class="grow"></span>${btn('fit','Fit to window','fit')}<span class="zoom-box"><input id="zoom-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100%" aria-label="Zoom percent"><select id="zoom-presets" aria-label="Zoom"><option value=".125">12.5%</option><option value=".25">25%</option><option value=".5">50%</option><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option></select></span>${btn('zoom-out','Zoom out','minus')}<input id="zoom-slider" type="range" min="-3" max="3" step=".05" value="0" aria-label="Zoom slider">${btn('zoom-in','Zoom in','plus')}</footer>
   <div id="menu" class="menu" hidden></div><div id="submenu" class="menu submenu" role="menu" aria-label="Recent files" hidden></div><div id="toast" role="status" hidden></div><dialog id="dialog"></dialog>`;
-const canvas=$('#canvas'),overlay=$('#overlay'),viewport=$('#viewport'),stage=$('#stage'),ctx=canvas.getContext('2d'),oc=overlay.getContext('2d');
+const canvas=$('#canvas'),overlay=$('#overlay'),viewport=$('#viewport'),stage=$('#stage');
+const documentView=createDocumentView({doc,stage,viewport,canvas,overlay,zoom:()=>state.zoom});
 // Browsers may leave partly visible toolbar controls clipped when Tab focuses
 // them. Reveal the complete control within its existing scroll container.
 for(const bar of document.querySelectorAll('.toolbar,.sj-bar,.contextbar'))bar.addEventListener('focusin',e=>{
@@ -103,7 +106,7 @@ const roundBrush=()=>state.tool==='sj-brush'||BRUSHES.some(b=>b.id===state.tool)
 let customBrushes=loadCustomBrushes();
 const sjBrushes=()=>[...SJ_BRUSHES,...customBrushes],defaultSjBrush=SJ_BRUSHES.find(b=>b.id===DEFAULT_SJ_BRUSH),currentSjBrush=()=>sjBrushes().find(b=>b.id===state.sjBrush)||defaultSjBrush;
 function renderBrushCursor(){
-  const rect=overlay.getBoundingClientRect(), visible=viewport.getBoundingClientRect(), diameter=state.size*state.zoom;
+  const rect=stage.getBoundingClientRect(), visible=viewport.getBoundingClientRect(), diameter=state.size*state.zoom;
   const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
   const show=roundBrush()&&inside&&diameter>=6&&drag?.kind!=='pan';
   brushCursor.hidden=!show;
@@ -122,7 +125,7 @@ function showBrushPreview(){
   preview.hidden=false;clearTimeout(brushPreviewTimer);brushPreviewTimer=setTimeout(()=>{preview.hidden=true;},900);
 }
 function renderEraserCursor(){
-  const rect=overlay.getBoundingClientRect(), visible=viewport.getBoundingClientRect();
+  const rect=stage.getBoundingClientRect(), visible=viewport.getBoundingClientRect();
   const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
   const footprint=state.tool==='eraser'&&inside&&drag?.kind!=='pan'?eraserFootprint((hoverClient[0]-rect.left)/state.zoom,(hoverClient[1]-rect.top)/state.zoom,state.size):null;
   eraserCursor.hidden=!footprint;
@@ -134,29 +137,26 @@ function applyTheme(){document.documentElement.dataset.theme=state.theme==='syst
 systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-function report(error){console.error(error);toast(error.message||String(error));}
+function report(error){console.error(error);toast(errorMessage(error));}
 function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
+// Text and shapes are also finished by listeners that are not wrapped in safe(). A limit that refuses them there is shown too.
+window.addEventListener('error',({error})=>{if(error instanceof RangeError)toast(errorMessage(error));});
 // A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
-let stale=false,painted=null,strokeBox=null;
+let stale=false,painted=null,strokeBox=null,shownTitle=null;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
   try{orCancel(()=>stroke?.flush?.());}catch(error){report(error);}finally{raf=0;}
-  if(stale)render();else if(painted){doc.renderTo(ctx,{region:painted});painted=null;}
+  if(stale)render();else if(documentView.place())drawView();else if(painted){documentView.draw({region:painted});painted=null;}
 });}
 function changed(){stale=true;schedule();}
 function strokePainted(box){painted=unionBox(painted,box);strokeBox=unionBox(strokeBox,box);schedule();}
 doc.addEventListener('change',changed);doc.addEventListener('preview',changed);
 function render(){
-  stale=false;painted=null;
+  stale=false;
   $('.statusbar').hidden=!state.statusBar;
-  if(canvas.width!==doc.width||canvas.height!==doc.height){canvas.width=overlay.width=doc.width;canvas.height=overlay.height=doc.height;}
-  const hasDraft=shapePreview||pendingShape||curve||polygon.length||textEditor?.el.value.trim();
-  doc.renderTo(ctx,{layerPreview:hasDraft?{layerId:doc.activeLayerId,paint:paintDrawingDraft}:null});
-  stage.style.width=`${doc.width*state.zoom}px`;stage.style.height=`${doc.height*state.zoom}px`;
-  for(const c of [canvas,overlay]){c.style.width=`${doc.width*state.zoom}px`;c.style.height=`${doc.height*state.zoom}px`;}
   stage.classList.toggle('pixelated',state.zoom>=3);
-  renderOverlay();
+  documentView.place();drawView();
   const hasPendingDrawing=pendingDrawing(),dirty=doc.dirty||hasPendingDrawing?' •':'';const title=`${state.name}${dirty} - ${PROJECT.productName}`;
-  $('#title').textContent=title;document.title=title;window.paintDesktop?.setTitle(title);
+  if(title!==shownTitle){shownTitle=title;$('#title').textContent=title;document.title=title;window.paintDesktop?.setTitle(title);}
   renderDimensions(canvasResize.candidate||doc);
   $('#document-state').textContent=doc.dirty||hasPendingDrawing?'Unsaved changes':'';
   const file = currentFileInformation(); $('#file-size').textContent = file?.encodedBytes == null ? '' : `Size: ${fileSizeLabel(file.encodedBytes)}`;
@@ -168,9 +168,20 @@ function render(){
   $('[data-action="undo"]').disabled=!doc.canUndo&&!hasPendingDrawing;$('[data-action="redo"]').disabled=!doc.canRedo;$('[data-action="crop"]').disabled=!doc.selection;
   if(state.layers)renderLayers();if(state.history)renderHistory();updateToolState();
 }
-function renderOverlay(){
-  oc.clearRect(0,0,overlay.width,overlay.height);
-  if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=1/state.zoom;oc.beginPath();for(let x=0;x<=doc.width;x++) {oc.moveTo(x,0);oc.lineTo(x,doc.height);}for(let y=0;y<=doc.height;y++){oc.moveTo(0,y);oc.lineTo(doc.width,y);}oc.stroke();oc.restore();}
+/** Draw everything the canvases hold, as the document and the open drafts are now. */
+function drawView(){
+  painted=null;
+  const hasDraft=shapePreview||pendingShape||curve||polygon.length||textEditor?.el.value.trim();
+  // A draft there is no memory for must not keep the picture from being drawn.
+  const paint=c=>{try{paintDrawingDraft(c);}catch(error){console.error(error);}};
+  documentView.draw({layerPreview:hasDraft?{layerId:doc.activeLayerId,paint}:null});
+  documentView.drawOverlay(paintOverlay);
+}
+// A ruler number can reach into view from a mark a little outside it.
+const rulerFrom=start=>Math.max(0,Math.floor((start-60/state.zoom)/100)*100);
+function paintOverlay(oc){
+  const {left,top,right,bottom}=documentView.bounds;
+  if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=1/state.zoom;oc.beginPath();for(let x=left;x<=right;x++) {oc.moveTo(x,top);oc.lineTo(x,bottom);}for(let y=top;y<=bottom;y++){oc.moveTo(left,y);oc.lineTo(right,y);}oc.stroke();oc.restore();}
   if(state.tool==='sj-brush'&&state.sjSymmetry!=='off'){
     // Symmetry guides: one line for each mirror or spoke, through the middle of the picture.
     const count={vertical:1,horizontal:1,both:2,'radial-6':6,'radial-8':8,kaleidoscope:4}[state.sjSymmetry],radial=state.sjSymmetry.startsWith('radial'),reach=Math.hypot(doc.width,doc.height);
@@ -178,7 +189,7 @@ function renderOverlay(){
     for(let i=0;i<count;i++){const a=state.sjSymmetry==='horizontal'?0:radial?i*Math.PI*2/count-Math.PI/2:Math.PI/2+i*Math.PI/count;oc.moveTo(radial?0:-Math.cos(a)*reach,radial?0:-Math.sin(a)*reach);oc.lineTo(Math.cos(a)*reach,Math.sin(a)*reach);}
     oc.stroke();oc.restore();
   }
-  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';oc.strokeStyle='#777';oc.lineWidth=1/state.zoom;for(let i=0;i<doc.width;i+=100){oc.fillText(String(i),i+2/state.zoom,12/state.zoom);oc.fillRect(i,0,1/state.zoom,5/state.zoom);}for(let i=100;i<doc.height;i+=100)oc.fillText(String(i),2/state.zoom,i);oc.restore();}
+  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';oc.strokeStyle='#777';oc.lineWidth=1/state.zoom;for(let i=rulerFrom(left);i<right;i+=100){oc.fillText(String(i),i+2/state.zoom,12/state.zoom);oc.fillRect(i,0,1/state.zoom,5/state.zoom);}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)oc.fillText(String(i),2/state.zoom,i);oc.restore();}
   if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom});
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;
   if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=1/state.zoom;oc.setLineDash([4/state.zoom,4/state.zoom]);oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.stroke();oc.restore();}
@@ -207,6 +218,18 @@ function renderHistory(){
     row.classList.toggle('undone',step>index);row.setAttribute('aria-selected',String(step===index));
   }
   if(list.dataset.index!==String(index)){list.dataset.index=String(index);list.children[index]?.scrollIntoView({block:'nearest'});}
+}
+// The edit each thumbnail of a large picture was drawn after. Reducing a large layer takes a while, so it waits for an edit to end.
+const thumbnailEdits=new WeakMap();
+function renderThumbnail(c,l){
+  const edit=doc.captureEditTarget().epoch;
+  if(documentView.partial&&thumbnailEdits.has(c)&&(activePointerId!==null||thumbnailEdits.get(c)===edit))return;
+  thumbnailEdits.set(c,edit);
+  // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card.
+  const reduced=documentView.partial?createDisplayCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
+  cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,...box);
+  if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
+  if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
 }
 function renderLayers(){
   const list=$('#layer-list'),focused=list.contains(document.activeElement)?document.activeElement:null;
@@ -239,7 +262,7 @@ function renderLayers(){
     eye.dataset.visible=l.id;eye.title=`${l.visible?'Hide':'Show'} layer`;eye.setAttribute('aria-label',`${eye.title} ${l.name}`);eye.setAttribute('aria-pressed',String(l.visible));
     if(eye.dataset.visibleState!==String(l.visible)){eye.innerHTML=icon(l.visible?'eye':'hidden',17);eye.dataset.visibleState=String(l.visible);}
     select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('span').textContent=l.name;
-    c.dataset.thumb=l.id;const cx=c.getContext('2d'), scale=Math.min(c.width/doc.width,c.height/doc.height);cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale);if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale);cx.globalCompositeOperation='source-over';}
+    c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
   if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true});
   $('#layer-opacity').value=Math.round((doc.activeLayer?.opacity??1)*100);$('#layer-blend').value=doc.activeLayer?.blend??'normal';$('#layer-lock').checked=doc.activeLayer?.lockAlpha===true;$('#layer-clip').checked=doc.activeLayer?.clip===true;{const has=Boolean(doc.activeLayer?.mask);$('[data-action="mask-add"]').disabled=has;for(const id of ['mask-edit','mask-invert','mask-apply','mask-delete'])$(`[data-action="${id}"]`).disabled=!has;const edit=$('[data-action="mask-edit"]');edit.classList.toggle('active',doc.maskEditing);edit.setAttribute('aria-pressed',String(doc.maskEditing));}$('#background-swatch').style.background=doc.background||'repeating-conic-gradient(#bbb 0 25%,white 0 50%) 0 / 8px 8px';
@@ -312,17 +335,17 @@ function endHold(){
   if(used&&(curve||polygon.length))finishPending();
   state.sjBrush=previous.sjBrush;setTool(previous.tool);state.brush=previous.brush;changed();
 }
-function point(e){const r=overlay.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
+function point(e){const r=stage.getBoundingClientRect();return [(e.clientX-r.left)/state.zoom,(e.clientY-r.top)/state.zoom];}
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
 function makeStroke(secondary,{steady=true}={}){
-  const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;strokeBox=null;
+  const context=doc.paintCanvas.getContext('2d'),before=doc.paintedFrom,onPaint=strokePainted;strokeBox=null;
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
-  if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
+  if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity,before});
   if(state.tool==='pixel-pen')return createPixelStroke(context,{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
-  return createStroke(context,state.tool,{onPaint,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,before,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
+  return createStroke(context,state.tool,{onPaint,before,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
 const SNAP_HOLD_MS=550;let snapTimer=0;
@@ -353,8 +376,12 @@ function cancelPointerInteraction() {
   changed();return true;
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
-viewport.addEventListener('scroll',()=>{renderEraserCursor();renderBrushCursor();},{passive:true});
-new ResizeObserver(()=>{$('#brush-preview').hidden=true;renderEraserCursor();renderBrushCursor();}).observe(viewport);
+viewport.addEventListener('scroll',()=>{if(documentView.partial)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
+// The scale of the screen changes when the window moves to another screen, or in the display settings. Each query sees one change.
+function watchScreenScale(){matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change',()=>{schedule();watchScreenScale();},{once:true});}
+watchScreenScale();
+// The size is known after layout, so what came into view is drawn at once and not in the next frame.
+new ResizeObserver(()=>{$('#brush-preview').hidden=true;if(documentView.partial&&documentView.place())drawView();renderEraserCursor();renderBrushCursor();}).observe(viewport);
 window.addEventListener('resize',renderEraserCursor);
 overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];if(activePointerId===null)sprigCursor.enter(...hoverClient);renderEraserCursor();renderBrushCursor();updateCursor();});
 overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor();renderBrushCursor();updateCursor();});
@@ -381,6 +408,10 @@ const beginPointer=safe(e=>{
   if(textEditor){commitText();return;}
   if(!doc.activeLayer.visible&&!['select','lasso','zoom','picker'].includes(state.tool)){toast('Show the active layer before drawing.');return;}
   if(curve){curve.controls.push(p);if(curve.controls.length===2)finishPending();else changed();return;}
+  // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
+  orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
+});
+function pressCanvas(e,p,secondary){
   if(state.tool==='polygon'){if(!polygon.length){doc.deselect();doc.begin('Polygon',{paint:true});}polygon.push(p);drag={kind:'polygon',hover:p};changed();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
@@ -405,10 +436,10 @@ const beginPointer=safe(e=>{
   else{
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
-    orCancel(()=>{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);});drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
   }
   changed();
-});
+}
 overlay.addEventListener('pointerdown',beginPointer);
 selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
@@ -449,11 +480,13 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});});}
+  orCancel(()=>{
+  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
   if(d.kind==='selection-transform')doc.commit();
+  });
   drag=null;changed();
 }));
 for(const type of ['pointercancel','lostpointercapture'])overlay.addEventListener(type,e=>{
@@ -466,21 +499,21 @@ window.addEventListener('blur',()=>{if(activePointerId!==null)cancelPointerInter
 overlay.addEventListener('dblclick',()=>{if(state.tool==='polygon')finishPending();});
 function paintDrawingDraft(c){
   if(shapePreview){
-    if(state.tool==='curve')paintCurveDraft(c,createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:shapeOptions().constrain}),shapeOptions());
-    else drawShape(c,state.tool,...shapePreview,shapeOptions());
+    if(state.tool==='curve')paintCurveDraft(c,createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:shapeOptions().constrain}),{...shapeOptions(),display:true});
+    else drawShape(c,state.tool,...shapePreview,{...shapeOptions(),display:true});
   }
-  if(pendingShape)paintPendingShape(c,pendingShape);
-  if(curve)paintCurve(c);
+  if(pendingShape)paintPendingShape(c,pendingShape,{display:true});
+  if(curve)paintCurve(c,true);
   if(polygon.length)paintPolygon(c,true);
   if(textEditor?.el.value.trim())paintTextDraft(c);
 }
-function paintCurve(c){
-  paintCurveDraft(c,curve,shapeOptions());
+function paintCurve(c,display=false){
+  paintCurveDraft(c,curve,{...shapeOptions(),display});
 }
 function paintPolygon(c,preview=false){
   const points=preview&&drag?.hover?[...polygon,drag.hover]:polygon;
   if(points.length<2)return;
-  drawShape(c,points.length<3?'line':'polygon',...points[0],...points.at(-1),{...shapeOptions(),constrain:false,points:points.map(([x,y])=>({x,y}))});
+  drawShape(c,points.length<3?'line':'polygon',...points[0],...points.at(-1),{...shapeOptions(),display:preview,constrain:false,points:points.map(([x,y])=>({x,y}))});
 }
 function finishPending(){
   if(pendingShape||curve||polygon.length){drag=null;releasePointer();}
@@ -516,7 +549,7 @@ function revealTextCaret(){
   owner.caretFrame=requestAnimationFrame(()=>{
     owner.caretFrame=0;if(textEditor!==owner||document.activeElement!==owner.el)return;
     const caret=measureTextCaret(owner.el);if(!caret)return;
-    const input=owner.el.getBoundingClientRect(),view=viewport.getBoundingClientRect(),paper=canvas.getBoundingClientRect();
+    const input=owner.el.getBoundingClientRect(),view=viewport.getBoundingClientRect(),paper=stage.getBoundingClientRect();
     const left=Math.max(paper.left,Math.min(paper.right,input.left+caret.left)),right=Math.max(paper.left,Math.min(paper.right,input.left+caret.right));
     const top=Math.max(paper.top,Math.min(paper.bottom,input.top+caret.top)),bottom=Math.max(paper.top,Math.min(paper.bottom,input.top+caret.bottom));
     if(left<view.left+2)viewport.scrollLeft+=left-view.left-2;else if(right>view.left+viewport.clientWidth-2)viewport.scrollLeft+=right-view.left-viewport.clientWidth+2;
@@ -564,8 +597,11 @@ document.addEventListener('pointercancel',()=>{textPointerFocus=null;},true);
 function commitText(){
   if(!textEditor)return;
   if(!textEditor.el.value.trim()){disposeText();doc.cancel();return;}
+  // A refused commit takes the edit back, but the text stays open.
+  if(textEditor.refused){doc.begin('Text',{paint:true});textEditor.refused=false;}
   paintTextDraft(doc.activeLayer.canvas.getContext('2d'));
-  disposeText();doc.commit();changed();
+  try{doc.commit();}catch(error){textEditor.refused=true;throw error;}
+  disposeText();changed();
 }
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
@@ -691,25 +727,40 @@ async function copyShown(source){
   await copyCanvas(shown);
   copied=shown===source?null:{shown,source};
 }
+// Compares in strips of about a million pixels, so two full copies of a large picture are never held at once.
+function samePixels(a,b){
+  const w=a.width,rows=Math.max(1,Math.floor(2**20/w)),ca=a.getContext('2d'),cb=b.getContext('2d');
+  for(let y=0;y<a.height;y+=rows){
+    const n=Math.min(rows,a.height-y),p=new Uint32Array(ca.getImageData(0,y,w,n).data.buffer),q=new Uint32Array(cb.getImageData(0,y,w,n).data.buffer);
+    for(let i=0;i<p.length;i++)if(p[i]!==q[i])return false;
+  }
+  return true;
+}
 function ownCopy(pasted){
-  if(!pasted||!copied||pasted.width!==copied.shown.width||pasted.height!==copied.shown.height)return pasted;
-  const a=pasted.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data,b=copied.shown.getContext('2d').getImageData(0,0,pasted.width,pasted.height).data;
-  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return pasted;
+  if(!pasted||!copied||typeof pasted.getContext!=='function'||pasted.width!==copied.shown.width||pasted.height!==copied.shown.height)return pasted;
+  if(!samePixels(pasted,copied.shown))return pasted;
   const original=createCanvas(pasted.width,pasted.height);original.getContext('2d').drawImage(copied.source,0,0);return original;
 }
 function visibleCanvasOrigin(){
-  const view=viewport.getBoundingClientRect(),paper=overlay.getBoundingClientRect();
+  const view=viewport.getBoundingClientRect(),paper=stage.getBoundingClientRect();
   const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
   return {x:origin(view.left+viewport.clientLeft-paper.left,doc.width),y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
 // An image too large for the document limits is offered at the largest size that fits.
+// That image arrives as an ImageBitmap, which is closed here whatever the answer.
 async function placePaste(image){
+  const bitmap=typeof image.getContext==='function'?null:image;
+  try{await placeCanvas(image);}finally{bitmap?.close();}
+}
+async function placeCanvas(image){
   const untouched=!doc.canUndo&&!doc.canRedo&&!doc.dirty&&!currentFileInformation();
   const growCanvas=untouched&&(image.width>doc.width||image.height>doc.height);
   const scale=doc.pasteScale(image.width,image.height,{growCanvas});
   if(!scale){toast('This picture has no room left for a pasted image.');return;}
   if(scale<1){
     const width=Math.max(1,Math.floor(image.width*scale)),height=Math.max(1,Math.floor(image.height*scale)),target=doc.captureEditTarget();
+    // The document only gets the smaller copy, so it cannot check this one.
+    if(typeof image.getContext==='function')assertCanvasMemory(image);
     const answer=await dialog('Paste',`<p>This image is ${image.width} × ${image.height} pixels, which is more than this picture can hold.</p><p>Paste it at ${width} × ${height} pixels instead?</p>`,'Paste smaller');
     if(!answer)return;
     if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}
@@ -717,7 +768,7 @@ async function placePaste(image){
   }
   doc.pasteCanvas(image,growCanvas?{growCanvas}:visibleCanvasOrigin());state.tool='select';changed();
 }
-async function loadImage(result){if(!result)return;await doc.load({format:PROJECT.format,version:PROJECT.schemaVersion,width:result.canvas.width,height:result.canvas.height,background:null,resolution:result.resolution,layers:[{id:'imported',name:'Layer 1',visible:true,opacity:1,png:result.canvas.toDataURL()}],activeLayerId:'imported'});state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
+function loadImage(result,target){if(!result)return;doc.loadPicture(result,target);state.name=result.name.replace(/\.[^.]+$/,'');state.project=false;const format=result.format||result.name.split('.').at(-1).toLowerCase();state.format=['tif','tiff'].includes(format)?'tiff':['jpg','jpeg'].includes(format)?'jpeg':['png','webp','bmp','gif'].includes(format)?format:'png';fit();}
 let fileOperation = false, documentFile = null;
 const recovery = startRecovery({
   doc, desktop: window.paintDesktop, storage: localStorage, name: () => state.name,
@@ -769,7 +820,7 @@ async function openDocument(picker) {
   if (!result) return;
   if (result.missing) { toast(`${result.name ? `"${result.name}"` : 'That file'} was moved or deleted, so it was removed from Recent. Your drawing is unchanged.`); void refreshRecent(); return; }
   if (!doc.matchesEditTarget(target)) { toast('Open canceled because the drawing changed.'); return; }
-  if (!result.data) await loadImage(result);
+  if (!result.data) loadImage(result, target);
   else {
     if (result.format === 'paint' || result.raster) doc.loadRaster(result.data);
     else await doc.load(result.data);
@@ -799,7 +850,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   const destination = saveAs ? undefined : currentFileTarget(format);
   const options = { target: destination, resolution: doc.resolution };
   const receipt = format === 'paint' ? await savePaintFile(doc, name, options) : format === PROJECT.extension ?
-    await saveProjectFile(doc.serialize(), name, options) : await saveImageFile(doc.composite(), format, name, options);
+    await saveProjectFile(await doc.projectText(), name, options) : await saveImageFile(doc.composite(), format, name, options);
   if (!receipt || doc.captureEditTarget().generation !== target.generation) return;
   state.name = receipt.name ? receipt.name.replace(/\.[^.]+$/, '') : name; state.format = format;
   state.project = project;
@@ -828,7 +879,7 @@ async function colorDialog(which='primary'){
 }
 async function resizeDialog(){
   commitText();const geometry=doc.getSelectionGeometry(),w=geometry?Math.round(geometry.frameWidth):doc.width,h=geometry?Math.round(geometry.frameHeight):doc.height;
-  const pending=dialog('Resize and skew',`<fieldset><legend>Resize</legend><label>By<select name="unit" id="resize-unit"><option value="pixels">Pixels</option><option value="percent">Percentage</option></select></label><div class="two-columns"><label>Horizontal<input id="resize-width" name="width" type="number" min="1" max="16384" value="${w}" required></label><label>Vertical<input id="resize-height" name="height" type="number" min="1" max="16384" value="${h}" required></label></div><label class="check-label"><input id="aspect" type="checkbox" checked>Maintain aspect ratio</label><label class="check-label"><input name="scale" type="checkbox" checked>Scale image pixels</label></fieldset><fieldset><legend>Skew (degrees)</legend><div class="two-columns"><label>Horizontal<input name="skewX" type="number" min="-80" max="80" value="0"></label><label>Vertical<input name="skewY" type="number" min="-80" max="80" value="0"></label></div></fieldset>`);
+  const pending=dialog('Resize and skew',`<fieldset><legend>Resize</legend><label>By<select name="unit" id="resize-unit"><option value="pixels">Pixels</option><option value="percent">Percentage</option></select></label><div class="two-columns"><label>Horizontal<input id="resize-width" name="width" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${w}" required></label><label>Vertical<input id="resize-height" name="height" type="number" min="1" max="${PAINT_LIMITS.maxDimension}" value="${h}" required></label></div><label class="check-label"><input id="aspect" type="checkbox" checked>Maintain aspect ratio</label><label class="check-label"><input name="scale" type="checkbox" checked>Scale image pixels</label></fieldset><fieldset><legend>Skew (degrees)</legend><div class="two-columns"><label>Horizontal<input name="skewX" type="number" min="-80" max="80" value="0"></label><label>Vertical<input name="skewY" type="number" min="-80" max="80" value="0"></label></div></fieldset>`);
   $('#resize-width').oninput=e=>{if($('#aspect').checked)$('#resize-height').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?h/w:1));};$('#resize-height').oninput=e=>{if($('#aspect').checked)$('#resize-width').value=Math.round(+e.target.value*($('#resize-unit').value==='pixels'?w/h:1));};$('#resize-unit').onchange=e=>{$('#resize-width').value=e.target.value==='pixels'?w:100;$('#resize-height').value=e.target.value==='pixels'?h:100;};
   const v=await pending;if(v){doc.resize(Math.round(+v.width*(v.unit==='percent'?w/100:1)),Math.round(+v.height*(v.unit==='percent'?h/100:1)),{scale:!!v.scale,skewX:+v.skewX,skewY:+v.skewY});fit();}
 }
@@ -871,8 +922,8 @@ const actions={
   copy:async()=>{commitText();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));toast('Copied image.');},
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
-  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile();if(r){if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas);}},
+  paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){c.close?.();toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>doc.invertSelection(),'invert-colors':()=>doc.invertColors(),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
@@ -1259,7 +1310,7 @@ function showMenu(name,anchor){
   if(name==='sj-brushes')brushLibrary.open();
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
     const tool=preview.parentElement.dataset.command.slice(5),context=preview.getContext('2d');
-    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
+    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`,display:true});
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
   if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('button:not(.sj-outline) .shape-style-preview')){
@@ -1492,9 +1543,9 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
       allow=doc.matchesEditTarget(approved)&&!pendingDrawing();
       if(allow)leaveAuthorization=approved;
     }else allow=false;
-  } catch(error){toast(error.message||String(error));}
+  } catch(error){toast(errorMessage(error));}
   try {await window.paintDesktop.finishClose({requestId,allow});}
-  catch(error){leaveAuthorization=null;toast(error.message||String(error));}
+  catch(error){leaveAuthorization=null;toast(errorMessage(error));}
 });
 viewport.addEventListener('dragover',e=>{
   e.preventDefault();
@@ -1504,12 +1555,12 @@ viewport.addEventListener('dragover',e=>{
 });
 viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
-const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
+const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(errorMessage(error))});
 const renderDimensions=bindDimensions({
   doc,element:$('#dimensions'),applyIcon:icon('check',14),
   canStart:()=>activePointerId===null&&!canvasResize.candidate,
   prepare:()=>{commitText();finishPending();},
-  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(error.message),
+  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(errorMessage(error)),
 });
 $('#pixel-perfect').addEventListener('change',e=>{state.pixelPerfect=e.target.checked;});
 $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.target.value)||0;});$('#sj-symmetry').addEventListener('change',e=>{state.sjSymmetry=e.target.value;changed();});$('#fill-gap').addEventListener('change',e=>{state.fillGap=Math.max(0,Math.min(40,Math.round(Number(e.target.value)||0)));e.target.value=state.fillGap;});$('#fill-expand').addEventListener('change',e=>{state.fillExpand=Math.max(0,Math.min(20,Math.round(Number(e.target.value)||0)));e.target.value=state.fillExpand;});$('#fill-all-layers').addEventListener('change',e=>{state.fillAllLayers=e.target.checked;});$('#gradient-type').addEventListener('change',e=>{state.gradientType=e.target.value;});$('#gradient-fade').addEventListener('change',e=>{state.gradientFade=e.target.checked;});$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});

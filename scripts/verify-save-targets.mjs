@@ -14,6 +14,19 @@ export async function verifySaveTargets(page, check) {
       saveImage: save, savePaint: save, saveProject: save,
     } });
   });
+  const sides = await page.evaluate(async () => {
+    const { saveImageFile, savePsdFile } = await import('/src/files.js'), q = __saveTargets, out = {};
+    for (const [format, limit] of [['webp', 16383], ['jpeg', 65500]]) for (const extra of [0, 1]) {
+      const canvas = document.createElement('canvas'); canvas.width = limit + extra; canvas.height = 2; canvas.getContext('2d').fillRect(0, 0, limit + extra, 2);
+      const before = q.requests.length; let width, message;
+      try { await saveImageFile(canvas, format); const bitmap = await createImageBitmap(new Blob([q.requests.at(-1).bytes])); width = bitmap.width; bitmap.close(); } catch (error) { message = error.message; }
+      out[`${format}${extra}`] = { width, message, sent: q.requests.length - before };
+    }
+    try { await savePsdFile({ width: 30001, height: 1 }); } catch (error) { out.psd = error.message; }
+    q.requests.length = 0; return out;
+  });
+  check('JPEG and WebP save whole pictures up to their longest side', sides.webp0.width === 16383 && sides.jpeg0.width === 65500, sides);
+  check('a picture longer than its format holds is refused and nothing is saved', [sides.webp1, sides.jpeg1].every(item => !item.sent && /pixels per side/.test(item.message)) && /30000 pixels per side/.test(sides.psd), sides);
   const shortcut = async keys => { await page.locator('#overlay').focus(); await page.keyboard.press(keys); };
   const saved = async count => {
     await page.waitForFunction(count => __saveTargets.requests.length === count, count);
@@ -77,6 +90,50 @@ export async function verifySaveTargets(page, check) {
     result = await saved(11);
     check('Ctrl+S while typing commits and saves the draft instead of invoking browser Save',
       await page.locator('.text-editor').count() === 0 && !result.dirty && result.request.bytes.length > 100);
+    // A project save captures the drawing when Save is chosen. Later edits stay out of the file and stay unsaved.
+    const edited = await page.evaluate(async () => {
+      const d = paintApp.doc; d.newDocument(60, 40);
+      Object.assign(paintApp.state, { name: 'proj', project: true, format: 'sjpaint' });
+      __saveTargets.receipt = { name: 'proj.sjpaint', target: 'proj-target' };
+      const ink = (x, color) => { d.begin('Ink', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = color; c.fillRect(x, 5, 8, 8); d.commit(); };
+      const alpha = async (request, x) => {
+        const bitmap = await createImageBitmap(await (await fetch(JSON.parse(request.text).layers[0].png)).blob()), canvas = document.createElement('canvas');
+        canvas.width = bitmap.width; canvas.height = bitmap.height; const c = canvas.getContext('2d'); c.drawImage(bitmap, 0, 0);
+        return c.getImageData(x, 8, 1, 1).data[3];
+      };
+      ink(2, '#ff0000');
+      const count = __saveTargets.requests.length, pending = paintApp.actions.save();
+      ink(30, '#00ff00');
+      await pending;
+      const first = __saveTargets.requests.at(-1), result = { sent: __saveTargets.requests.length === count + 1, red: await alpha(first, 4), green: await alpha(first, 32), dirty: d.dirty };
+      await paintApp.actions.save();
+      result.next = { green: await alpha(__saveTargets.requests.at(-1), 32), dirty: d.dirty };
+      return result;
+    });
+    check('edits made while a project save encodes stay out of the file and leave the drawing unsaved', edited.sent && edited.red === 255 && edited.green === 0 && edited.dirty, edited);
+    check('the next save holds those edits and marks the drawing saved', edited.next.green === 255 && !edited.next.dirty, edited);
+
+    // A layer whose PNG is over 100 MB saves, passes the project checks and opens to the same pixels.
+    const large = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), { saveProjectFile, readProjectFile } = await import('/src/files.js');
+      const size = 5300, d = new PaintDocument(size, size), image = new ImageData(size, size), words = new Uint32Array(image.data.buffer);
+      let seed = 2463534242;
+      for (let i = 0; i < words.length; i++) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; words[i] = seed | 0xff000000; }
+      d.layers[0].canvas.getContext('2d').putImageData(image, 0, 0);
+      const started = performance.now(), text = await d.projectText(), encodeMs = performance.now() - started;
+      const original = window.paintDesktop; let sent = 0;
+      Object.defineProperty(window, 'paintDesktop', { configurable: true, value: { saveProject: async request => { sent = request.text.length; return { name: 'big.sjpaint', target: 'big' }; } } });
+      let receipt; try { receipt = await saveProjectFile(text, 'big'); } finally { if (original) window.paintDesktop = original; else delete window.paintDesktop; }
+      const opened = await readProjectFile(new File([text], 'big.sjpaint')), e = new PaintDocument(1, 1);
+      await e.load(opened.data);
+      const same = [[0, 0], [1234, 4321], [5299, 5299], [2650, 17]].every(([x, y]) => {
+        const a = d.layers[0].canvas.getContext('2d').getImageData(x, y, 1, 1).data.join(), b = e.layers[0].canvas.getContext('2d').getImageData(x, y, 1, 1).data.join();
+        return a === b;
+      });
+      return { megabytes: Math.round(text.length / 1048576), sent: sent === text.length, receipt: receipt.encodedBytes > 100 * 1048576, layers: e.layers.length, same, encodeMs: Math.round(encodeMs) };
+    });
+    check('a project with a layer PNG over 100 MB saves, passes validation and reopens to the same pixels',
+      large.megabytes > 100 && large.sent && large.receipt && large.layers === 1 && large.same, large);
   } finally {
     if (await page.locator('#dialog').evaluate(d => d.open)) await page.locator('#dialog-cancel').click();
     await page.evaluate(async initial => {

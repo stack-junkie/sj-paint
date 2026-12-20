@@ -1,3 +1,4 @@
+import { errorMessage } from './canvas-memory.js';
 import { PAINT_LIMITS } from './engine.js';
 
 // The gesture owns only a candidate rectangle. Pixels and history change once,
@@ -68,7 +69,7 @@ export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare
     clearGesture(error ? error.message : `Canvas resized to ${candidate.width} by ${candidate.height} pixels.`);
     if (error) { reportError(error); return; }
     try { doc.resizeCanvas(candidate.width, candidate.height, { offsetX: -candidate.left, offsetY: -candidate.top }); }
-    catch (error) { announcement.textContent = error.message; reportError(error); }
+    catch (error) { announcement.textContent = errorMessage(error); reportError(error); }
   }
   const names = { nw: 'top left', n: 'top', ne: 'top right', w: 'left', e: 'right', sw: 'bottom left', s: 'bottom', se: 'bottom right' };
   for (const handle of stage.querySelectorAll('.resize-handle')) {

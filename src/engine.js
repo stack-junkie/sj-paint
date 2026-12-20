@@ -1,12 +1,21 @@
 import PROJECT from './project-format.json' with { type: 'json' };
+import { assertCanvasMemory } from './canvas-memory.js';
 import { normalizeResolution } from './image-metadata.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
+// Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
+// from 1 to 8 GiB, and an eighth of that for undo history. Chromium reports at most 32 GB. Without a report, assume 8.
+const MEMORY_GIB = Math.min(32, Math.max(4, globalThis.navigator?.deviceMemory ?? 8));
+// The side and area are the largest canvas that draws, reads back, encodes and decodes correctly in Electron 44.
+// The file limits are in project-format.json, where the desktop process reads them too. A project file is JSON text, and V8
+// holds at most 2^29 - 24 characters in one string.
 export const PAINT_LIMITS = Object.freeze({
-  maxDimension: 16384, maxPixels: 32 * 1024 * 1024, maxLayers: 64,
-  maxDocumentBytes: 256 * 1024 * 1024, historyBytes: 128 * 1024 * 1024,
-  maxEncodedProjectBytes: 64 * 1024 * 1024,
+  maxDimension: 65535, maxPixels: 256 * 1024 * 1024, maxLayers: PROJECT.limits.maxLayers,
+  maxDocumentBytes: MEMORY_GIB / 4 * 1024 ** 3, historyBytes: MEMORY_GIB / 32 * 1024 ** 3,
+  maxEncodedProjectBytes: PROJECT.limits.maxProjectBytes, maxFileBytes: PROJECT.limits.maxFileBytes,
 });
+// A byte count for messages that name a limit: 1 GiB, 500 MiB.
+export const describeBytes = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(2)} GiB` : `${+(bytes / 1024 ** 2).toFixed(2)} MiB`;
 export const DEFAULT_DOCUMENT_SIZE = Object.freeze({ width: 1152, height: 648 });
 // Native Paint 11.2605.81.0 ICommandHost.GetDefaultDimensions uses MULSS
 // with float32 0.6, then truncates. Properties owns when to request this size.
@@ -25,7 +34,7 @@ function dimensions(width, height) {
   const h = Math.round(Number(height));
   if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1 ||
       w > MAX_DIMENSION || h > MAX_DIMENSION || w * h > MAX_PIXELS) {
-    throw new RangeError('Canvas must be 1–16384 pixels per side and at most 32 megapixels.');
+    throw new RangeError(`Canvas must be 1 to ${MAX_DIMENSION} pixels per side and at most ${Math.floor(MAX_PIXELS / 1e6)} megapixels.`);
   }
   return [w, h];
 }
@@ -35,12 +44,13 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   if (!Number.isInteger(layerCount) || layerCount < 1 || layerCount > MAX_LAYERS ||
       !Number.isSafeInteger(selectionPixels) || selectionPixels < 0 ||
       w * h * layerCount * 4 + selectionPixels * 5 > PAINT_LIMITS.maxDocumentBytes) {
-    throw new RangeError(`The combined layers and floating selection exceed the ${PAINT_LIMITS.maxDocumentBytes / 1048576} MiB document pixel limit.`);
+    throw new RangeError(`The combined layers and floating selection exceed the ${describeBytes(PAINT_LIMITS.maxDocumentBytes)} document pixel limit.`);
   }
   return [w, h];
 }
 
-export function createCanvas(width, height) {
+/** A canvas for something that is only shown on screen. It stays blank when there is no memory for it. */
+export function createDisplayCanvas(width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -49,14 +59,33 @@ export function createCanvas(width, height) {
   canvas.getContext('2d', { willReadFrequently: true });
   return canvas;
 }
+/** A canvas for pixels that count: those of the document, a file or the clipboard. Throws when there is no memory for it. */
+export const createCanvas = (width, height) => assertCanvasMemory(createDisplayCanvas(width, height));
 
+// Chromium (seen in 159) skips pixels when it draws a canvas with a side from 16384 to 32767 at less than full size, so thin
+// lines turn jagged. The less common blend modes mix neighbouring pixels. On an empty surface this one gives the plain picture.
+const SMOOTH_REDUCTION = 'darken', skipsPixels = canvas => Math.max(canvas.width, canvas.height) > 16383;
+const drawReduced = (ctx, canvas, width, height) => {
+  ctx.globalCompositeOperation = SMOOTH_REDUCTION; ctx.drawImage(canvas, 0, 0, width, height); ctx.globalCompositeOperation = 'source-over';
+};
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
-  const result = createCanvas(canvas.width, canvas.height);
+  const result = createDisplayCanvas(canvas.width, canvas.height);
   context(result).drawImage(canvas, 0, 0);
-  return result;
+  return assertCanvasMemory(result);
 };
+/** Take a picture that code outside the engine drew. A canvas among them may have had no memory, and then it is blank. */
+const assertPicture = image => { if (typeof image.getContext === 'function') assertCanvasMemory(image); };
+const copyPicture = canvas => { const result = copy(canvas); assertPicture(canvas); return result; };
+// Chromium draws 'destination-in' through a hidden surface of the same size, and skips the draw without an error when there
+// is no memory for that. Make sure there is, with everything else on the canvas done, and then have it drawn at once.
+function keepInside(canvas, draw) {
+  assertCanvasMemory(canvas);
+  const room = createCanvas(canvas.width, canvas.height);
+  room.width = room.height = 0;
+  draw(); assertCanvasMemory(canvas);
+}
 export function maskedCanvas(source, mask, matte) {
   if (!(mask instanceof Uint8Array) || mask.length !== source.width * source.height) {
     throw new Error('The background mask does not match this layer.');
@@ -98,17 +127,25 @@ const remapLayer = (layer, remap) => ({ ...layer, canvas: remap(layer.canvas), m
 const shownCanvas = layer => {
   if (!layer.mask) return layer.canvas;
   const shown = copy(layer.canvas), ctx = context(shown);
-  ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0);
+  ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0); ctx.globalCompositeOperation = 'source-over';
   return shown;
 };
-const copySelection = selection => selection ? makeSelection({ ...selection, canvas: copy(selection.canvas), mask: selection.mask?.slice() }) : null;
+// Surfaces are the canvases of a document: the pixels and the mask of each layer, and the pixels of a floating selection.
+// Snapshots refer to surfaces, they do not copy them. A surface that a snapshot refers to never changes, so one surface
+// found in two states has the same pixels in both. `_writable` and `_handOver` keep it that way.
+const SURFACES = ['canvas', 'mask'];
+const surfacesOf = layers => layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean);
+const refersTo = (state, surface) => state.selection?.canvas === surface || state.layers.some(layer => SURFACES.some(key => layer[key] === surface));
 // History keeps each state as its differences from the state next to it. A surface is unchanged (`same`),
-// changed inside one rectangle (`data`), or kept whole (`canvas`) when the neighbouring state has no surface to compare.
+// changed inside one rectangle (`data`), or kept whole (`canvas`) when all of it changed or there is none to compare.
 const surfaceBytes = surface => !surface || surface.same ? 0 : surface.data ? surface.data.data.length : surface.canvas.width * surface.canvas.height * 4;
-// A paint snapshot that is still `shared` owns only the surfaces of the layer it was taken on.
-const stateBytes = state => state.layers.reduce((total, layer) => total + (state.packed ? surfaceBytes(layer.canvas) + surfaceBytes(layer.mask)
-  : state.shared && layer.id !== state.activeLayerId ? 0 : layer.canvas.width * layer.canvas.height * (layer.mask ? 8 : 4)), 0) +
-  (state.selection ? state.selection.canvas.width * state.selection.canvas.height * 4 + (state.selection.mask?.byteLength ?? 0) : 0);
+const packedBytes = state => state.layers.reduce((total, layer) => total + surfaceBytes(layer.canvas) + surfaceBytes(layer.mask), 0);
+function union(a, b) {
+  if (!a || !b) return a ?? b;
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+const contains = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 /** The smallest rectangle that holds every pixel where two same sized canvases differ, or null. `within` limits the search. */
 function differingRect(a, b, within = null) {
   if (a === b) return null;
@@ -133,16 +170,16 @@ function differingRect(a, b, within = null) {
   return y0 < 0 ? null : { x: left0 + x0, y: top0 + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 /**
- * `differingRect`, scanning each pair of surfaces once however many comparisons need it. After changing a surface inside
- * the rectangle found, pass that rectangle as `within` to look again there.
+ * `differingRect` between the surfaces of a snapshot and the document's. `near` in a snapshot holds what is known about
+ * them: its surface and the later surface `to` differ only inside `rect`, and `exact` means that is the final answer.
  */
-function surfaceDiffs() {
-  const found = new Map();
+function surfaceDiffs({ near }) {
   return (a, b, within = null) => {
-    const known = found.get(a);
-    if (!within && known?.other === b) return known.rect;
-    const rect = differingRect(a, b, within);
-    found.set(a, { other: b, rect });
+    if (a === b) return null;
+    const known = near.get(a)?.to === b ? near.get(a) : null;
+    if (!within && known?.exact) return known.rect;
+    const rect = differingRect(a, b, within ?? known?.rect);
+    near.set(a, { to: b, rect, exact: true });
     return rect;
   };
 }
@@ -150,11 +187,12 @@ function packSurface(canvas, other, differing) {
   if (!canvas) return null;
   if (!other || other.width !== canvas.width || other.height !== canvas.height) return { canvas };
   const rect = differing(canvas, other);
+  if (rect?.width === canvas.width && rect.height === canvas.height) return { canvas };
   return rect ? { x: rect.x, y: rect.y, data: context(canvas).getImageData(rect.x, rect.y, rect.width, rect.height) } : { same: true };
 }
-/** Turn a snapshot this history owns into its differences from `next`, the state that follows it. */
-function packState(state, next, differing = surfaceDiffs()) {
-  return { ...state, shared: false, packed: true, layers: state.layers.map(layer => {
+/** The history entry for a snapshot: its differences from `next`, the state that follows it. */
+function packState({ near, ...state }, next, differing) {
+  return { ...state, layers: state.layers.map(layer => {
     const other = next.layers.find(item => item.id === layer.id);
     return { ...layer, canvas: packSurface(layer.canvas, other?.canvas, differing), mask: packSurface(layer.mask, other?.mask, differing) };
   }) };
@@ -167,19 +205,9 @@ function colorBytes(color) {
   return ctx.getImageData(0, 0, 1, 1).data;
 }
 
-function sameCanvas(a, b, differing) {
-  if (a.width !== b.width || a.height !== b.height) return false;
-  if (a === b) return true;
-  if (differing) return !differing(a, b);
-  // Compare strips to keep comparison scratch memory independent of canvas height.
-  for (let y = 0; y < a.height; y += 32) {
-    const h = Math.min(32, a.height - y);
-    const left = context(a).getImageData(0, y, a.width, h).data;
-    const right = context(b).getImageData(0, y, b.width, h).data;
-    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
-  }
-  return true;
-}
+const sameCanvas = (a, b, differing) => a === b || a.width === b.width && a.height === b.height && !differing(a, b);
+const samePlace = (a, b) => a.every((value, index) => value === b[index]);
+const onWholePixels = ([a, b, c, d, e, f]) => a === 1 && b === 0 && c === 0 && d === 1 && Number.isInteger(e) && Number.isInteger(f);
 
 const sameGroups = (a, b) => a.length === b.length && a.every((group, index) => ['id', 'name', 'visible', 'opacity'].every(key => group[key] === b[index][key]));
 const sameMask = (a, b, differing) => Boolean(a) === Boolean(b) && (!a || sameCanvas(a, b, differing));
@@ -189,13 +217,9 @@ function sameState(a, b, differing) {
       a.activeLayerId !== b.activeLayerId || a.layers.length !== b.layers.length ||
       Boolean(a.selection) !== Boolean(b.selection) || !sameGroups(a.groups, b.groups)) return false;
   if (a.selection) {
-    for (const key of ['layerId']) {
-      if (a.selection[key] !== b.selection[key]) return false;
-    }
-    if (!a.selection.transform.every((value, index) => value === b.selection.transform[index])) return false;
-    if (!sameCanvas(a.selection.canvas, b.selection.canvas)) return false;
-    const pixels = a.selection.canvas.width * a.selection.canvas.height;
-    for (let i = 0; i < pixels; i++) if ((a.selection.mask?.[i] ?? 1) !== (b.selection.mask?.[i] ?? 1)) return false;
+    const first = a.selection, second = b.selection, pixels = first.canvas.width * first.canvas.height;
+    if (first.layerId !== second.layerId || !samePlace(first.transform, second.transform) || !sameCanvas(first.canvas, second.canvas, differingRect)) return false;
+    if (first.mask !== second.mask) for (let i = 0; i < pixels; i++) if ((first.mask?.[i] ?? 1) !== (second.mask?.[i] ?? 1)) return false;
   }
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
@@ -203,30 +227,52 @@ function sameState(a, b, differing) {
   });
 }
 
-function sameSavedContent(a, b, differing) {
+/**
+ * Whether two states save the same file. `settled` returns the surface a layer is known to look like with a floating
+ * selection drawn on it, or null.
+ */
+function sameSavedContent(a, b, differing, settled) {
   if (a.width !== b.width || a.height !== b.height || a.background !== b.background || a.layers.length !== b.layers.length ||
       a.resolution.xDpi !== b.resolution.xDpi || a.resolution.yDpi !== b.resolution.yDpi || !sameGroups(a.groups, b.groups)) return false;
   return a.layers.every((layer, index) => {
     const other = b.layers[index];
     if (!['id', 'name', 'visible', 'opacity', 'blend', 'lockAlpha', 'clip', 'group'].every(key => layer[key] === other[key]) || !sameMask(layer.mask, other.mask, differing)) return false;
-    const firstSelection = a.selection?.layerId === layer.id ? a.selection : null;
-    const secondSelection = b.selection?.layerId === other.id ? b.selection : null;
-    if (!firstSelection && !secondSelection) return sameCanvas(layer.canvas, other.canvas, differing);
-    const first = createCanvas(a.width, Math.min(32, a.height));
-    const second = createCanvas(a.width, Math.min(32, a.height));
-    for (let y = 0; y < a.height; y += 32) {
-      const stripHeight = Math.min(32, a.height - y);
-      if (first.height !== stripHeight) first.height = second.height = stripHeight;
-      for (const [target, source, selection] of [[first, layer.canvas, firstSelection], [second, other.canvas, secondSelection]]) {
-        const ctx = context(target);
-        ctx.clearRect(0, 0, target.width, target.height);
-        ctx.drawImage(source, 0, -y);
-        paintSelection(ctx, selection, 0, -y);
-      }
-      if (!sameCanvas(first, second)) return false;
-    }
-    return true;
+    const first = a.selection?.layerId === layer.id ? a.selection : null;
+    const second = b.selection?.layerId === other.id ? b.selection : null;
+    if (!first && !second) return sameCanvas(layer.canvas, other.canvas, differing);
+    // Only whole pixel places take the short way: the strips below round the edges of a turned selection in their own way.
+    const known = (canvas, selection) => !selection ? canvas : onWholePixels(selection.transform) ? settled(canvas, selection) : null;
+    const left = known(layer.canvas, first), right = known(other.canvas, second);
+    if (left && left === right) return true;
+    if (layer.canvas === other.canvas && first?.canvas === second?.canvas && samePlace(first.transform, second.transform)) return true;
+    // Where no selection draws, a saved pixel is the layer's own, so one difference there is an answer.
+    const reach = union(first && selectionReach(first, a), second && selectionReach(second, b)), own = differing(layer.canvas, other.canvas);
+    return (!own || contains(reach, own)) && sameWithSelections([layer.canvas, first], [other.canvas, second], reach);
   });
+}
+/** The part of the document a selection may draw on, with a margin for smoothed edges. */
+function selectionReach(selection, { width, height }) {
+  const { bounds } = selectionGeometry(selection), x = Math.min(width, Math.max(0, bounds.x - 2)), y = Math.min(height, Math.max(0, bounds.y - 2));
+  return { x, y, width: Math.max(0, Math.min(width, bounds.x + bounds.width + 2) - x), height: Math.max(0, Math.min(height, bounds.y + bounds.height + 2) - y) };
+}
+/** Compare two layers with their selections drawn on them, inside `reach`. */
+function sameWithSelections(a, b, reach) {
+  if (!reach.width || !reach.height) return true;
+  const { width, height } = a[0], strips = [a, b].map(() => createCanvas(width, Math.min(32, height)));
+  for (let y = reach.y - reach.y % 32; y < reach.y + reach.height; y += 32) {
+    // The last strip ends where the picture does: a turned selection gets other edge pixels on a canvas of another height.
+    const stripHeight = Math.min(32, height - y);
+    const [left, right] = [a, b].map(([source, selection], index) => {
+      if (strips[index].height !== stripHeight) { strips[index].height = stripHeight; assertCanvasMemory(strips[index]); }
+      const ctx = context(strips[index]);
+      ctx.clearRect(0, 0, width, stripHeight);
+      ctx.drawImage(source, 0, -y);
+      paintSelection(ctx, selection, 0, -y);
+      return new Uint32Array(ctx.getImageData(reach.x, 0, reach.width, stripHeight).data.buffer);
+    });
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+  }
+  return true;
 }
 
 /** Layer blend modes, as [id, label, canvas composite operation]. Paint has only normal. */
@@ -293,40 +339,101 @@ function imageFromURL(url) {
  * `contiguous` limits the result to the connected area. `allowed` optionally restricts candidates.
  */
 export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous = true, allowed = null) {
-  const limit = Math.max(0, Math.min(255, tolerance));
-  const seed = (y * width + x) * 4;
-  const original = data.slice(seed, seed + 4);
-  const region = new Uint8Array(width * height);
-  const matches = pixel => {
-    if (region[pixel] || (allowed && !allowed[pixel])) return false;
-    const offset = pixel * 4;
-    if (Math.abs(data[offset + 3] - original[3]) > limit) return false;
-    if (data[offset + 3] === 0 && original[3] === 0) return true;
-    return Math.abs(data[offset] - original[0]) <= limit && Math.abs(data[offset + 1] - original[1]) <= limit && Math.abs(data[offset + 2] - original[2]) <= limit;
-  };
-  if (!contiguous) {
-    for (let pixel = 0; pixel < region.length; pixel++) if (matches(pixel)) region[pixel] = 1;
-    return region;
-  }
-  const stack = [y * width + x];
-  while (stack.length) {
-    const pixel = stack.pop();
-    if (!matches(pixel)) continue;
-    const rowStart = Math.floor(pixel / width) * width;
-    let left = pixel, right = pixel;
-    while (left > rowStart && matches(left - 1)) left--;
-    while (right < rowStart + width - 1 && matches(right + 1)) right++;
-    let aboveSpan = false, belowSpan = false;
-    for (let current = left; current <= right; current++) {
-      region[current] = 1;
-      const above = current >= width && matches(current - width);
-      const below = current < width * (height - 1) && matches(current + width);
-      if (above && !aboveSpan) stack.push(current - width);
-      if (below && !belowSpan) stack.push(current + width);
-      aboveSpan = above; belowSpan = below;
+  const limit = Math.max(0, Math.min(255, tolerance)), count = width * height, seed = y * width + x;
+  const aligned = data.byteOffset % 4 ? data.slice() : data, words = new Uint32Array(aligned.buffer, aligned.byteOffset, count);
+  const wanted = words[seed], [red, green, blue, alpha] = data.subarray(seed * 4, seed * 4 + 4), exact = limit < 1 && alpha > 0;
+  const alike = new Uint8Array(count);
+  if (exact) { for (let pixel = 0; pixel < count; pixel++) alike[pixel] = words[pixel] === wanted ? 1 : 0; }
+  else {
+    let last = wanted, same = 1;
+    for (let pixel = 0, offset = 0; pixel < count; pixel++, offset += 4) {
+      if (words[pixel] !== last) {
+        last = words[pixel];
+        const a = data[offset + 3];
+        // Fully transparent pixels match each other whatever color they hold.
+        same = Math.abs(a - alpha) <= limit && (!a && !alpha ||
+          Math.abs(data[offset] - red) <= limit && Math.abs(data[offset + 1] - green) <= limit && Math.abs(data[offset + 2] - blue) <= limit) ? 1 : 0;
+      }
+      alike[pixel] = same;
     }
   }
-  return region;
+  if (allowed) for (let pixel = 0; pixel < count; pixel++) if (!allowed[pixel]) alike[pixel] = 0;
+  if (!contiguous) return alike;
+  if (!alike[seed]) return alike.fill(0);
+  flood(alike, 2, width, height, seed);
+  for (let pixel = 0; pixel < count; pixel++) alike[pixel] >>= 1;
+  return alike;
+}
+/** Set the pixels that touch `seed` and share its value to another `value`, in place. Returns their bounds. */
+function flood(values, value, width, height, seed) {
+  const wanted = values[seed], stack = [seed];
+  let x0 = width, x1 = -1, y0 = height, y1 = -1;
+  while (stack.length) {
+    const pixel = stack.pop();
+    if (values[pixel] !== wanted) continue;
+    const column = pixel % width, y = (pixel - column) / width, rowStart = pixel - column, rowEnd = rowStart + width - 1;
+    let left = pixel, right = pixel;
+    while (left > rowStart && values[left - 1] === wanted) left--;
+    while (right < rowEnd && values[right + 1] === wanted) right++;
+    values.fill(value, left, right + 1);
+    if (left - rowStart < x0) x0 = left - rowStart;
+    if (right - rowStart > x1) x1 = right - rowStart;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    for (let side = 0; side < 2; side++) {
+      const row = side ? width : -width;
+      if (side ? y === height - 1 : !y) continue;
+      for (let next = left + row, end = right + row, inside = false; next <= end; next++) {
+        const open = values[next] === wanted;
+        if (open && !inside) stack.push(next);
+        inside = open;
+      }
+    }
+  }
+  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+/** Set the pixels of a mask to `value`. Returns the bounds of those that changed, or null. */
+function paintMask(values, mask, value, width, height) {
+  let x0 = width, x1 = -1, y0 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) for (let x = 0, pixel = y * width; x < width; x++, pixel++) {
+    if (!mask[pixel] || values[pixel] === value) continue;
+    values[pixel] = value;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y0 < 0) y0 = y;
+    y1 = y;
+  }
+  return y0 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+/** The smallest rectangle that holds every marked pixel of a mask, or null. */
+function maskBounds(mask, width, height) {
+  let left = width, right = -1, top = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    const start = y * width;
+    let low = 0, high = width - 1;
+    while (low < width && !mask[start + low]) low++;
+    if (low === width) continue;
+    while (high > right && !mask[start + high]) high--;
+    if (top < 0) top = y;
+    bottom = y; left = Math.min(left, low); right = Math.max(right, high);
+  }
+  return bottom < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+function cropMask(mask, stride, { x, y, width, height }) {
+  const cropped = new Uint8Array(width * height);
+  for (let row = 0; row < height; row++) cropped.set(mask.subarray((y + row) * stride + x, (y + row) * stride + x + width), row * width);
+  return cropped;
+}
+/** The pixels of `area` that a polygon covers at least half of. */
+function polygonMask(polygon, { x, y, width, height }) {
+  const ctx = context(createCanvas(width, height)), mask = new Uint8Array(width * height);
+  ctx.beginPath();
+  polygon.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x - x, point.y - y));
+  ctx.closePath();
+  ctx.fill();
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] = data[pixel * 4 + 3] >= 128 ? 1 : 0;
+  return mask;
 }
 
 export class PaintDocument extends EventTarget {
@@ -335,6 +442,8 @@ export class PaintDocument extends EventTarget {
     this._undo = [];
     this._redo = [];
     this._transaction = null;
+    this._encoded = new Map();
+    this._surfaceVersions = new WeakMap();
     this.newDocument(width, height);
   }
 
@@ -381,23 +490,88 @@ export class PaintDocument extends EventTarget {
     return Boolean(target) && Object.keys(current).every(key => current[key] === target[key]);
   }
 
-  _changed() { this.dispatchEvent(new Event('change')); }
-  /** `shared` copies only the active layer and refers to the surfaces of the others. See `_detachSnapshot`. */
-  _snapshot({ shared = false } = {}) {
-    const own = layer => !shared || layer.id === this.activeLayerId;
-    return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
-      activeLayerId: this.activeLayerId, revision: this._revision, shared,
-      layers: this.layers.map(layer => own(layer) ? { ...layer, canvas: copy(layer.canvas), mask: layer.mask ? copy(layer.mask) : null } : { ...layer }),
-      groups: this.groups.map(group => ({ ...group })), selection: copySelection(this.selection) };
+  _changed() {
+    // Nobody hears of a change that may still be put back.
+    if (this._settlement) this._settlement.announce = true;
+    else this.dispatchEvent(new Event('change'));
   }
-  /** Copy the surfaces an open paint edit shares with the document, before anything but painting the active layer changes it. */
-  _detachSnapshot() {
-    const before = this._transaction?.before;
-    if (!before?.shared) return;
-    before.layers = before.layers.map(layer => layer.id === before.activeLayerId ? layer
-      : { ...layer, canvas: copy(layer.canvas), mask: layer.mask ? copy(layer.mask) : null });
-    before.shared = false;
+  /** The document as it is now. It refers to the surfaces, so taking one costs next to nothing. */
+  _snapshot() {
+    return { ...this._current(), revision: this._revision, near: new Map(),
+      layers: this.layers.map(layer => ({ ...layer })), groups: this.groups.map(group => ({ ...group })) };
   }
+  /** Every snapshot that a cancel or a failure could still bring back. */
+  _heldStates() {
+    const owners = [this._transaction, this._selectionSession];
+    for (let held = this._settlement; held; held = held.outer) owners.push(held, held.session, held.transaction);
+    return [...new Set(owners.map(owner => owner?.before).filter(Boolean))];
+  }
+  /**
+   * The surface an engine edit writes to. When something else refers to the layer's surface, the layer gets a copy of
+   * its own and the original stays as it is. In an edit that outside code began the layer keeps its surface, because that
+   * code may hold it, and everything else gets the copy. `area` holds every pixel the edit may change, null for all of them.
+   * Pass `keep: false` when the edit replaces them all. What the surface holds is then not defined.
+   * Throws before anything changes when there is no memory, also when a bitmap still shares the pixels of the surface.
+   */
+  _writable(layer, key, area = null, { keep = true, exact = false } = {}) {
+    const current = layer[key];
+    if (this._transaction?.handed?.has(current)) this._detach([current]);
+    const states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
+    if (this.selection?.canvas === current || states.some(state => refersTo(state, current))) layer[key] = keep ? copy(current) : createCanvas(current.width, current.height);
+    else assertCanvasMemory(current);
+    const next = layer[key], later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
+    if (next === current) this._forget(current);
+    this._touch(next);
+    for (const [index, state] of states.entries()) {
+      for (const [surface, known] of later[index]) state.near.set(surface, { to: next, rect: union(known.rect, rect), exact: false });
+      if (refersTo(state, current)) state.near.set(current, { to: next, rect, exact });
+    }
+    return next;
+  }
+  /** Let code outside the engine write to the surfaces of these layers until the open edit ends. */
+  _handOver(layers) {
+    const handed = this._transaction.handed ??= new Set(), surfaces = surfacesOf(layers).filter(surface => !handed.has(surface));
+    this._detach(surfaces);
+    for (const surface of surfaces) { this._touch(surface); handed.add(surface); }
+  }
+  /** Give everything but the layers that refers to one of these surfaces a copy of it. All copies are made first. */
+  _detach(surfaces) {
+    const states = this._heldStates(), copies = new Map();
+    for (const surface of surfaces) {
+      copies.set(surface, this.selection?.canvas === surface || states.some(state => refersTo(state, surface)) ? copy(surface) : null);
+      assertCanvasMemory(surface);
+    }
+    for (const [surface, kept] of copies) {
+      const replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept }) : selection;
+      this.selection = replaced(this.selection);
+      for (const state of states) {
+        state.selection = replaced(state.selection);
+        for (const held of state.layers) for (const name of SURFACES) if (held[name] === surface) held[name] = kept;
+      }
+      this._forget(surface);
+    }
+  }
+  /** Say that a layer surface's pixels have changed, or may change from here on. The saved PNG of it can no longer be used. */
+  _touch(surface) {
+    this._surfaceVersions.set(surface, (this._surfaceVersions.get(surface) ?? 0) + 1);
+    this._encoded.delete(surface);
+  }
+  /** Drop what is known about a surface whose pixels change in place. */
+  _forget(surface) {
+    for (const { near } of this._heldStates()) for (const [other, known] of near) if (other === surface || known.to === surface) near.delete(other);
+    const session = this._selectionSession;
+    if (session) session.settled = session.settled.filter(known => known.rest !== surface && known.whole !== surface);
+  }
+  /** Remember that the layer pixels `rest` with this selection drawn on them are the pixels of `whole`. */
+  _rememberSettled(rest, { canvas, transform }, whole) {
+    const session = this._selectionSession;
+    if (session) session.settled = [...session.settled.slice(-1), { rest, canvas, transform, whole }];
+  }
+  _settled(rest, { canvas, transform }) {
+    return this._selectionSession?.settled.find(known => known.rest === rest && known.canvas === canvas && samePlace(known.transform, transform))?.whole ?? null;
+  }
+  /** Whether the document would save the same file as a snapshot. */
+  _sameSaved(state) { return sameSavedContent(state, this._current(), surfaceDiffs(state), (rest, selection) => this._settled(rest, selection)); }
   _current() { return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
     activeLayerId: this.activeLayerId, layers: this.layers, groups: this.groups, selection: this.selection }; }
   _restore(state) {
@@ -413,60 +587,76 @@ export class PaintDocument extends EventTarget {
     this.selection = state.selection;
   }
   _retainedSnapshotBytes() {
-    const seen = new Set();
-    const bytes = states => states.reduce((sum, state) => {
-      if (!state || seen.has(state)) return sum;
-      seen.add(state); return sum + stateBytes(state);
-    }, 0);
+    const live = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key]))), settlement = this._settlement;
+    const history = states => [...new Set(states)].reduce((total, state) => total + packedBytes(state), 0);
+    // A snapshot counts its selection and the layer surfaces that the document no longer has.
+    const held = state => !state ? 0 : state.layers.flatMap(layer => SURFACES.map(key => layer[key])).reduce((total, canvas) => total + (!canvas || live.has(canvas) ? 0 : surfaceBytes({ canvas })), 0) +
+      (state.selection ? surfaceBytes(state.selection) + (state.selection.mask?.byteLength ?? 0) : 0);
     // History retains its own cap. Cancellable snapshots have distinct owners,
     // each bounded by the document limit, and never evict pre-session history.
     return {
-      history: bytes([...this._undo, ...this._redo]),
-      selection: bytes([this._selectionSession?.before]),
-      gesture: bytes([this._transaction?.before]),
-      settlement: bytes([this._settlement?.before, ...(this._settlement?.undo ?? []), ...(this._settlement?.redo ?? [])]),
+      history: history([...this._undo, ...this._redo]),
+      selection: held(this._selectionSession?.before),
+      gesture: held(this._transaction?.before),
+      settlement: held(settlement?.before) + history([...(settlement?.undo ?? []), ...(settlement?.redo ?? [])]),
     };
   }
   _trimHistory() {
     // An enclosing command may still fail, so keep its original history available.
-    if (this._settlement) return;
+    if (this._settlement) { this._settlement.trim = true; return; }
     let total = this._retainedSnapshotBytes().history;
-    while (total > HISTORY_LIMIT && this._undo.length) total -= stateBytes(this._undo.shift());
-    while (total > HISTORY_LIMIT && this._redo.length) total -= stateBytes(this._redo.shift());
+    // The latest edit stays whatever its size. Undo and redo move steps across and drop none, so every undo can be redone.
+    while (total > HISTORY_LIMIT && this._undo.length > 1) total -= packedBytes(this._undo.shift());
   }
-  _settleSelection(callback) {
-    this._detachSnapshot();
-    const settlement = { before: this._snapshot(), session: this._selectionSession,
-      changed: this._selectionSession.changed, transaction: this._transaction,
-      undo: this._undo.slice(), redo: this._redo.slice() };
-    this._settlement = settlement;
-    try {
-      this.commitSelection();
-      const result = callback();
-      this._settlement = null;
-      this._trimHistory();
-      return result;
-    } catch (error) {
-      this._restore(settlement.before);
-      this._selectionSession = settlement.session;
-      this._selectionSession.changed = settlement.changed;
-      this._transaction = settlement.transaction;
-      this._undo = settlement.undo;
-      this._redo = settlement.redo;
-      this._settlement = null;
-      this._editEpoch++;
-      this._changed();
-      throw error;
+  /**
+   * Run document methods that belong together. If one fails, for example because there is no memory for a copy, all of it is
+   * put back. That takes no memory: every surface the document has now is kept, or a copy of it, and nothing is drawn.
+   *
+   * In an open edit that `begin` started, code outside the engine keeps the canvas it paints on while document methods run.
+   * After a failure the document may have a copy in its place, with what was painted before the methods ran. The old canvas is
+   * then no longer part of the document: get `paintCanvas` again, or cancel the edit. What that code itself paints inside
+   * `callback`, in an edit that was open already, is not put back.
+   */
+  attempt(callback) {
+    if (this._transaction?.outside) {
+      // The document methods may change any layer, and after them outside code may too.
+      this._handOver(this.layers);
+      this._transaction.strokeOnly = false;
     }
+    const outer = this._settlement ?? null, session = this._selectionSession, transaction = this._transaction;
+    const held = this._settlement = { outer, before: this._snapshot(), session, changed: session?.changed, settled: session?.settled, label: session?.label,
+      transaction, stage: { ...transaction }, undo: this._undo.slice(), redo: this._redo.slice(), maskEditing: this._maskEditing };
+    let done = false;
+    try {
+      const result = callback();
+      done = true;
+      return result;
+    } finally {
+      this._settlement = outer;
+      if (!done) {
+        this._restore(held.before);
+        this._selectionSession = session;
+        if (session) Object.assign(session, { changed: held.changed, settled: held.settled, label: held.label });
+        this._transaction = transaction;
+        if (transaction) Object.assign(transaction, held.stage);
+        if (transaction?.outside) for (const surface of surfacesOf(this.layers)) { this._touch(surface); transaction.handed.add(surface); }
+        this._undo = held.undo; this._redo = held.redo; this._maskEditing = held.maskEditing;
+        this._letGo();
+        this._editEpoch++;
+      } else if (held.trim) this._trimHistory();
+      if (held.announce || !done) this._changed();
+    }
+  }
+  /** Let go of the surfaces of an edit that was taken back. */
+  _letGo() {
+    const current = this._current();
+    for (const { near } of this._heldStates()) for (const [surface, known] of near) if (!refersTo(current, known.to)) near.delete(surface);
   }
   _edit(label, callback, { selection = false, finishSelection = false, paint = false } = {}) {
-    if (!selection && this._selectionSession) {
-      return this._settleSelection(() => this._edit(label, callback, { paint }));
-    }
-    const ownTransaction = !this._transaction;
-    if (ownTransaction) this.begin(label, { paint });
-    else this._detachSnapshot();
-    try {
+    return this.attempt(() => {
+      if (!selection && this._selectionSession) this.commitSelection();
+      const ownTransaction = !this._transaction;
+      if (ownTransaction) this._open(label, { paint });
       const value = callback();
       this._editEpoch++;
       if (ownTransaction) this.commit();
@@ -476,29 +666,35 @@ export class PaintDocument extends EventTarget {
       }
       if (selection && this._selectionSession && (finishSelection || !this.selection)) this.commitSelection();
       return value;
-    } catch (error) {
-      if (ownTransaction) this.cancel();
-      throw error;
-    }
+    });
   }
   /**
-   * `paint` marks an edit that draws on the active layer, which is what alpha lock restricts. Until it ends, code that
-   * writes to a canvas itself may write only to the active layer's pixels or mask. Document methods may change anything.
+   * Begin an edit in which code outside the engine writes to canvases itself. `paint` marks an edit that draws on the
+   * active layer, which is what alpha lock restricts. Until it ends, that code may write only to the active layer's
+   * pixels or mask. Document methods may change anything.
    */
   begin(label = 'Edit', { paint = false } = {}) {
     // Whoever joins an open edit cannot know what it has painted so far.
-    if (this._transaction) { this._transaction.joined = true; return; }
+    if (this._transaction) this._transaction.strokeOnly = false;
+    if (this._transaction?.outside) return;
+    this.attempt(() => {
+      if (!this._transaction) this._open(label, { paint });
+      this._handOver(this._transaction.paint ? [this.activeLayer] : this.layers);
+      this._transaction.outside = true;
+    });
+  }
+  _open(label, { paint = false } = {}) {
     assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
-    this._transaction = { label, before: this._snapshot({ shared: Boolean(paint) }), paint: Boolean(paint) };
+    this._transaction = { label, before: this._snapshot(), paint: Boolean(paint), strokeOnly: Boolean(paint), outside: false,
+      selectionUpdated: false, changed: this._selectionSession?.changed };
     this._editEpoch++;
   }
   _refreshSelectionRevision(before) {
     const session = this._selectionSession;
     if (!session) return;
-    const current = this._current();
-    session.changed = !sameSavedContent(session.before, current);
+    session.changed = !this._sameSaved(session.before);
     if (!session.changed) this._revision = session.before.revision;
-    else if (!sameSavedContent(before, current)) this._revision = this._nextRevision++;
+    else if (!this._sameSaved(before)) this._revision = this._nextRevision++;
     if (this._transaction) this._transaction.selectionUpdated = true;
   }
   /** The whole pixels of the document that a { left, top, right, bottom } box touches. */
@@ -509,19 +705,26 @@ export class PaintDocument extends EventTarget {
   /**
    * `painted` is a { left, top, right, bottom } box around everything a stroke wrote to `paintCanvas` since a paint edit
    * began. Comparing only that box makes the end of a stroke fast. Leave it out when the writes are not all known. An edit
-   * that `begin` was called on again compares everything, because the box may belong to the later call alone.
+   * that `begin` was called on again, or that a document method ran in, compares everything. An edit that cannot be committed is cancelled.
    */
-  commit({ painted = null } = {}) {
+  commit(options) {
     if (!this._transaction) return;
-    const { before, joined } = this._transaction;
-    try {
-      assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
-    } catch (error) { this.cancel(); throw error; }
-    const differing = surfaceDiffs();
-    // Once the snapshot is detached something other than the stroke may have changed the layer, so compare all of it.
-    if (painted && before.shared && !joined) {
+    try { this._commit(options); }
+    catch (error) { this.cancel(); throw error; }
+  }
+  _commit({ painted = null } = {}) {
+    const { before, strokeOnly, outside } = this._transaction;
+    // What was found while outside code could still write may no longer hold.
+    if (outside) {
+      for (const layer of this.layers) for (const key of SURFACES) this._forget(layer[key]);
+      // Outside code wrote to these until now.
+      for (const surface of this._transaction.handed) this._touch(surface);
+    }
+    assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
+    const differing = surfaceDiffs(before);
+    if (painted && strokeOnly) {
       const held = before.layers.find(layer => layer.id === before.activeLayerId), live = this.activeLayer;
-      for (const key of ['canvas', 'mask']) if (held[key]) {
+      for (const key of SURFACES) if (held[key]) {
         differing(held[key], live[key], live[key] === this.paintCanvas ? this._pixelRect(painted) : { x: 0, y: 0, width: 0, height: 0 });
       }
     }
@@ -533,7 +736,7 @@ export class PaintDocument extends EventTarget {
     else {
       const current = this._current();
       if (!sameState(before, current, differing)) {
-        if (!sameSavedContent(before, current, differing)) this._revision = this._nextRevision++;
+        if (!this._sameSaved(before)) this._revision = this._nextRevision++;
         before.label = this._transaction.label;
         this._undo.push(packState(before, current, differing));
         this._redo = [];
@@ -548,7 +751,7 @@ export class PaintDocument extends EventTarget {
   _lockedBase(layer) {
     if (!this._transaction?.paint || !layer.lockAlpha) return null;
     const base = this._transaction.before.layers.find(item => item.id === layer.id)?.canvas;
-    // A shared surface is a layer this edit has not touched, so it has nothing to restrict.
+    // There is nothing to restrict on a layer this edit has not written to.
     return base && base !== layer.canvas && base.width === layer.canvas.width && base.height === layer.canvas.height ? base : null;
   }
   // Alpha lock: a paint edit may recolor pixels but not change how transparent they are.
@@ -557,14 +760,13 @@ export class PaintDocument extends EventTarget {
     if (!base) return;
     const changed = differing(base, layer.canvas);
     if (!changed) return;
-    const { x, y, width, height } = changed, ctx = context(layer.canvas);
+    const { x, y, width, height } = changed, ctx = context(this._writable(layer, 'canvas', changed));
     const before = context(base).getImageData(x, y, width, height).data, image = ctx.getImageData(x, y, width, height), after = image.data;
     for (let i = 0; i < after.length; i += 4) {
       if (!after[i + 3] || !before[i + 3]) { after[i] = before[i]; after[i + 1] = before[i + 1]; after[i + 2] = before[i + 2]; }
       after[i + 3] = before[i + 3];
     }
     ctx.putImageData(image, x, y);
-    differing(base, layer.canvas, changed);
   }
   /** The layer a clipped layer is clipped to: the nearest layer below that is not itself clipped. */
   _clipBase(layer) {
@@ -572,21 +774,23 @@ export class PaintDocument extends EventTarget {
     for (let index = this.layers.indexOf(layer) - 1; index >= 0; index--) if (!this.layers[index].clip) return this.layers[index];
     return null;
   }
+  /** Take the open edit back. This is also the way out when there is no memory, so it must not need any. */
   cancel() {
     if (!this._transaction) return;
-    this._restore(this._transaction.before);
+    const { before, changed } = this._transaction;
+    this._restore(before);
     this._transaction = null;
-    if (this._selectionSession) this._selectionSession.changed = !sameSavedContent(this._selectionSession.before, this._current());
+    if (this._selectionSession) { this._letGo(); this._selectionSession.changed = changed; }
     this._editEpoch++;
     this._changed();
   }
   _startSelection(label, callback) {
-    if (this._selectionSession) return this._settleSelection(() => this._startSelection(label, callback));
-    this.commitSelection();
-    if (this._transaction) this.commit();
-    this._selectionSession = { before: this._snapshot(), changed: false };
-    try { return this._edit(label, callback, { selection: true }); }
-    catch (error) { this.cancelSelection(); throw error; }
+    return this.attempt(() => {
+      this.commitSelection();
+      if (this._transaction) this.commit();
+      this._selectionSession = { before: this._snapshot(), changed: false, settled: [] };
+      return this._edit(label, callback, { selection: true });
+    });
   }
   commitSelection() {
     const session = this._selectionSession;
@@ -594,20 +798,21 @@ export class PaintDocument extends EventTarget {
       if (this.selection) this._edit('Deselect', () => this._stampSelection());
       return false;
     }
-    if (this._transaction) this.commit();
-    this.begin('Commit selection');
-    try { this._stampSelection(); this.commit(); }
-    catch (error) { this.cancel(); throw error; }
-    this._selectionSession = null;
-    if (session.changed) {
-      session.before.label = session.label ?? 'Selection';
-      this._undo.push(packState(session.before, this._current()));
-      this._redo = [];
-      this._trimHistory();
-    }
-    this._editEpoch++;
-    this._changed();
-    return session.changed;
+    return this.attempt(() => {
+      if (this._transaction) this.commit();
+      this._open('Commit selection');
+      this._stampSelection(); this.commit();
+      this._selectionSession = null;
+      if (session.changed) {
+        session.before.label = session.label ?? 'Selection';
+        this._undo.push(packState(session.before, this._current(), surfaceDiffs(session.before)));
+        this._redo = [];
+        this._trimHistory();
+      }
+      this._editEpoch++;
+      this._changed();
+      return session.changed;
+    });
   }
   cancelSelection() {
     if (!this._selectionSession) return false;
@@ -621,53 +826,65 @@ export class PaintDocument extends EventTarget {
   }
   undo() {
     if (this._transaction) this.cancel();
-    if (this._selectionSession?.changed) this.commitSelection();
-    else if (this._selectionSession) { this.cancelSelection(); return; }
-    if (!this.canUndo) return;
-    this._redo.push(this._swapHistory(this._undo.pop()));
-    this._editEpoch++;
-    this._trimHistory();
-    this._changed();
+    if (this._selectionSession && !this._selectionSession.changed) { this.cancelSelection(); return; }
+    this._step('_undo', '_redo');
   }
   redo() {
     if (this._transaction) this.cancel();
-    if (this._selectionSession?.changed) this.commitSelection();
-    else if (this._selectionSession) this.cancelSelection();
-    if (!this.canRedo) return;
-    this._undo.push(this._swapHistory(this._redo.pop()));
+    this._step('_redo', '_undo');
+  }
+  /** Commit a changed selection, or drop one that changed nothing, and move the newest entry of one history stack to the other. */
+  _step(from, to) {
+    const swap = this.attempt(() => {
+      if (this._selectionSession?.changed) this.commitSelection();
+      else this.cancelSelection();
+      return this[from].length ? this._readSwap(this[from].at(-1)) : null;
+    });
+    if (!swap) return;
+    // From here on nothing needs memory.
+    this[from].pop();
+    this[to].push(swap.inverse);
+    this._applySwap(swap);
     this._editEpoch++;
-    this._trimHistory();
     this._changed();
   }
-  /** Make the document the state a history entry holds. Returns the entry that reverses the step. */
-  _swapHistory(entry) {
+  /** Everything it takes to make the document the state a history entry holds, with `inverse` the entry that reverses the step. */
+  _readSwap(entry) {
     const invert = (surface, live) => !live ? null
       : surface?.data ? { x: surface.x, y: surface.y, data: context(live).getImageData(surface.x, surface.y, surface.data.width, surface.data.height) }
       : surface?.same ? { same: true } : { canvas: live };
-    const inverse = { ...this._current(), packed: true, label: entry.label, revision: this._revision, layers: this.layers.map(layer => {
+    const targets = new Map();
+    const inverse = { ...this._current(), label: entry.label, revision: this._revision, layers: this.layers.map(layer => {
       const held = entry.layers.find(item => item.id === layer.id);
+      for (const key of SURFACES) if (held?.[key]?.data) targets.set(layer[key], this.selection?.canvas === layer[key] ? copy(layer[key]) : assertCanvasMemory(layer[key]));
       return { ...layer, canvas: invert(held?.canvas, layer.canvas), mask: invert(held?.mask, layer.mask) };
     }) };
+    return { entry, inverse, targets };
+  }
+  _applySwap({ entry, targets }) {
     // Unchanged and partly changed surfaces stay the document's own canvases. Whole surfaces move out of the entry.
-    const resolve = (surface, live) => {
+    const resolve = (surface, layer, key) => {
       if (!surface) return null;
       if (surface.canvas) return surface.canvas;
-      if (surface.data) context(live).putImageData(surface.data, surface.x, surface.y);
-      return live;
+      if (surface.data) {
+        const { x, y, data } = surface;
+        layer[key] = targets.get(layer[key]);
+        context(this._writable(layer, key, { x, y, width: data.width, height: data.height })).putImageData(data, x, y);
+      }
+      return layer[key];
     };
     const lives = new Map(this.layers.map(layer => [layer.id, layer]));
     this._restore({ ...entry, layers: entry.layers.map(held => {
       const live = lives.get(held.id);
-      return { ...held, canvas: resolve(held.canvas, live?.canvas), mask: resolve(held.mask, live?.mask) };
+      return { ...held, canvas: resolve(held.canvas, live, 'canvas'), mask: resolve(held.mask, live, 'mask') };
     }) });
-    return inverse;
   }
   /** Labels of the edits in history, oldest first, and how many of them are applied. */
   get history() {
     const label = entry => entry.label ?? 'Edit';
     return { labels: [...this._undo.map(label), ...this._redo.map(label).reverse()], index: this._undo.length };
   }
-  /** Undo or redo until `index` edits are applied. */
+  /** Undo or redo until `index` edits are applied. Without memory for a step it throws and stays at the last one that fitted, a state from the history like any other. */
   historyJump(index) {
     const total = this._undo.length + this._redo.length;
     if (!Number.isInteger(index) || index < 0 || index > total) throw new RangeError('History step is out of range');
@@ -680,10 +897,11 @@ export class PaintDocument extends EventTarget {
   }
 
   newDocument(width = DEFAULT_DOCUMENT_SIZE.width, height = DEFAULT_DOCUMENT_SIZE.height) {
-    [this.width, this.height] = assertDocumentBudget(width, height, 1);
+    const size = assertDocumentBudget(width, height, 1), canvas = createCanvas(...size);
+    [this.width, this.height] = size;
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
-    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: createCanvas(this.width, this.height) }];
+    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas }];
     this.activeLayerId = this.layers[0].id;
     this.groups = [];
     this.selection = null;
@@ -696,26 +914,60 @@ export class PaintDocument extends EventTarget {
     this._selectionSession = null;
     this._editEpoch = (this._editEpoch ?? 0) + 1;
     this._compositeScratch = null;
+    this._encoded.clear();
     this._nextRevision ??= 1;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
     this._changed();
   }
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
-    const canvas = createCanvas(this.width, this.height);
-    this.renderTo(context(canvas), { includeSelection, onlyActive });
+    const canvas = createCanvas(this.width, this.height), held = this._compositeScratch;
+    // The scratch surface of the display may have had no memory. This copy uses its own, which has the size of the document, so free it.
+    this._compositeScratch = null;
+    try { this.renderTo(context(canvas), { includeSelection, onlyActive, exact: true }); }
+    finally {
+      if (this._compositeScratch) this._compositeScratch.width = this._compositeScratch.height = 0;
+      this._compositeScratch = held;
+    }
     return canvas;
   }
 
   /**
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
-   * whole pixels that box touches and leaves the rest of the canvas as it is.
+   * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
+   * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
+   * Without `exact` the result is only good to look at: what there is no memory for stays blank. With it this throws instead.
+   * Returns the canvas pixels drawn as { x, y, width, height }, or null when the region is out of sight.
    */
-  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null } = {}) {
+  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null, exact = false } = {}) {
+    const surfaceFor = exact ? createCanvas : createDisplayCanvas;
     if (layerPreview && typeof layerPreview.paint !== 'function') throw new TypeError('A layer preview requires a paint callback.');
-    const part = region ? this._pixelRect(region) : null;
-    if (part && !(part.width && part.height)) return;
-    const limit = target => { if (part) { target.beginPath(); target.rect(part.x, part.y, part.width, part.height); target.clip(); } };
+    const { x, y, width, height, scale } = part ?? { x: 0, y: 0, width: this.width, height: this.height, scale: 1 };
+    let drawn = { x: 0, y: 0, width, height };
+    if (region) {
+      const box = this._pixelRect(region), reach = scale < 1 ? 1 : 0;
+      // A reduced pixel is mixed from its neighbours, so a change shows one canvas pixel further out.
+      const left = Math.max(0, Math.floor(box.x * scale) - reach - x), top = Math.max(0, Math.floor(box.y * scale) - reach - y);
+      const right = Math.min(width, Math.ceil((box.x + box.width) * scale) + reach - x), bottom = Math.min(height, Math.ceil((box.y + box.height) * scale) + reach - y);
+      if (!box.width || !box.height || right <= left || bottom <= top) return null;
+      drawn = { x: left, y: top, width: right - left, height: bottom - top };
+    }
+    const limit = target => { if (region) { target.beginPath(); target.rect(drawn.x, drawn.y, drawn.width, drawn.height); target.clip(); } };
+    // Makes a target take document coordinates.
+    const place = target => target.setTransform(scale, 0, 0, scale, -x, -y);
+    const still = part && this._transaction?.selectionGesture ? this._stillSurfaces(part, place) : null;
+    const paintReduced = (target, surface, draw) => {
+      place(target);
+      if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
+      const canvas = surfaceFor(drawn.width, drawn.height), reduced = context(canvas);
+      reduced.setTransform(scale, 0, 0, scale, -x - drawn.x, -y - drawn.y); reduced.globalCompositeOperation = SMOOTH_REDUCTION; draw(reduced);
+      target.resetTransform(); target.drawImage(canvas, drawn.x, drawn.y);
+      canvas.width = canvas.height = 0;
+    };
+    const paintSurface = (target, surface) => {
+      if (still) { target.resetTransform(); target.drawImage(still.shown(surface), 0, 0); }
+      else paintReduced(target, surface, to => to.drawImage(surface, 0, 0));
+    };
     ctx.save();
     try {
       ctx.resetTransform();
@@ -725,7 +977,7 @@ export class PaintDocument extends EventTarget {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       if (this.background !== null && !onlyActive) {
         ctx.fillStyle = this.background;
-        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.fillRect(0, 0, width, height);
       }
       for (const layer of this.layers) {
         if ((onlyActive && layer.id !== this.activeLayerId) || !this.layerShown(layer)) continue;
@@ -741,8 +993,8 @@ export class PaintDocument extends EventTarget {
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
           // Share one scratch surface between selections and pending shape previews.
-          if (!this._compositeScratch || this._compositeScratch.width !== this.width || this._compositeScratch.height !== this.height) {
-            this._compositeScratch = createCanvas(this.width, this.height);
+          if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
+            this._compositeScratch = surfaceFor(width, height);
           }
           const combined = this._compositeScratch;
           const scratch = context(combined);
@@ -753,29 +1005,68 @@ export class PaintDocument extends EventTarget {
             if (!selection && !preview) limit(scratch);
             scratch.globalAlpha = 1;
             scratch.globalCompositeOperation = 'source-over';
-            scratch.clearRect(0, 0, this.width, this.height);
-            scratch.drawImage(layer.canvas, 0, 0);
-            paintSelection(scratch, selection);
+            scratch.clearRect(0, 0, width, height);
+            paintSurface(scratch, layer.canvas);
+            if (selection) {
+              const source = still ? still.lighter(selection, scale) : selection;
+              paintReduced(scratch, source.canvas, to => paintSelection(to, source));
+            }
+            place(scratch);
             if (preview) preview.paint(scratch);
-            scratch.resetTransform(); scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
-            if (lockBase) scratch.drawImage(lockBase, 0, 0);
-            if (clipBase) scratch.drawImage(clipBase.canvas, 0, 0);
+            scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
+            for (const inside of [lockBase, clipBase?.canvas]) if (inside) {
+              if (exact) keepInside(combined, () => paintSurface(scratch, inside));
+              else paintSurface(scratch, inside);
+            }
             scratch.globalCompositeOperation = 'destination-out';
-            if (layer.mask) scratch.drawImage(layer.mask, 0, 0);
-            if (clipBase?.mask) scratch.drawImage(clipBase.mask, 0, 0);
+            if (layer.mask) paintSurface(scratch, layer.mask);
+            if (clipBase?.mask) paintSurface(scratch, clipBase.mask);
           } finally { scratch.restore(); }
+          ctx.resetTransform();
           ctx.drawImage(combined, 0, 0);
         } else {
-          ctx.drawImage(layer.canvas, 0, 0);
+          paintSurface(ctx, layer.canvas);
         }
       }
     } finally { ctx.restore(); }
+    return drawn;
+  }
+  /**
+   * A dragged selection changes nothing but its own transform, so each layer is brought to the size of the display once
+   * for the whole drag. Any other edit changes the epoch, and the copies are made again.
+   */
+  _stillSurfaces({ x, y, width, height, scale }, place) {
+    const gesture = this._transaction.selectionGesture, key = [x, y, width, height, scale].join();
+    if (gesture.still?.key === key && gesture.still.epoch === this._editEpoch) return gesture.still;
+    const copies = new Map(), made = (id, make) => copies.get(id) ?? copies.set(id, make()).get(id);
+    return gesture.still = { key, epoch: this._editEpoch,
+      shown: surface => made(surface, () => {
+        const canvas = createDisplayCanvas(width, height);
+        place(context(canvas)); drawReduced(context(canvas), surface, surface.width, surface.height);
+        return canvas;
+      }),
+      /** The selection with fewer source pixels, when the display is so small that most of them would be skipped. */
+      lighter: (selection, shownScale) => {
+        const { canvas, transform: [a, b, c, d] } = selection, size = Math.max(Math.hypot(a, b), Math.hypot(c, d)) * shownScale;
+        if (size > .25) return selection;
+        const factor = 2 ** Math.ceil(Math.log2(size)), w = Math.ceil(canvas.width * factor), h = Math.ceil(canvas.height * factor);
+        const small = made(factor, () => { const result = createDisplayCanvas(w, h); drawReduced(context(result), canvas, w, h); return result; });
+        return { canvas: small, transform: multiply(selection.transform, matrix([canvas.width / small.width, 0, 0, canvas.height / small.height, 0, 0])) };
+      } };
   }
 
   _stampSelection() {
     if (!this.selection) return;
     const target = this.layers.find(layer => layer.id === this.selection.layerId);
-    if (target) paintSelection(context(target.canvas), this.selection);
+    if (target) {
+      const rest = target.canvas, whole = this._settled(rest, this.selection);
+      if (whole) target.canvas = whole;
+      else {
+        const canvas = this._writable(target, 'canvas', selectionReach(this.selection, this));
+        paintSelection(context(canvas), this.selection);
+        if (canvas !== rest) this._rememberSettled(rest, this.selection, canvas);
+      }
+    }
     this.selection = null;
   }
 
@@ -865,6 +1156,7 @@ export class PaintDocument extends EventTarget {
         const canvas = createCanvas(nextWidth, nextHeight), ctx = context(canvas);
         ctx.setTransform(1, sy, sx, 1, sx < 0 ? -sx*baseHeight : 0, sy < 0 ? -sy*baseWidth : 0);
         ctx.drawImage(base, 0, 0);
+        ctx.resetTransform();
         return canvas;
       }));
       this.width = nextWidth; this.height = nextHeight;
@@ -906,6 +1198,7 @@ export class PaintDocument extends EventTarget {
         const canvas = createCanvas(width, height), ctx = context(canvas);
         ctx.translate(width / 2, height / 2); ctx.rotate(radians);
         ctx.drawImage(source, -source.width / 2, -source.height / 2);
+        ctx.resetTransform();
         return canvas;
       }));
       this.width = width; this.height = height;
@@ -927,6 +1220,7 @@ export class PaintDocument extends EventTarget {
         ctx.translate(horizontal ? canvas.width : 0, horizontal ? 0 : canvas.height);
         ctx.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
         ctx.drawImage(source, 0, 0);
+        ctx.resetTransform();
         return canvas;
       }));
     });
@@ -934,7 +1228,7 @@ export class PaintDocument extends EventTarget {
   clear() {
     if (this.selection) { this.deleteSelection(); return; }
     this._edit('Clear', () => {
-      context(this.activeLayer.canvas).clearRect(0, 0, this.width, this.height);
+      context(this._writable(this.activeLayer, 'canvas', null, { keep: false })).clearRect(0, 0, this.width, this.height);
     });
   }
 
@@ -961,7 +1255,7 @@ export class PaintDocument extends EventTarget {
       this.layers = this.layers.map((layer, index) => {
         let mask = null;
         if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, 0, 0, nextWidth, nextHeight); }
-        return { ...layer, canvas: copy(canvases[index]), mask };
+        return { ...layer, canvas: copyPicture(canvases[index]), mask };
       });
       this.width = nextWidth; this.height = nextHeight;
     });
@@ -974,16 +1268,25 @@ export class PaintDocument extends EventTarget {
   }
   selectionMask() {
     if (!this.selection) throw new Error('Select the area to change first.');
-    const mask = new Uint8Array(this.width * this.height), inv = inverse(this.selection.transform);
-    for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) {
-      if (ownsDocumentPoint(this.selection, x + .5, y + .5, inv)) mask[y * this.width + x] = 1;
+    const { width, height } = this, { canvas, mask: own, transform } = this.selection, mask = new Uint8Array(width * height);
+    if (onWholePixels(transform)) {
+      // An unturned selection on whole pixels covers the document in rows.
+      const [, , , , e, f] = transform, left = Math.max(0, e), right = Math.min(width, e + canvas.width);
+      for (let y = Math.max(0, f); left < right && y < Math.min(height, f + canvas.height); y++) {
+        const row = (y - f) * canvas.width - e;
+        if (own) mask.set(own.subarray(row + left, row + right), y * width + left);
+        else mask.fill(1, y * width + left, y * width + right);
+      }
+      return mask;
     }
+    const inv = inverse(transform);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ownsDocumentPoint(this.selection, x + .5, y + .5, inv)) mask[y * width + x] = 1;
     return mask;
   }
   generatedLayer(target, image, { selectionOnly = false } = {}) {
     if (!this.matchesEditTarget(target) || this._transaction) throw new Error('The drawing changed while AI was working.');
     const canvas = createCanvas(this.width, this.height), ctx = context(canvas);
-    ctx.drawImage(image, 0, 0, this.width, this.height);
+    ctx.drawImage(image, 0, 0, this.width, this.height); assertPicture(image);
     if (selectionOnly) {
       const mask = this.selectionMask(), original = context(this.activeLayerImage()).getImageData(0, 0, this.width, this.height);
       const generated = ctx.getImageData(0, 0, this.width, this.height);
@@ -996,7 +1299,7 @@ export class PaintDocument extends EventTarget {
   applyGeneratedLayer(target, canvas, label = 'AI edit') {
     if (!this.matchesEditTarget(target) || this._transaction) throw new Error('The drawing changed while AI was working.');
     if (canvas.width !== this.width || canvas.height !== this.height) throw new Error('The generated layer does not match the drawing.');
-    const owned = copy(canvas);
+    const owned = copyPicture(canvas);
     this._edit(label, () => { this.activeLayer.canvas = owned; this.selection = null; }, { selection: true, finishSelection: true });
   }
   insertGeneratedImage(target, image, name) {
@@ -1005,7 +1308,7 @@ export class PaintDocument extends EventTarget {
     const canvas = createCanvas(this.width, this.height), ctx = context(canvas);
     const scale = Math.min(1, this.width / image.width, this.height / image.height);
     const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
-    ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height);
+    ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height); assertPicture(image);
     this._edit(name, () => {
       this._stampSelection();
       const layer = { id: id(), name, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas };
@@ -1035,11 +1338,10 @@ export class PaintDocument extends EventTarget {
     const selectionTarget = Boolean(this.selection);
     this._edit(label, () => {
       const selected = this.selection;
-      const edited = selected ? copy(selected.canvas) : this.activeLayer.canvas;
-      const ctx = context(edited);
-      const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+      const image = this.editableImage();
       callback(image);
-      ctx.putImageData(image, 0, 0);
+      const edited = selected ? createCanvas(image.width, image.height) : this._writable(this.activeLayer, 'canvas', null, { keep: false });
+      context(edited).putImageData(image, 0, 0);
       if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
     }, { selection: selectionTarget, paint: !selectionTarget });
   }
@@ -1060,7 +1362,7 @@ export class PaintDocument extends EventTarget {
     if (index < 0) return;
     this._edit('Delete layer', () => {
       this._stampSelection();
-      if (this.layers.length === 1) { context(this.layers[0].canvas).clearRect(0, 0, this.width, this.height); this.layers[0].mask = null; }
+      if (this.layers.length === 1) { context(this._writable(this.layers[0], 'canvas', null, { keep: false })).clearRect(0, 0, this.width, this.height); this.layers[0].mask = null; }
       else {
         this.layers.splice(index, 1);
         if (this.activeLayerId === layerId) this.activeLayerId = this.layers[Math.min(index, this.layers.length - 1)].id;
@@ -1081,7 +1383,7 @@ export class PaintDocument extends EventTarget {
     }
     const selected = this.selection;
     this._edit(label, () => {
-      const edited = selected ? createCanvas(canvas.width, canvas.height) : canvas;
+      const edited = selected ? createCanvas(canvas.width, canvas.height) : this._writable(this.activeLayer, 'canvas', null, { keep: false });
       context(edited).putImageData(image, 0, 0);
       if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
     }, { selection: Boolean(selected), paint: !selected });
@@ -1121,7 +1423,7 @@ export class PaintDocument extends EventTarget {
       if (above.clip && !below.clip) {
         // Merging a clipped layer into its base keeps only what the clip showed.
         const clipped = copy(above.canvas), clippedContext = context(clipped);
-        clippedContext.globalCompositeOperation = 'destination-in'; clippedContext.drawImage(below.canvas, 0, 0);
+        clippedContext.globalCompositeOperation = 'destination-in'; keepInside(clipped, () => clippedContext.drawImage(below.canvas, 0, 0));
         above.canvas = clipped;
       }
       for (const layer of [below, above]) if (layer.visible) {
@@ -1129,6 +1431,7 @@ export class PaintDocument extends EventTarget {
         ctx.globalCompositeOperation = layer === above ? blendOperation(above.blend) : 'source-over';
         ctx.drawImage(layer.canvas, 0, 0);
       }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       below.canvas = canvas;
       below.opacity = 1;
       below.visible = below.visible || above.visible;
@@ -1245,9 +1548,9 @@ export class PaintDocument extends EventTarget {
     assertDocumentBudget(this.width, this.height, this._surfaces + 1);
     let hidden = null;
     if (fromSelection && this.selection) {
-      const selected = this.selection, inv = inverse(selected.transform);
+      const selected = this.selectionMask();
       hidden = new ImageData(this.width, this.height);
-      for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) if (!ownsDocumentPoint(selected, x + .5, y + .5, inv)) hidden.data[(y * this.width + x) * 4 + 3] = 255;
+      for (let pixel = 0; pixel < selected.length; pixel++) if (!selected[pixel]) hidden.data[pixel * 4 + 3] = 255;
     }
     this._edit('Add layer mask', () => {
       this._stampSelection();
@@ -1277,7 +1580,7 @@ export class PaintDocument extends EventTarget {
     this._edit('Invert layer mask', () => {
       const inverted = createCanvas(this.width, this.height), ctx = context(inverted);
       ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, this.width, this.height);
-      ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0);
+      ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(layer.mask, 0, 0); ctx.globalCompositeOperation = 'source-over';
       layer.mask = inverted;
     });
     return true;
@@ -1292,16 +1595,19 @@ export class PaintDocument extends EventTarget {
   }
   /** The surface a brush stroke paints: the active layer's mask while mask editing, otherwise its pixels. */
   get paintCanvas() { return this.maskEditing ? this.activeLayer.mask : this.activeLayer.canvas; }
+  /** What `paintCanvas` held when the open edit began, on a canvas that nothing writes to until the edit ends. */
+  get paintedFrom() { return this._transaction?.before.layers.find(layer => layer.id === this.activeLayerId)?.[this.maskEditing ? 'mask' : 'canvas']; }
   /** A layer's pixels with its mask applied, for thumbnails and for formats that have no masks. */
   layerCanvas(layer) { return shownCanvas(layer); }
   selectLayer(layerId) {
     if (!this.layers.some(layer => layer.id === layerId) || this.activeLayerId === layerId) return;
-    this._detachSnapshot();
-    this._maskEditing = false;
-    if (this.selection) this.deselect();
-    this.activeLayerId = layerId;
-    this._editEpoch++;
-    this._changed();
+    this.attempt(() => {
+      if (this.selection) this.deselect();
+      this._maskEditing = false;
+      this.activeLayerId = layerId;
+      this._editEpoch++;
+      this._changed();
+    });
   }
   setBackground(colorOrNull) {
     if (colorOrNull !== null && (typeof colorOrNull !== 'string' || !CSS.supports('color', colorOrNull))) throw new TypeError('Invalid background color.');
@@ -1326,34 +1632,33 @@ export class PaintDocument extends EventTarget {
     const transparent = options.transparent ?? this.selectionTransparent;
     const key = transparent ? colorBytes(options.color ?? this.selectionKeyColor) : null;
     this._stampSelection();
-    const canvas = createCanvas(width, height);
-    const ctx = context(canvas);
-    const source = context(this.activeLayer.canvas);
-    const mask = providedMask ?? new Uint8Array(width * height).fill(1);
-    if (polygon) {
-      ctx.beginPath();
-      polygon.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x - x, point.y - y));
-      ctx.closePath();
-      ctx.fill();
-      const raster = ctx.getImageData(0, 0, width, height);
-      for (let i = 0; i < mask.length; i++) mask[i] = raster.data[i * 4 + 3] >= 128 ? 1 : 0;
-    }
-    const pixels = source.getImageData(x, y, width, height);
-    const captured = ctx.createImageData(width, height);
     // Geometric ownership remains independent of pixel alpha and color keying.
-    // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
-    for (let pixel = 0; pixel < mask.length; pixel++) {
-      if (!mask[pixel]) continue;
-      const offset = pixel * 4;
-      if (key && key.every((value, channel) => value === pixels.data[offset + channel])) continue;
-      for (let channel = 0; channel < 4; channel++) {
-        captured.data[offset + channel] = pixels.data[offset + channel];
-        pixels.data[offset + channel] = 0;
+    const layer = this.activeLayer, whole = layer.canvas, area = { x, y, width, height };
+    const mask = providedMask ?? (polygon ? polygonMask(polygon, area) : new Uint8Array(width * height).fill(1));
+    let canvas;
+    if (!providedMask && !polygon && !key) {
+      const all = width === whole.width && height === whole.height, rest = this._writable(layer, 'canvas', area, { keep: !all });
+      // A whole layer that a snapshot keeps can itself be what is picked up.
+      if (all && rest !== whole) canvas = whole;
+      else {
+        canvas = createCanvas(width, height);
+        context(canvas).drawImage(whole, -x, -y);
+        context(rest).clearRect(x, y, width, height);
       }
+    } else {
+      const pixels = context(whole).getImageData(x, y, width, height), captured = new ImageData(width, height);
+      const left = new Uint32Array(pixels.data.buffer), taken = new Uint32Array(captured.data.buffer), keyed = key && new Uint32Array(key.buffer)[0];
+      // Keyed pixels stay in the source, so selecting and deselecting in place is lossless.
+      for (let pixel = 0; pixel < mask.length; pixel++) {
+        if (!mask[pixel] || left[pixel] === keyed) continue;
+        taken[pixel] = left[pixel]; left[pixel] = 0;
+      }
+      canvas = createCanvas(width, height);
+      context(canvas).putImageData(captured, 0, 0);
+      context(this._writable(layer, 'canvas', area)).putImageData(pixels, x, y);
     }
-    ctx.putImageData(captured, 0, 0);
-    source.putImageData(pixels, x, y);
     this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y), outlined: options.outlined });
+    if (layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole);
   }
   selectRect(x, y, width, height, options = {}) {
     if (![x, y, width, height].every(Number.isFinite)) return;
@@ -1386,35 +1691,20 @@ export class PaintDocument extends EventTarget {
     if (!(mask instanceof Uint8Array) || mask.length !== this.width * this.height) {
       throw new Error('The object mask does not match this drawing.');
     }
-    let left = this.width, top = this.height, right = -1, bottom = -1;
-    for (let i = 0; i < mask.length; i++) {
-      if (mask[i] !== 0 && mask[i] !== 1) throw new Error('The object mask must contain binary selection values.');
-      if (!mask[i]) continue;
-      const x = i % this.width, y = Math.floor(i / this.width);
-      left = Math.min(left, x); right = Math.max(right, x);
-      top = Math.min(top, y); bottom = Math.max(bottom, y);
-    }
-    if (right < left) throw new Error('No object was selected. Try another point or box.');
-    const width = right - left + 1, height = bottom - top + 1;
-    this.assertSelectionSize(width, height);
-    const cropped = new Uint8Array(width * height);
-    for (let y = 0; y < height; y++) {
-      cropped.set(mask.subarray((top + y) * this.width + left, (top + y) * this.width + left + width), y * width);
-    }
-    this._startSelection('Select object', () => this._capture(left, top, width, height, null, { transparent: false }, cropped));
+    for (let i = 0; i < mask.length; i++) if (mask[i] > 1) throw new Error('The object mask must contain binary selection values.');
+    const area = maskBounds(mask, this.width, this.height);
+    if (!area) throw new Error('No object was selected. Try another point or box.');
+    this.assertSelectionSize(area.width, area.height);
+    const cropped = cropMask(mask, this.width, area);
+    this._startSelection('Select object', () => this._capture(area.x, area.y, area.width, area.height, null, { transparent: false }, cropped));
   }
   invertSelection() {
     if (!this.selection) { this.selectAll(); return; }
     this.assertSelectionSize(this.width, this.height);
     this._edit('Invert selection', () => {
-      const selected = this.selection;
-      const mask = new Uint8Array(this.width * this.height).fill(1);
-      let count = mask.length;
-      const inv = inverse(selected.transform);
-      for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) {
-        if (ownsDocumentPoint(selected, x+.5, y+.5, inv)) { mask[y*this.width+x] = 0; count--; }
-      }
-      if (!count) { this._stampSelection(); return; }
+      const mask = this.selectionMask();
+      for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] ^= 1;
+      if (!mask.includes(1)) { this._stampSelection(); return; }
       this._capture(0, 0, this.width, this.height, null, { transparent: false }, mask);
     }, { selection: true });
   }
@@ -1435,13 +1725,9 @@ export class PaintDocument extends EventTarget {
       const data = context(this.composite({ onlyActive: !sampleAll })).getImageData(0, 0, width, height).data;
       let mask = matchRegion(data, width, height, x, y, tolerance, contiguous);
       if (combine) {
-        const selected = this.selection, inv = inverse(selected.transform), region = mask;
-        mask = new Uint8Array(width * height);
-        for (let py = 0; py < height; py++) for (let px = 0; px < width; px++) {
-          const pixel = py * width + px;
-          const owned = ownsDocumentPoint(selected, px + .5, py + .5, inv);
-          mask[pixel] = mode === 'add' ? (owned || region[pixel] ? 1 : 0) : (owned && !region[pixel] ? 1 : 0);
-        }
+        const region = mask;
+        mask = this.selectionMask();
+        for (let pixel = 0; pixel < mask.length; pixel++) if (region[pixel]) mask[pixel] = mode === 'add' ? 1 : 0;
       }
       this._captureMask(mask);
     };
@@ -1451,23 +1737,10 @@ export class PaintDocument extends EventTarget {
   }
   /** Replace the selection with the pixels a document-sized binary mask covers. An empty mask deselects. */
   _captureMask(mask) {
-    let left = this.width, top = this.height, right = -1, bottom = -1;
-    for (let pixel = 0; pixel < mask.length; pixel++) {
-      if (!mask[pixel]) continue;
-      const px = pixel % this.width, py = (pixel - px) / this.width;
-      if (px < left) left = px;
-      if (px > right) right = px;
-      if (py < top) top = py;
-      if (py > bottom) bottom = py;
-    }
-    if (right < left) { this._stampSelection(); return; }
-    const width = right - left + 1, height = bottom - top + 1;
-    this.assertSelectionSize(width, height);
-    const cropped = new Uint8Array(width * height);
-    for (let row = 0; row < height; row++) {
-      cropped.set(mask.subarray((top + row) * this.width + left, (top + row) * this.width + left + width), row * width);
-    }
-    this._capture(left, top, width, height, null, { transparent: false, outlined: true }, cropped);
+    const area = maskBounds(mask, this.width, this.height);
+    if (!area) { this._stampSelection(); return; }
+    this.assertSelectionSize(area.width, area.height);
+    this._capture(area.x, area.y, area.width, area.height, null, { transparent: false, outlined: true }, cropMask(mask, this.width, area));
   }
   deselect() { this.commitSelection(); }
   deleteSelection() { if (this.selection) this._edit('Delete selection', () => { this.selection = null; }, { selection: true, finishSelection: true }); }
@@ -1496,14 +1769,16 @@ export class PaintDocument extends EventTarget {
       !hit || !['move', 'resize', 'rotate'].includes(hit.kind) ||
       (hit.kind === 'resize' && (!Number.isInteger(hit.index) || hit.index < 0 || hit.index > 7))) return false;
     if (this._transaction) return false;
-    this.begin('Transform selection');
+    this._open('Transform selection');
     this._transaction.selectionGesture = { hit: { ...hit }, start: [...point], source: this.selection };
     return true;
   }
   updateSelectionTransform(point) {
     const gesture = this._transaction?.selectionGesture;
     if (!gesture || !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) return;
+    const still = gesture.still?.epoch === this._editEpoch ? gesture.still : null;
     this._setSelectionTransform(gestureTransform(gesture.source, gesture.hit, gesture.start, point));
+    if (still) still.epoch = this._editEpoch;
   }
   translateSelection(dx, dy) {
     if (!this.selection || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -1561,7 +1836,7 @@ export class PaintDocument extends EventTarget {
     this._startSelection('Paste', () => {
       this._stampSelection();
       if (width !== this.width || height !== this.height) this._replaceCanvasSurfaces(width, height);
-      this.selection = makeSelection({ canvas: copy(canvas), transform: translation(x, y),
+      this.selection = makeSelection({ canvas: copyPicture(canvas), transform: translation(x, y),
         mask: new Uint8Array(canvas.width * canvas.height).fill(1), layerId: this.activeLayerId });
     });
   }
@@ -1575,19 +1850,16 @@ export class PaintDocument extends EventTarget {
     x = Math.floor(x); y = Math.floor(y);
     if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
     this._edit('Fill', () => {
-      const edited = selected ? copy(canvas) : canvas;
-      const ctx = context(edited);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = image.data;
-      const swatch = context(createCanvas(1, 1));
-      swatch.fillStyle = color; swatch.fillRect(0, 0, 1, 1);
-      const replacement = swatch.getImageData(0, 0, 1, 1).data;
-      const seed = (y * canvas.width + x) * 4;
-      const original = data.slice(seed, seed + 4);
-      if (replacement.every((value, index) => value === original[index])) return;
-      const region = matchRegion(data, canvas.width, canvas.height, x, y, tolerance, true, selected?.mask ?? null);
-      for (let pixel = 0; pixel < region.length; pixel++) if (region[pixel]) data.set(replacement, pixel * 4);
-      ctx.putImageData(image, 0, 0);
+      const { width, height } = canvas, image = context(canvas).getImageData(0, 0, width, height);
+      const words = new Uint32Array(image.data.buffer), replacement = new Uint32Array(colorBytes(color).buffer)[0];
+      const seed = y * width + x;
+      if (words[seed] === replacement) return;
+      // An exact color is one value, so the picture itself can be flooded.
+      const area = tolerance < 1 && !selected?.mask ? flood(words, replacement, width, height, seed)
+        : paintMask(words, matchRegion(image.data, width, height, x, y, tolerance, true, selected?.mask ?? null), replacement, width, height);
+      if (!area) return;
+      const edited = selected ? copy(canvas) : this._writable(this.activeLayer, 'canvas', area, { exact: true });
+      context(edited).putImageData(image, 0, 0, area.x, area.y, area.width, area.height);
       if (selected) this.selection = makeSelection({ ...selected, canvas: edited });
     }, { selection: Boolean(selected), paint: !selected });
   }
@@ -1595,21 +1867,47 @@ export class PaintDocument extends EventTarget {
   serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }
 
   /**
-   * The text of a project file. Captures all surfaces in one turn, so later edits stay out of it, and encodes them in a
-   * worker, so the drawing thread encodes nothing.
+   * The text of a recovery copy. A layer that has not changed since the last copy keeps the PNG it was encoded to then.
+   * Everything else is captured in one turn, so later edits stay out of the copy, and encoded in a worker.
    */
-  async recoveryText() {
-    const captures = [];
-    const project = this._projectData(canvas => captures.push(createImageBitmap(canvas)) - 1);
-    const worker = new Worker(new URL('./recovery-worker.js', import.meta.url), { type: 'module' });
+  recoveryText() { return this._encodeProject({ cache: true }); }
+  /**
+   * The text of a project file, for a save the user asked for. Captures every layer now, so edits made while it encodes
+   * stay out of the file, and encodes every layer afresh in a worker.
+   */
+  projectText() { return this._encodeProject({ cache: false }); }
+  async _encodeProject({ cache }) {
+    // Painting from outside the engine can change any surface without telling it, so nothing is reused or kept then.
+    const keep = cache && !this._transaction?.outside, sources = [];
+    const live = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean));
+    for (const surface of this._encoded.keys()) if (!live.has(surface)) this._encoded.delete(surface);
+    let worker;
     try {
-      const bitmaps = await Promise.all(captures);
-      return await new Promise((resolve, reject) => {
-        worker.onerror = () => reject(new Error('Could not encode this drawing.'));
-        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.text);
-        worker.postMessage({ project, bitmaps, limit: PAINT_LIMITS.maxEncodedProjectBytes }, bitmaps);
+      const project = this._projectData(canvas => {
+        const known = keep && this._encoded.get(canvas), version = this._surfaceVersions.get(canvas) ?? 0;
+        sources.push(known && known.version === version ? { blob: known.blob }
+          : { bitmap: createImageBitmap(canvas), surface: keep && live.has(canvas) ? canvas : null, version });
+        return sources.length - 1;
       });
-    } finally { worker.terminate(); }
+      worker = new Worker(new URL('./recovery-worker.js', import.meta.url), { type: 'module' });
+      const items = await Promise.all(sources.map(async ({ blob, bitmap }) => blob ? { blob } : { bitmap: await bitmap }));
+      const { text, blobs } = await new Promise((resolve, reject) => {
+        worker.onerror = () => reject(new Error('Could not encode this drawing.'));
+        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
+        worker.postMessage({ project, items, limit: PAINT_LIMITS.maxEncodedProjectBytes,
+          message: `The project exceeds the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} file limit.` }, items.flatMap(item => item.bitmap ?? []));
+      });
+      // Keep a PNG only for a surface that is still in the drawing and has not changed since it was captured.
+      const stillLive = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean));
+      sources.forEach(({ surface, version }, index) => {
+        if (surface && blobs[index] && stillLive.has(surface) && (this._surfaceVersions.get(surface) ?? 0) === version) this._encoded.set(surface, { version, blob: blobs[index] });
+      });
+      return text;
+    } finally {
+      worker?.terminate();
+      // A bitmap that did not reach the worker shares the pixels of its layer, and the next edit of that layer would have to copy them.
+      for (const { bitmap } of sources) bitmap?.then(image => image.close(), () => {});
+    }
   }
   _projectData(encode) {
     return { format: PROJECT.format, version: PROJECT.schemaVersion, width: this.width, height: this.height,
@@ -1631,7 +1929,7 @@ export class PaintDocument extends EventTarget {
     this.groups = groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
     this.layers = layers; this.activeLayerId = activeLayerId; this.selection = null;
     this._transaction = null; this._selectionSession = null; this._settlement = null; this._maskEditing = false;
-    this._undo = []; this._redo = []; this._compositeScratch = null;
+    this._undo = []; this._redo = []; this._compositeScratch = null; this._encoded.clear();
     this._editEpoch++;
     this._revision = this._savedRevision = this._documentStartRevision = this._nextRevision++;
     this._changed();
@@ -1656,6 +1954,20 @@ export class PaintDocument extends EventTarget {
     });
     this._publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups: data.groups });
   }
+  /**
+   * Open a decoded picture as a one-layer document, using its canvas as the layer. Nothing is encoded or copied unless the
+   * canvas was made without the engine's read-back setting. Pass the edit target captured before decoding to refuse the
+   * open when the drawing changed meanwhile.
+   */
+  loadPicture({ canvas, resolution }, target) {
+    if (!canvas || typeof canvas.getContext !== 'function') throw new TypeError('A picture needs a canvas.');
+    const [width, height] = dimensions(canvas.width, canvas.height);
+    assertDocumentBudget(width, height, 1);
+    if (target !== undefined && !this.matchesEditTarget(target)) throw new Error('Open canceled because the drawing changed while the picture was decoding.');
+    const surface = context(canvas).getContextAttributes?.().willReadFrequently === true ? assertCanvasMemory(canvas) : copyPicture(canvas);
+    this._publishLoaded({ width, height, background: null, resolution: normalizeResolution(resolution), activeLayerId: 'imported',
+      layers: [{ id: 'imported', name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: surface }] });
+  }
   async load(data) {
     const target = this.captureEditTarget();
     const ensureCurrent = () => {
@@ -1672,12 +1984,12 @@ export class PaintDocument extends EventTarget {
     for (const layer of data.layers) {
       if (typeof layer.png !== 'string' || !layer.png.startsWith('data:image/png;base64,')) throw new Error('Invalid project layer PNG.');
       encodedBytes += layer.png.length;
-      if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
+      if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError(`Encoded project layers exceed the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} input limit.`);
       checkPngDimensions(layer.png, width, height);
       if (layer.mask !== undefined) {
         if (typeof layer.mask !== 'string' || !layer.mask.startsWith('data:image/png;base64,')) throw new Error('Invalid project layer mask.');
         encodedBytes += layer.mask.length;
-        if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError('Encoded project layers exceed the 64 MiB input limit.');
+        if (encodedBytes > PAINT_LIMITS.maxEncodedProjectBytes) throw new RangeError(`Encoded project layers exceed the ${describeBytes(PAINT_LIMITS.maxEncodedProjectBytes)} input limit.`);
         checkPngDimensions(layer.mask, width, height);
       }
     }

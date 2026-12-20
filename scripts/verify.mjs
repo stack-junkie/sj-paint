@@ -63,6 +63,8 @@ import { verifyPaintShortcuts } from './verify-paint-shortcuts.mjs';
 import { verifyToolRail } from './verify-tool-rail.mjs';
 import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
+import { verifyLargeView } from './verify-large-view.mjs';
+import { verifyFailedAllocation } from './verify-failed-allocation.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
@@ -82,6 +84,7 @@ import { verifySjGradient } from './verify-sj-gradient.mjs';
 import { verifySjLayers } from './verify-sj-layers.mjs';
 import { verifySjFill } from './verify-sj-fill.mjs';
 import { verifySjHistory } from './verify-sj-history.mjs';
+import { verifyLargeEdits } from './verify-large-edits.mjs';
 import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
 import { verifySjLayerDrag } from './verify-sj-layer-drag.mjs';
@@ -164,6 +167,7 @@ try{
  await verifyToolRail(page,check);
  await verifyTextFrame(page,check);
  await verifySmallPaint(page,check);
+ await verifyLargeView(page,check);
  await verifyCopyShown(page,check);
  await verifySjTools(page,check);
  await verifySjEffects(page,check);
@@ -183,6 +187,8 @@ try{
  await verifySjLayers(page,check);
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
+ await verifyLargeEdits(page,check);
+ await verifyFailedAllocation(page,check);
  await verifyPaintTransaction(page,check);
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);
@@ -228,7 +234,7 @@ try{
    d.selectRect(10,10,20,20);const selected=pixel(15,15);d.begin('move');d.moveSelection(30,20);d.commit();const moved=pixel(35,25),cleared=pixel(15,15);d.deselect();d.undo();const restored=pixel(15,15);
    d.deselect();d.addLayer();d.begin('blue');const cc=d.activeLayer.canvas.getContext('2d');cc.fillStyle='#0000ff';cc.fillRect(0,0,10,10);d.commit();d.setLayer(d.activeLayerId,{opacity:.5});const before=d.composite().toDataURL();d.mergeDown();const merged=d.composite().toDataURL()===before;
    const saved=d.serialize();const e=new PaintDocument(1,1);await e.load(saved);const roundtrip=e.composite().toDataURL()===d.composite().toDataURL();
-   const f=new PaintDocument(40,40);f.setBackground(null);f.begin('border');const fc=f.activeLayer.canvas.getContext('2d');fc.strokeStyle='#000';fc.lineWidth=2;fc.strokeRect(5,5,30,30);f.commit();f.fill(20,20,'#00ff00',0);const fp=fc.getImageData(20,20,1,1).data;const outside=fc.getImageData(1,1,1,1).data;
+   const f=new PaintDocument(40,40);f.setBackground(null);f.begin('border');const fc=f.activeLayer.canvas.getContext('2d');fc.strokeStyle='#000';fc.lineWidth=2;fc.strokeRect(5,5,30,30);f.commit();f.fill(20,20,'#00ff00',0);const filled=f.activeLayer.canvas.getContext('2d'),fp=filled.getImageData(20,20,1,1).data,outside=filled.getImageData(1,1,1,1).data;
    const shapes=SHAPES.map(type=>{const s=document.createElement('canvas');s.width=s.height=60;drawShape(s.getContext('2d'),type,5,5,55,55,{stroke:'#000',fill:'#f00',lineWidth:2,outline:'solid',fillStyle:'solid'});return [type,s.getContext('2d').getImageData(0,0,60,60).data.some((v,i)=>i%4===3&&v>0)];});
    return {selected,moved,cleared,restored,merged,roundtrip,fill:[...fp],outside:[...outside],shapes};
  });
@@ -238,12 +244,12 @@ try{
  check('fill respects closed contour',engine.fill[1]===255&&engine.outside[3]===0,engine);
  check('every shape renders',engine.shapes.every(x=>x[1]),engine.shapes);
  const regression=await page.evaluate(async()=>{
-   const {PaintDocument,assertDocumentBudget}=await import('/src/engine.js');
+   const {PaintDocument,assertDocumentBudget,PAINT_LIMITS}=await import('/src/engine.js');
    const d=new PaintDocument(60,40);d.setBackground(null);d.begin();d.activeLayer.canvas.getContext('2d').fillStyle='#f008';d.activeLayer.canvas.getContext('2d').fillRect(5,5,20,20);d.commit();d.markSaved();const initial=d.composite().toDataURL();
    d.selectPolygon([[4,4],[27,5],[18,29]]);d.deselect();const selectionUnchanged=d.composite().toDataURL()===initial&&!d.dirty;
    d.begin();d.activeLayer.canvas.getContext('2d').fillRect(30,5,10,10);d.commit();d.markSaved();d.undo();const undoDirty=d.dirty;d.redo();const redoClean=!d.dirty;
    const savedRevision=d.revision;d.begin();d.activeLayer.canvas.getContext('2d').fillRect(45,5,5,5);d.commit();d.markSaved(savedRevision);const asynchronousSaveDirty=d.dirty;
-   let budget=false;try{assertDocumentBudget(4096,4096,5);}catch{budget=true;}
+   const full=Math.floor(PAINT_LIMITS.maxDocumentBytes/(8192*8192*4));assertDocumentBudget(8192,8192,full);let budget=false;try{assertDocumentBudget(8192,8192,full+1);}catch{budget=true;}
    const data=d.serialize();const e=new PaintDocument(1,1);await e.load(data);const loaded=!e.dirty&&e.composite().toDataURL()===d.composite().toDataURL();
    const {drawShape}=await import('/src/shapes.js');const styles=['solid','crayon','marker','oil','natural-pencil','watercolor'];const hashes=styles.map(style=>{const c=document.createElement('canvas');c.width=c.height=80;drawShape(c.getContext('2d'),'rectangle',10,10,70,70,{outline:style,fillStyle:style,fill:'#ed1c24',opacity:.5});return c.toDataURL();});
    return {selectionUnchanged,undoDirty,redoClean,asynchronousSaveDirty,budget,loaded,distinctTextures:new Set(hashes).size===styles.length};
