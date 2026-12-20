@@ -839,6 +839,7 @@ async function openDocument(picker) {
   }
   rememberDocumentFile(result.targetFormat === state.format ? result.target : undefined, state.format, result.encodedBytes);
   void refreshRecent();
+  if (result.notice) toast(result.notice);
 }
 async function saveDocument(format, name, { saveAs = false } = {}) {
   settleForOutput();
@@ -935,7 +936,7 @@ const actions={
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
   paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){c.close?.();toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true,picture:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>search('Invert selection',doc.invertSelectionSteps()),'invert-colors':()=>doc.invertColors({draw:offPage('Inverting the colors…')}),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
@@ -975,7 +976,7 @@ const actions={
   'palette-from-picture':sjPalette.picture,
   vectorize:()=>withFileOperation(openVectorize),
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
-  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'export-ora':()=>withFileOperation(async()=>{settleForOutput();const target=doc.captureEditTarget(),losses=oraLosses(doc.layers);
+  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'export-ora':()=>withFileOperation(async()=>{settleForOutput();const target=doc.captureEditTarget(),losses=oraLosses(doc.layers,doc.background);
     if(losses.length){const choice=await dialog('Export OpenRaster file?',`<p>An OpenRaster file cannot keep everything in this drawing:</p><ul>${losses.map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p>Save a .sjpaint project to keep it all. The drawing stays as it is.</p>`,'Export anyway');if(!choice)return;if(!doc.matchesEditTarget(target)){toast('Export canceled because the drawing changed.');return;}}
     const saved=await saveOraFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{

@@ -959,6 +959,29 @@ export class PaintDocument extends EventTarget {
   }
 
   /**
+   * `composite` drawn in bands with a pause after each, so that a very large picture does not freeze the window. The picture
+   * is that of one revision: it is drawn again if the drawing changes meanwhile. With a floating selection it is drawn whole.
+   */
+  async compositeInBands(pause = () => new Promise(resolve => setTimeout(resolve)), bandRows = 0) {
+    for (let attempt = 0; ; attempt++) {
+      if (this.selection) return this.composite();
+      const { width, height, revision } = this, rows = bandRows || Math.max(16, Math.floor(2 ** 22 / width)), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
+      try {
+        for (let top = 0; top < height; top += rows) {
+          const part = { x: 0, y: top, width, height: Math.min(rows, height - top), scale: 1 };
+          if (part.height !== band.height) band.height = part.height;
+          this._renderApart(context(band), { part }, scratch);
+          out.drawImage(band, 0, top);
+          await pause();
+        }
+      } finally { band.width = band.height = 0; for (const held of [scratch._compositeScratch, scratch._maskScratch]) if (held) held.width = held.height = 0; }
+      if (this.revision === revision && !this.selection) return canvas;
+      canvas.width = canvas.height = 0;
+      if (attempt >= 3) throw new Error('The drawing kept changing while it was being saved. Try again.');
+    }
+  }
+
+  /**
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.

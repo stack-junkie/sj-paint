@@ -72,7 +72,7 @@ export async function verifySjFiles(page, check) {
         groups: d.groups.map(group => [group.name, group.visible, group.opacity].join('|')), pixels: d.layers.map(layer => [...layer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height).data].join()),
         resolution: [d.resolution.xDpi, d.resolution.yDpi], active: d.layers.findIndex(layer => layer.id === d.activeLayerId) }; });
     const exportOra = async () => { const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { paintApp.actions['export-ora'](); })]); return { file, bytes: await readFile(await file.path()) }; };
-    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(24, 16); d.resolution = { xDpi: 144, yDpi: 144 };
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(24, 16); d.setBackground(null); d.resolution = { xDpi: 144, yDpi: 144 };
       const paint = (label, color, x, y, w, h) => { d.begin(label); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = color; c.fillRect(x, y, w, h); d.commit(); };
       paint('a', '#ff0000', 0, 0, 12, 8); d.setLayer(d.activeLayerId, { name: 'Red' });
       d.addLayer(); paint('b', 'rgba(0,0,255,0.5)', 6, 4, 14, 10); d.setLayer(d.activeLayerId, { name: 'Blue half', blend: 'multiply', opacity: .6 });
@@ -81,6 +81,9 @@ export async function verifySjFiles(page, check) {
       const group = d.groupLayer(d.layers[1].id, 'Pair'); d.selectLayer(d.layers[2].id); d.moveLayer(d.layers[2].id, -1); d.setGroup(group.id, { opacity: .4, visible: true });
       paintApp.state.name = 'Layered'; });
     await frame();
+    const bands = await page.evaluate(async () => { const d = paintApp.doc, whole = d.composite().getContext('2d').getImageData(0, 0, d.width, d.height).data;
+      const banded = (await d.compositeInBands(undefined, 5)).getContext('2d').getImageData(0, 0, d.width, d.height).data; return whole.length === banded.length && whole.every((value, index) => value === banded[index]); });
+    check('the merged picture drawn in bands equals the picture drawn at once', bands);
     const clean = await snapshot();
     await page.evaluate(() => { paintApp.doc.layers[2].blend = 'normal'; });
     const plain = await snapshot();
@@ -93,13 +96,14 @@ export async function verifySjFiles(page, check) {
     check('Export OpenRaster is listed in the SJ menu', oraButton === 1, oraButton);
     await page.evaluate(() => { paintApp.doc.newDocument(8, 8); paintApp.doc.markSaved(); });
     await open('Layered.ora', exported.bytes);
+    const noticeAfterRoundTrip = await page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent);
     const reopened = await snapshot(), openedOra = await page.evaluate(() => ({ project: paintApp.state.project, format: paintApp.state.format, dirty: paintApp.doc.dirty }));
     check('a document saved as OpenRaster opens again with the same layers, groups, settings and pixels', JSON.stringify({ ...reopened, active: 0 }) === JSON.stringify({ ...plain, active: 0 }) && reopened.active === reopened.layers.length - 1 &&
-      openedOra.project === true && openedOra.format === 'sjpaint' && openedOra.dirty === false, { plain: { ...plain, pixels: undefined }, reopened: { ...reopened, pixels: undefined }, same: plain.pixels.map((value, index) => value === reopened.pixels[index]) });
+      openedOra.project === true && openedOra.format === 'sjpaint' && openedOra.dirty === false && !/Opened with changes/.test(noticeAfterRoundTrip), { plain: { ...plain, pixels: undefined }, reopened: { ...reopened, pixels: undefined }, same: plain.pixels.map((value, index) => value === reopened.pixels[index]) });
 
     // What the format cannot hold is listed first, and cancelling saves nothing and changes nothing.
     await page.evaluate(() => { const d = paintApp.doc, paintMask = layer => { d.addLayerMask(layer.id); const c = layer.mask.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, 4, 16); };
-      paintMask(d.layers[0]); d.setLayer(d.layers[1].id, { clip: true, lockAlpha: true }); d.setLayer(d.layers[2].id, { blend: 'exclusion' }); d.markSaved(); });
+      paintMask(d.layers[0]); d.setLayer(d.layers[1].id, { clip: true, lockAlpha: true }); d.setLayer(d.layers[2].id, { blend: 'exclusion' }); d.setBackground('#ffffff'); d.markSaved(); });
     const lossy = await snapshot(), listedBefore = await page.evaluate(() => paintApp.doc.revision);
     let downloads = 0; const count = () => { downloads++; }; page.on('download', count);
     await page.evaluate(() => { window.__exported = paintApp.actions['export-ora'](); });
@@ -107,7 +111,7 @@ export async function verifySjFiles(page, check) {
     const dialog = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, items: [...document.querySelectorAll('#dialog li')].map(item => item.textContent), buttons: [...document.querySelectorAll('#dialog footer button')].map(button => button.textContent) }));
     await page.click('#dialog-cancel'); await page.evaluate(() => window.__exported); await frame();
     const afterCancel = await page.evaluate(() => ({ revision: paintApp.doc.revision, dirty: paintApp.doc.dirty }));
-    check('exporting OpenRaster lists masks, clipping, alpha lock and Exclusion first, and Cancel saves nothing', dialog.items.length === 4 && /layer mask/.test(dialog.items[0]) && /Clipping/.test(dialog.items[1]) && /Alpha lock/.test(dialog.items[2]) && /Exclusion/.test(dialog.items[3]) &&
+    check('exporting OpenRaster lists masks, clipping, alpha lock, Exclusion and the background color first, and Cancel saves nothing', dialog.items.length === 5 && /layer mask/.test(dialog.items[0]) && /Clipping/.test(dialog.items[1]) && /Alpha lock/.test(dialog.items[2]) && /Exclusion/.test(dialog.items[3]) && /background color/.test(dialog.items[4]) &&
       dialog.buttons.join() === 'Cancel,Export anyway' && downloads === 0 && afterCancel.revision === listedBefore && afterCancel.dirty === false, { dialog, downloads, afterCancel });
     page.off('download', count);
     const [confirmed] = await Promise.all([page.waitForEvent('download'), (async () => { await page.evaluate(() => { window.__exported = paintApp.actions['export-ora'](); }); await page.waitForSelector('#dialog[open] #dialog-title'); await page.click('#dialog .accent'); })()]);
@@ -128,7 +132,15 @@ export async function verifySjFiles(page, check) {
       python.layers.join(';') === 'Base|true|1|normal|-;Big|true|1|normal|-;Open two|true|1|normal|Open group;Open one|true|1|screen|Open group;Deep plus|true|0.5|add|Folder;Inner hidden|false|1|normal|Folder;Top & <red> \u00e9|true|0.5|multiply|-' &&
       python.groups.join(';') === 'Open group|true|0.8;Folder|false|0.75' && python.base === '255,255,255,255' && python.big[0] === '0,0,255,255' && python.big[1] === '0,0,255,255' && python.big[2] === '0,0,255,255' &&
       python.top[1] === '0,0,0,0' && python.top[2] === '255,0,0,255' && python.top[3] === '0,0,0,0' && python.open === '200,100,50,255', python);
+    const noticePython = await page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent);
+    check('a file that opens exactly as written shows no notice', !/Opened with changes/.test(noticePython), noticePython);
+    const flat = await page.evaluate(async bytes => { const { readImageFile } = await import('/src/files.js'), file = () => new File([new Uint8Array(bytes)], 'x.ora');
+      const withPicture = await readImageFile(file(), { picture: true }), without = await readImageFile(file());
+      return [withPicture.canvas?.width, withPicture.canvas?.getContext('2d').getImageData(5, 5, 1, 1).data.join(), without.canvas === undefined, without.data.layers.length]; }, [...await fixture('ora-independent.ora')]);
+    check('a paste gets the layers drawn as one picture, and opening a document skips drawing it', flat[0] === 40 && flat[1] === '160,80,255,255' && flat[2] === true && flat[3] === 7, flat);
     await open('Blends.ora', await fixture('ora-blends.ora'));
+    const noticeBlends = await page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent);
+    check('blend modes the editor does not have are reported once after opening', /^Opened with changes: 5 blend modes this editor does not have read as Normal\.$/.test(noticeBlends), noticeBlends);
     const blends = await page.evaluate(() => paintApp.doc.layers.map(layer => `${layer.name.slice(4)}=${layer.blend}`).join(' '));
     check('every composite-op the editor can represent opens as its blend mode', blends === 'src-over=normal multiply=multiply screen=screen overlay=overlay darken=darken lighten=lighten color-dodge=color-dodge color-burn=color-burn hard-light=hard-light soft-light=soft-light difference=difference color=color luminosity=luminosity hue=hue saturation=saturation plus=add dst-in=normal dst-out=normal src-atop=normal dst-atop=normal exclusion=exclusion known:op=normal', blends);
 

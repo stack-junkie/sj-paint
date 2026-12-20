@@ -8,7 +8,7 @@ import { deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readOra, readZip, writeZip, writeOra, parseXml, oraLosses, thumbnailSize, crc32 } from '../src/sj-ora.js';
+import { readOra, readZip, writeZip, writeOra, parseXml, oraLosses, thumbnailSize, crc32, crc32Async } from '../src/sj-ora.js';
 
 const fixture = name => new Uint8Array(readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))));
 const text = value => new TextEncoder().encode(value);
@@ -98,6 +98,8 @@ test('what the format cannot keep is listed', () => {
   assert.deepEqual(oraLosses([plain, { ...plain, blend: 'multiply' }]), []);
   const losses = oraLosses([{ ...plain, mask: {} }, { ...plain, clip: true }, { ...plain, clip: true }, { ...plain, lockAlpha: true }, { blend: 'exclusion' }]);
   assert.equal(losses.length, 4);
+  assert.match(oraLosses([plain], '#ffffff').at(-1), /background color/);
+  assert.deepEqual(oraLosses([plain], null), []);
   assert.match(losses[0], /1 layer mask is/); assert.match(losses[1], /2 layers are not kept/); assert.match(losses[2], /Alpha lock/); assert.match(losses[3], /Exclusion/);
 });
 
@@ -168,4 +170,29 @@ test('entries whose sizes, checksums, flags or positions lie are refused', async
   // An archive that claims a huge unpacked size is refused by the limit and nothing is inflated.
   const huge = real.slice(); new DataView(huge.buffer).setUint32(central(huge, 'data/base.png') + 24, 2 ** 31, true);
   await refuses(huge, /more than the file size limit/, { maxBytes: 1024 ** 3 });
+});
+
+test('what opens differently from the file is reported, and a file that opens as written reports nothing', async () => {
+  const notes = async (body, files) => (await readOra(oraOf(stackXml(body), files), { admit })).notes;
+  const two = [{ name: 'data/a.png', data: png() }, { name: 'data/b.png', data: png() }];
+  const layerB = '<layer name="B" src="data/b.png"/>';
+  assert.deepEqual(await notes(layerXml), []);
+  assert.deepEqual(await readOra(fixture('ora-independent.ora'), { admit }).then(ora => ora.notes), []);
+  assert.deepEqual(await notes('<layer name="A" src="data/a.png" composite-op="svg:dst-in"/>'), ['a blend mode this editor does not have read as Normal']);
+  assert.deepEqual(await notes(`<layer name="A" src="data/a.png" composite-op="svg:dst-in"/><layer name="B" src="data/b.png" composite-op="vendor:x"/>`, two), ['2 blend modes this editor does not have read as Normal']);
+  assert.deepEqual(await notes(`<stack opacity="0.5"><stack opacity="0.5">${layerXml}${layerB}</stack></stack>`, two), ['the opacity of nested stacks was applied to their layers one by one']);
+  assert.deepEqual(await notes(`<stack opacity="0.5"><stack opacity="0.5">${layerXml}</stack></stack>`), []);
+  assert.deepEqual(await notes(`<stack composite-op="svg:multiply">${layerXml}</stack>`), ['blend modes on stacks were dropped']);
+  assert.deepEqual(await notes(`<stack composite-op="svg:src-over">${layerXml}</stack>`), []);
+  assert.deepEqual((await readOra(oraOf(stackXml(layerXml)), { admit, maxLayers: 0 })).notes, ['it has more layers than this document can hold, so it opened as one picture']);
+});
+
+test('the checksum matches zlib, whole and in pauses', async () => {
+  const { crc32: zlibCrc } = await import('node:zlib');
+  const data = new Uint8Array(9 * 1024 * 1024 + 5); for (let i = 0; i < data.length; i++) data[i] = i * 31 + (i >> 9) & 255;
+  for (const size of [0, 1, 7, 8, 9, 1000]) assert.equal(crc32(data.subarray(0, size)), zlibCrc(data.subarray(0, size)));
+  let pauses = 0;
+  assert.equal(await crc32Async(data, async () => { pauses++; }), zlibCrc(data));
+  assert.equal(crc32(data), zlibCrc(data));
+  assert.equal(pauses, 2);
 });

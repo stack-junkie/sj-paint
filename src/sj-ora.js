@@ -15,11 +15,28 @@ const OPS = { normal: 'svg:src-over', multiply: 'svg:multiply', screen: 'svg:scr
   exclusion: 'svg:exclusion', add: 'svg:plus', hue: 'svg:hue', saturation: 'svg:saturation', color: 'svg:color', luminosity: 'svg:luminosity' };
 const BLENDS = Object.fromEntries(Object.entries(OPS).map(([id, op]) => [op, id]));
 
-let crcTable = null;
-export function crc32(bytes) {
-  if (!crcTable) { crcTable = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; crcTable[n] = c >>> 0; } }
+// Slice-by-8 tables: eight bytes of input for each step.
+const CRC = (() => {
+  const tables = Array.from({ length: 8 }, () => new Uint32Array(256));
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; tables[0][n] = c >>> 0; }
+  for (let n = 0; n < 256; n++) for (let t = 1; t < 8; t++) tables[t][n] = (tables[t - 1][n] >>> 8 ^ tables[0][tables[t - 1][n] & 255]) >>> 0;
+  return tables;
+})();
+function crcUpdate(crc, bytes, start, end) {
+  const [t0, t1, t2, t3, t4, t5, t6, t7] = CRC;
+  let i = start;
+  for (; i + 8 <= end; i += 8) {
+    const a = (crc ^ (bytes[i] | bytes[i + 1] << 8 | bytes[i + 2] << 16 | bytes[i + 3] << 24)) >>> 0;
+    crc = t7[a & 255] ^ t6[a >>> 8 & 255] ^ t5[a >>> 16 & 255] ^ t4[a >>> 24] ^ t3[bytes[i + 4]] ^ t2[bytes[i + 5]] ^ t1[bytes[i + 6]] ^ t0[bytes[i + 7]];
+  }
+  for (; i < end; i++) crc = t0[(crc ^ bytes[i]) & 255] ^ crc >>> 8;
+  return crc;
+}
+export function crc32(bytes) { return (crcUpdate(0xffffffff, bytes, 0, bytes.length) ^ 0xffffffff) >>> 0; }
+/** The same checksum, with a pause after every 4 MiB so a large picture does not hold up the window. */
+export async function crc32Async(bytes, pause = () => new Promise(resolve => setTimeout(resolve))) {
   let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 255] ^ crc >>> 8;
+  for (let at = 0; at < bytes.length; at += 4 << 20) { crc = crcUpdate(crc, bytes, at, Math.min(bytes.length, at + (4 << 20))); if (at + (4 << 20) < bytes.length) await pause(); }
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -112,7 +129,7 @@ export function readZip(bytes, { maxBytes = DEFAULT_MAX_BYTES, maxEntries = MAX_
       if (entry.method === 0) { if (entry.packed !== entry.unpacked) damaged(); out = data; }
       else if (entry.method === 8) out = await inflateRaw(data, entry.unpacked);
       else fail('This OpenRaster file uses a compression method that is not supported.');
-      if (crc32(out) !== entry.crc) damaged();
+      if (await crc32Async(out) !== entry.crc) damaged();
       return out;
     },
   };
@@ -214,14 +231,15 @@ const number = value => String(Number(Math.max(0, Math.min(1, value)).toFixed(6)
 
 // ---- Writing ----
 
-/** What an OpenRaster file cannot keep of these layers, as sentences for a list. Empty when it keeps everything. */
-export function oraLosses(layers) {
+/** What an OpenRaster file cannot keep of these layers and background, as sentences for a list. Empty when it keeps everything. */
+export function oraLosses(layers, background = null) {
   const count = (test) => layers.filter(test).length, plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const losses = [], masks = count(layer => layer.mask), clipped = count(layer => layer.clip), locked = count(layer => layer.lockAlpha), exclusion = count(layer => layer.blend === 'exclusion');
   if (masks) losses.push(`${plural(masks, 'layer mask is', 'layer masks are')} applied to the layer pixels and then removed.`);
   if (clipped) losses.push(`Clipping on ${plural(clipped, 'layer is', 'layers are')} not kept. Other programs show ${clipped === 1 ? 'it' : 'them'} unclipped.`);
   if (locked) losses.push(`Alpha lock on ${plural(locked, 'layer is', 'layers are')} not kept.`);
   if (exclusion) losses.push(`The Exclusion blend mode on ${plural(exclusion, 'layer is', 'layers are')} not in the OpenRaster specification. Other programs may show ${exclusion === 1 ? 'it' : 'them'} as Normal.`);
+  if (background !== null) losses.push('The background color is not a layer. Other programs open the layers over nothing; only the merged image shows it.');
   return losses;
 }
 
@@ -287,7 +305,7 @@ const visibility = value => {
 
 /**
  * Decode an OpenRaster file without touching any picture data. `admit(width, height)` may throw and is called for the
- * document and for every layer picture. Returns `{ width, height, resolution, layers, groups, layerImage, mergedImage }`.
+ * document and for every layer picture. Returns `{ width, height, resolution, notes, layers, groups, layerImage, mergedImage }`.
  * Layers are bottom first, each `{ name, visible, opacity, blend, x, y, group }`. `layers` is empty when the file has none,
  * has more than `maxLayers`, or `fits(width, height, count)` is false; the merged image is then the picture.
  * Groups are only the stacks directly under the root. A stack deeper down is folded into its layers.
@@ -309,29 +327,41 @@ export async function readOra(bytes, { admit = () => {}, fits = () => true, maxL
   const top = image.children.find(child => child.name === 'stack');
   if (!top) fail('The OpenRaster layer list has no layers.');
 
-  const items = [], groups = [];
+  const items = [], groups = [], changed = { ops: new Set(), faded: false, stackOps: false };
   const walk = (stack, depth, group, folded) => {
     for (const child of [...stack.children].reverse()) {
       if (child.name === 'layer') {
         const src = child.attributes.src;
         if (!src || !safeName(src) || src.endsWith('/')) fail('The OpenRaster layer list names a layer picture it cannot use.');
         const op = child.attributes['composite-op'] ?? 'svg:src-over';
+        if (!(op in BLENDS)) changed.ops.add(op);
         items.push({ name: (child.attributes.name || '').slice(0, 255) || `Layer ${items.length + 1}`, visible: visibility(child.attributes.visibility) && folded.visible,
           opacity: fraction(child.attributes.opacity) * folded.opacity, blend: BLENDS[op] ?? 'normal', x: integer(child.attributes.x, 0), y: integer(child.attributes.y, 0), group, src });
       } else if (child.name === 'stack') {
-        const visible = visibility(child.attributes.visibility), opacity = fraction(child.attributes.opacity);
+        const visible = visibility(child.attributes.visibility), opacity = fraction(child.attributes.opacity), first = items.length;
+        const stackOp = child.attributes['composite-op'] ?? 'svg:src-over';
+        if (stackOp !== 'svg:src-over' && child.attributes.isolation !== 'auto') changed.stackOps = true;
         if (depth === 0) {
           const next = { id: `ora-group-${groups.length}`, name: (child.attributes.name || '').slice(0, 255) || `Group ${groups.length + 1}`, visible, opacity };
           const before = items.length;
           groups.push(next);
           walk(child, depth + 1, next.id, { visible: true, opacity: 1 });
           if (items.length === before) groups.pop();
-        } else walk(child, depth + 1, group, { visible: folded.visible && visible, opacity: folded.opacity * opacity });
+        } else {
+          walk(child, depth + 1, group, { visible: folded.visible && visible, opacity: folded.opacity * opacity });
+          if (opacity < 1 && items.length - first > 1) changed.faded = true;
+        }
       }
     }
   };
   walk(top, 0, null, { visible: true, opacity: 1 });
   const layered = items.length > 0 && items.length <= maxLayers && fits(width, height, items.length);
+  // What reads differently from the file, for one message after opening.
+  const notes = [];
+  if (items.length > 0 && !layered) notes.push('it has more layers than this document can hold, so it opened as one picture');
+  if (layered && changed.ops.size) notes.push(`${changed.ops.size === 1 ? 'a blend mode' : `${changed.ops.size} blend modes`} this editor does not have read as Normal`);
+  if (layered && changed.faded) notes.push('the opacity of nested stacks was applied to their layers one by one');
+  if (layered && changed.stackOps) notes.push('blend modes on stacks were dropped');
   let extracted = 0;
   const fetch = async name => {
     if (!zip.has(name)) fail('This OpenRaster file lacks a picture its layer list names.');
@@ -343,7 +373,7 @@ export async function readOra(bytes, { admit = () => {}, fits = () => true, maxL
   if (layered) for (const item of items) { if (!zip.has(item.src)) fail('This OpenRaster file lacks a picture its layer list names.'); if (!/\.png$/i.test(item.src)) fail('A layer of this OpenRaster file is not a PNG picture.'); }
   else if (!zip.has('mergedimage.png')) fail('This OpenRaster file has no layers and no merged picture.');
   return {
-    width, height, resolution,
+    width, height, resolution, notes,
     layers: layered ? items.map(({ src, ...item }) => item) : [],
     groups: layered ? groups : [],
     /** The PNG bytes of layer `index`, with the size its header gives. */
