@@ -429,10 +429,11 @@ export async function saveProjectFile(text, name = 'Untitled', { target } = {}) 
   return result ? { ...result, encodedBytes: blob.size } : null;
 }
 
+/** Copy a canvas, or what a promise gives as one. */
 export async function copyCanvas(canvas) {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Image clipboard access is unavailable in this browser.');
   // Promise-valued clipboard items preserve the initiating user gesture.
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvasBlob(canvas, 'image/png') })]);
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': Promise.resolve(canvas).then(picture => canvasBlob(picture, 'image/png')) })]);
   return true;
 }
 

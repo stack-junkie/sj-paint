@@ -85,7 +85,7 @@ const drawReduced = (ctx, canvas, width, height) => {
 };
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
 /** Chromium draws a canvas on another one only when that is used. Until then, the next write to the first one copies all of it. */
-const drawNow = canvas => context(canvas).getImageData(0, 0, 1, 1);
+export const drawNow = canvas => context(canvas).getImageData(0, 0, 1, 1);
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
   const result = createDisplayCanvas(canvas.width, canvas.height);

@@ -24,8 +24,15 @@ export async function verifyCopyShown(page, check) {
       paintApp.setZoom(1);
     });
     await frame();
+    await page.evaluate(() => {
+      // Canvases as large as the document that exist when the clipboard is asked: the picture itself. The one on the background comes later.
+      const { createElement } = document, made = window.__made = []; document.createElement = function (...args) { const element = createElement.apply(this, args); if (element instanceof HTMLCanvasElement) made.push(element); return element; };
+      const { write } = navigator.clipboard, large = () => made.filter(canvas => canvas.width === 200 && canvas.height === 100).length;
+      navigator.clipboard.write = async items => { const asked = large(); await write(items); window.__turns = { asked, done: large() }; navigator.clipboard.write = write; delete document.createElement; };
+    });
     await press('Control+c');
-    const copy = await written();
+    const copy = await written(), turns = await page.evaluate(() => window.__turns);
+    check('Copy asks for the clipboard first and prepares the picture after that', turns.asked === 1 && turns.done === 2, turns);
     check('Copy gives other apps erased areas in the background color, not transparent', copy.width === 200 && copy.height === 100 && copy.clear === 0 &&
       copy.erased === '255,255,255,255' && copy.kept === '51,102,204,255', copy);
 
@@ -55,7 +62,7 @@ export async function verifyCopyShown(page, check) {
     check('Cut gives other apps the background color and clears the layer', cut.clear === 0 && cut.erased === '255,255,255,255' && await layer(100, 10) === '0,0,0,0', cut);
   } finally {
     await page.evaluate(async initial => {
-      delete navigator.clipboard; delete window.__clip;
+      delete navigator.clipboard; delete window.__clip; delete window.__made; delete window.__turns;
       await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom);
     }, initial);
     await frame();
