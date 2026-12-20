@@ -49,6 +49,7 @@ export default [
   ['Foliage', 'foliage-mixed-sprays', 'Mixed leaf sprays', { tip: 'sprig-autumn', secondTip: 'sprig-eucalyptus', sequence: 'random', turn: 'follow', spacing: 44, angleVary: 30, sizeVary: 30, pressure: 0 }],
   ['Foliage', 'foliage-airy-flutter', 'Airy leaf flutter', { tip: 'leaf', tipSize: 60, turn: 'random', spacing: 34, count: 2, scatter: 150, sizeVary: 60, flowVary: 75, pressure: 0 }],
   ['Foliage', 'foliage-canopy-mass', 'Canopy mass', { tip: 'moss', secondTip: 'leaf', sequence: 'random', tipSize: 75, turn: 'random', spacing: 14, count: 3, scatter: 85, sizeVary: 55, flow: 85, flowVary: 55, pressure: 0 }],
+  ['Foliage', 'foliage-stem-one-leaf', 'Stem with one leaf', { tipSize: 12, spacing: 6, endTip: 'leaf', endSize: 200, pressure: 30 }],
 
   ['Landscape', 'landscape-hazy-peaks', 'Hazy peaks', { tip: 'triangle', aspect: 70, spacing: 36, count: 2, scatter: 26, sizeVary: 55, flow: 32, flowVary: 35, pressure: 0 }],
 
@@ -106,4 +107,7 @@ export default [
   ['Stamp', 'stamp-machine-parts', 'Machine part cutouts', { tip: 'machine', turn: 'random', sizeVary: 50, spacing: 18, pressure: 60 }],
   ['Stamp', 'stamp-rounded-cutouts', 'Rounded cutouts', { tip: 'rounded', turn: 'random', sizeVary: 45, spacing: 25, pressure: 60 }],
   ['Stamp', 'stamp-spiked-cutouts', 'Spiked cutouts', { tip: 'spiked', turn: 'random', spacing: 41, pressure: 60 }],
+  ['Stamp', 'stamp-arrow-line', 'Line with an arrowhead', { tipSize: 50, spacing: 5, endTip: 'arrowhead', endSize: 260, pressure: 0 }],
+  ['Stamp', 'stamp-goat', 'Goat', { tip: 'goat', spacing: 125, pressure: 0 }],
+  ['Stamp', 'stamp-chili', 'Chili pepper', { tip: 'pepper', spacing: 125, pressure: 0 }],
 ];

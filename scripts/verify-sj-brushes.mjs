@@ -75,7 +75,7 @@ export async function verifySjBrushes(page, check) {
         for(let x=20;x<125;x+=5)s.move(x,35);
         s.end();return canvas;
       }
-      const changed = brushSample(SJ_BRUSHES.slice(94)).filter(b=>b.effect!=='lift' && !['blur','smudge','dodge','burn','normal'].includes(b.effect) && !needsPaint(b)).every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
+      const changed = brushSample(SJ_BRUSHES.slice(94)).filter(b=>b.effect!=='lift' && !['blur','smudge','dodge','burn','normal'].includes(b.effect) && b.tip!=='pepper' && !needsPaint(b)).every(b=>swatch(b,'#ff2222').toDataURL()!==swatch(b,'#2288ff').toDataURL());
       const mask=selectionTip(swatch({tip:'star',spacing:150},'#ff0000'));
       const tinted=swatch(normalizeBrush({mask,spacing:65}),'#00ff00').getContext('2d').getImageData(0,0,144,70).data;
       const mixed=swatch({spacing:60},'#00ff00',[[0xff0000,0x0000ff]]).getContext('2d').getImageData(0,0,144,70).data;

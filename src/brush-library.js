@@ -46,6 +46,8 @@ export const motifs = [
   ['knife', 'Palette knife'],
   ['bleed', 'Ink bleed'],
   ...CUTOUT_TIPS,
+  ['goat', 'Goat'],
+  ['pepper', 'Chili pepper, in its own colors'],
 ];
 
 export function extraBrushes(preset) {

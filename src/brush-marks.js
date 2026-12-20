@@ -1,4 +1,5 @@
 import { cutout } from './brush-cutouts.js';
+import { drawGoat, drawPepper } from './brush-figures.js';
 
 // Marks use tip-local coordinates. The previous center joins adjacent stamps on curves.
 export function drawMark(c, tip, ink, index, variation, previous, accent, detail = false) {
@@ -307,6 +308,12 @@ export function drawMark(c, tip, ink, index, variation, previous, accent, detail
     case 'spiked':
       c.fillStyle = ink;
       c.fill(cutout(tip, v), 'evenodd');
+      break;
+    case 'goat':
+      drawGoat(c, ink, accent);
+      break;
+    case 'pepper':
+      drawPepper(c);
       break;
     default:
       return false;
