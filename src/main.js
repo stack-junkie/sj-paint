@@ -206,7 +206,7 @@ function paintOverlay(oc,pen){
   }
   if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';
     // In a mirrored view a number lies on the other side of its mark and still reads from left to right.
-    const number=(value,x,y)=>{if(!documentView.mirrored){oc.fillText(String(value),x,y);return;}oc.save();oc.translate(x,y);oc.scale(-1,1);oc.textAlign='right';oc.fillText(String(value),0,0);oc.restore();};
+    const number=(value,x,y)=>{if(!documentView.mirrored){oc.fillText(String(value),x,y);return;}oc.save();oc.translate(x,y);oc.scale(-1,1);oc.fillText(String(value),-pen.length(Math.ceil(oc.measureText(String(value)).width*state.zoom)),0);oc.restore();};
     for(let i=rulerFrom(left);i<right;i+=100){const at=pen.edge(i);number(i,at+pen.length(2),pen.length(12));oc.fillRect(at,0,pen.line,pen.length(5));}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)number(i,pen.length(2),pen.edge(i));oc.restore();}
   if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom,pen});
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;

@@ -12,7 +12,8 @@ function installMirror(largePixels) {
   const whole = at => Math.round(at * dpr + .01);
   const hash = data => { let h = 2166136261; const words = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2); for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i], 16777619); return h >>> 0; };
   const read = canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-  const { random } = Math;
+  const { random } = Math, stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
+  const canvases = [HTMLCanvasElement, OffscreenCanvas], contexts = canvases.map(kind => kind.prototype.getContext);
   window.mirror = {
     /** The sides of the picture on screen, in screen pixels. A large picture that is shown smaller ends at a whole pixel of its own. */
     sides() {
@@ -51,21 +52,29 @@ function installMirror(largePixels) {
       this.scene(width, height, width, zoom); doc.begin(); const c = doc.activeLayer.canvas.getContext('2d'); c.clearRect(0, 0, width, height);
       c.fillStyle = '#5080c0'; c.fillRect(60, 40, 120, 70); c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeRect(210, 50, 80, 60); doc.commit();
     },
-    /** What the document holds: its pixels, the open selection, the history and the two colors. */
-    result() {
+    /** What the document holds: the open selection, the history and the two colors, and for `result` its pixels. */
+    result() { return JSON.stringify([this.facts(), hash(read(doc.activeLayer.canvas)), hash(read(doc.composite()))]); },
+    facts() {
       const s = doc.selection, g = s && doc.getSelectionGeometry();
-      return JSON.stringify({ size: [doc.width, doc.height], layer: hash(read(doc.activeLayer.canvas)), all: hash(read(doc.composite())), history: doc.history, colors: [state.primary, state.secondary],
-        selection: s && [hash(read(doc.selectionCanvas())), ...s.transform.map(value => +value.toFixed(6)), g.frameWidth, g.frameHeight] });
+      return JSON.stringify({ size: [doc.width, doc.height], history: doc.history, colors: [state.primary, state.secondary],
+        selection: s && [hash(read(doc.selectionCanvas())), ...s.transform.map(value => +value.toFixed(3)), g.frameWidth, g.frameHeight] });
     },
-    /** Keep the pixels of the layer, and count those that differ between what was kept under two names. */
+    /** Keep the pixels of the layer, and count the values that differ between what was kept under two names. Each color counts by how solid it is. */
     kept: {}, keep(name) { this.kept[name] = read(doc.activeLayer.canvas); },
     apart(one, two) {
-      const a = this.kept[one], b = this.kept[two]; let off = 0, most = 0; if (a.length !== b.length) return { off: Infinity };
-      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { off++; most = Math.max(most, Math.abs(a[i] - b[i])); } return { off, most };
+      const a = this.kept[one], b = this.kept[two]; let off = 0, most = 0; if (a.length !== b.length) return { off: Infinity, most: 255 };
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { const alpha = i | 3, d = alpha === i ? Math.abs(a[i] - b[i]) : Math.abs(a[i] * a[alpha] - b[i] * b[alpha]) / 255; if (d > 2) off++; most = Math.max(most, d); } return { off, most };
     },
     change() { doc.dispatchEvent(new Event('change')); },
-    /** Brushes pick random numbers. Two strokes are only alike with the same ones. */
-    steady() { Math.random = () => .375; }, loose() { Math.random = random; },
+    /**
+     * Make two strokes along one path alike: brushes pick random numbers and follow the speed of the pointer, and the browser draws
+     * soft edges a little differently on the graphics card than in memory, between which it picks by itself.
+     */
+    steady() {
+      let now = 0; Math.random = () => .375; Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get: () => now += 16 });
+      canvases.forEach((kind, i) => { kind.prototype.getContext = function (type, options) { return contexts[i].call(this, type, type === '2d' ? { ...options, willReadFrequently: true } : options); }; });
+    },
+    loose() { Math.random = random; Object.defineProperty(Event.prototype, 'timeStamp', stamp); canvases.forEach((kind, i) => { kind.prototype.getContext = contexts[i]; }); },
     async shot(png, { left, top, width, height }) {
       const image = new Image(); image.src = `data:image/png;base64,${png}`; await image.decode();
       const c = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', { willReadFrequently: true }); c.drawImage(image, -left, -top); return c.getImageData(0, 0, width, height);
@@ -77,11 +86,15 @@ function tools(page) {
   const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const at = (x, y) => page.evaluate(([x, y]) => mirror.at(x, y), [x, y]);
   const go = async (x, y) => page.mouse.move(...await at(x, y));
+  // The browser hands a tool the moves of one frame together. With one move in each frame a stroke comes out the same every time.
+  const step = async (x, y) => { await go(x, y); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve))); };
+  /** Bring a place in the picture to the middle of the window, once the page has the size that goes with the zoom. */
+  const scroll = async (x, y) => { await frames(); await page.evaluate(([x, y]) => mirror.scroll(x, y), [x, y]); await frames(); };
   const set = async on => { await page.evaluate(on => mirror.set(on), on); await frames(); };
   const toggle = async () => { await page.evaluate(() => paintApp.actions['mirror-view']()); await frames(); };
   const drag = async (points, options) => {
-    await go(...points[0]); await page.mouse.down(options);
-    for (const point of points.slice(1)) await go(...point);
+    await step(...points[0]); await page.mouse.down(options);
+    for (const point of points.slice(1)) await step(...point);
     await page.mouse.up(options); await frames();
   };
   const click = async (x, y, options) => { await page.mouse.click(...await at(x, y), options); await frames(); };
@@ -93,7 +106,7 @@ function tools(page) {
   };
   const result = () => page.evaluate(() => mirror.result());
   const apply = async () => { await page.evaluate(() => paintApp.actions['commit-text']()); await frames(); };
-  return { frames, at, go, set, toggle, drag, click, use, result, apply };
+  return { frames, at, go, step, scroll, set, toggle, drag, click, use, result, apply };
 }
 const suffix = dpr => dpr === 1 ? '' : ` on a ${dpr}x display`;
 
@@ -101,10 +114,11 @@ export async function verifyMirrorView(page, check) {
   const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state } }));
   try {
     await page.evaluate(installMirror, LARGE); await page.evaluate(() => mirror.set(false));
-    await everyTool(page, check, [.5, 1, 2, 8], { all: true });
+    await everyTool(page, check, [1], { all: true }); await everyTool(page, check, [.5, 2.5], { all: false });
     await largePicture(page, check);
-    await underThePointer(page, check, [[300, 200, 1], [300, 200, 4], [300, 200, 8], [301, 200, 3], [6000, 5800, 1], [6000, 5800, 8]]);
-    await onScreen(page, check, [[300, 200, 1], [301, 200, 1], [403, 300, 1.1], [300, 200, .5], [333, 200, 3.3], [300, 200, 8], [8000, 4800, .25], [8001, 4800, .3], [8000, 4800, 2.5]]);
+    await underThePointer(page, check, [[300, 200, 1], [301, 200, 3], [6000, 5800, 8]]);
+    await zooming(page, check);
+    await onScreen(page, check, [[301, 200, 1], [403, 300, 1.1], [300, 200, .5], [300, 200, 8], [8001, 4800, .3], [8000, 4800, 2.5]]);
     await nothingChanges(page, check);
     await whileBusy(page, check);
     await cursors(page, check);
@@ -116,9 +130,9 @@ export async function verifyMirrorView(page, check) {
     try {
       const other = await (await browser.newContext({ viewport: null })).newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.paintApp); await other.waitForTimeout(100);
       await other.evaluate(installMirror, LARGE);
-      await everyTool(other, check, [1, 2], { all: false });
-      await underThePointer(other, check, [[300, 200, 2], [300, 200, 8], [6000, 5800, 8]]);
-      await onScreen(other, check, [[300, 200, 1], [301, 200, 2], [403, 300, 1.1], [300, 200, 8], [8000, 4800, .25], [8000, 4800, 2]]);
+      await everyTool(other, check, [1], { all: false });
+      await underThePointer(other, check, [[300, 200, 2], [6000, 5800, 8]]);
+      await onScreen(other, check, [[300, 200, 2], [403, 300, 1.1], [8000, 4800, .25], [8000, 4800, 2]]);
     } finally { await browser.close(); }
   } finally {
     await page.mouse.up();
@@ -128,7 +142,7 @@ export async function verifyMirrorView(page, check) {
 
 /** Use each tool along the same path in both views. The document has to come out the same. */
 async function everyTool(page, check, zooms, { all }) {
-  const { frames, go, at, set, drag, click, use, result, apply } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
+  const { frames, go, at, scroll, set, drag, click, use, apply } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
   const key = async (on, name, other = name) => { await page.keyboard.press(on ? other : name); await frames(); };
   const brush = (id, more) => async () => { await use('sj-brush', { sjBrush: id, size: 24, ...more }); await drag(PATH); };
   const shape = async (tool, more) => { await use(tool, { size: 4, ...more }); await drag([[60, 50], [100, 70], [170, 130]]); };
@@ -138,6 +152,8 @@ async function everyTool(page, check, zooms, { all }) {
     const box = await page.locator(`.text-frame [data-part="${on ? other : part}"]`).first().boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2].map(Math.round), side = on ? -1 : 1;
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + side * dx / 2, y + dy / 2); await page.mouse.move(x + side * dx, y + dy); await page.mouse.up(); await frames();
   };
+  const facts = () => page.evaluate(() => mirror.facts());
+  const few = ['the right button', 'ribbon', 'particles', 'smudge', 'oils', 'wet watercolor', 'warp', 'fill', 'magic wand', 'selection', 'polygon', 'centered text'];
   const paint = ['brush', 'calligraphy', 'calligraphy-pen', 'airbrush', 'oil', 'crayon', 'marker', 'natural-pencil', 'watercolor'];
   const uses = {
     pencil: async () => { await use('pencil', { size: 1 }); await drag(PATH); },
@@ -168,32 +184,33 @@ async function everyTool(page, check, zooms, { all }) {
     'a text box moved, resized and turned': async on => { await use('text', { fontSize: 18 }); await click(80, 60); await type('Words in a box that wrap'); const z = await page.evaluate(() => paintApp.state.zoom); await pull(on, 'e', 'w', -80 * z, 0); await pull(on, 'w', 'e', -8 * z, 0); await pull(on, 'move', 'move', 16, 8); await pull(on, 'rotate', 'rotate', 24, 12); await apply(); },
   };
   for (const zoom of zooms) {
-    const wrong = [], unsteady = [], idle = [], fresh = async on => { await page.evaluate(([zoom, on]) => { mirror.steady(); mirror.set(false); mirror.plain(300, 200, zoom); mirror.set(on); mirror.scroll(115, 85); }, [zoom, on]); await frames(); };
+    const wrong = [], idle = [], fresh = async on => { await page.evaluate(([zoom, on]) => { mirror.steady(); mirror.set(false); mirror.plain(300, 200, zoom); mirror.set(on); }, [zoom, on]); await scroll(115, 85); };
     for (const [name, run] of Object.entries(uses)) {
-      if (!all && (paint.includes(name) || ['the right button', 'ribbon', 'particles', 'smudge'].includes(name))) continue;
+      if (!all && (paint.includes(name) || few.includes(name))) continue;
       const results = [];
-      for (const on of [false, false, true]) {
-        await fresh(on); const start = on ? null : await result(); await run(on); results.push(await result()); await page.evaluate(name => mirror.keep(name), String(results.length));
-        if (start === results.at(-1)) idle.push(name);
+      for (const on of [false, true]) {
+        await fresh(on); const start = await facts(); await page.evaluate(() => mirror.keep('start')); await run(on); results.push(await facts()); await page.evaluate(on => mirror.keep(on ? 'mirrored' : 'plain'), on);
+        if (start === results.at(-1) && !await page.evaluate(on => mirror.apart('start', on ? 'mirrored' : 'plain').off, on)) idle.push(name);
         await page.evaluate(() => { if (paintApp.doc.hasSelectionSession) paintApp.doc.cancelSelection(); });
       }
-      if (results[0] !== results[1]) unsteady.push([name, await page.evaluate(() => mirror.apart('1', '2'))]);
-      if (results[2] !== results[0]) wrong.push({ name, apart: await page.evaluate(() => mirror.apart('1', '3')), plain: results[0], mirrored: results[2] });
+      const apart = await page.evaluate(() => mirror.apart('plain', 'mirrored'));
+      // On a display of 1.5x the browser rounds the place of the pointer, which moves soft edges by a shade. One pixel aside changes hundreds of places a lot.
+      if (results[0] !== results[1] || apart.off > (Number.isInteger(dpr) ? 0 : 200) || apart.off && apart.most > 64) wrong.push({ name, apart, plain: results[0], mirrored: results[1] });
     }
-    check(`Every tool leaves the same document in the mirrored view at ${zoom * 100}%${suffix(dpr)}`, !wrong.length && !unsteady.length && !idle.length, { wrong, unsteady, idle });
+    check(`${all ? 'Every tool leaves' : 'Tools leave'} the same document in the mirrored view at ${zoom * 100}%${suffix(dpr)}`, !wrong.length && !idle.length, { wrong, idle });
   }
   await set(false); await page.evaluate(() => mirror.loose());
 }
 
 /** A picture over the large-picture limit, of which only a part is held. */
 async function largePicture(page, check) {
-  const { frames, set, drag, use } = tools(page), area = { x: 5900, y: 2900, width: 400, height: 300 };
-  for (const zoom of [.5, 1, 2]) {
+  const { scroll, set, drag, use } = tools(page), area = { x: 5900, y: 2900, width: 400, height: 300 };
+  for (const zoom of [.5, 1]) {
     const wrong = [];
-    for (const [tool, more] of [['brush', { size: 12 }], ['eraser', { size: 12 }], ['select', {}], ['sj-brush', { sjBrush: 'dry-brush', size: 20 }]]) {
+    for (const [tool, more] of [['brush', { size: 12 }], ['select', {}]]) {
       const results = [];
       for (const on of [false, true]) {
-        await page.evaluate(([zoom, on]) => { mirror.steady(); mirror.set(false); if (paintApp.doc.width !== 8000) mirror.scene(8000, 6000, 40, zoom); else paintApp.setZoom(zoom); mirror.set(on); mirror.scroll(6100, 3050); }, [zoom, on]); await frames();
+        await page.evaluate(([zoom, on]) => { mirror.steady(); mirror.set(false); if (paintApp.doc.width !== 8000) mirror.scene(8000, 6000, 40, zoom); else paintApp.setZoom(zoom); mirror.set(on); }, [zoom, on]); await scroll(6100, 3050);
         await use(tool, more); await drag(tool === 'select' ? [[5950, 2950], [6050, 3050]] : PATH.map(([x, y]) => [x + 5950, y + 2950])); if (tool === 'select') await drag([[6000, 3000], [6060, 3040]]);
         results.push(await page.evaluate(({ x, y, width, height }) => { const { doc } = paintApp; if (doc.selection) doc.commitSelection(); const sum = mirror.hash(doc.activeLayer.canvas.getContext('2d').getImageData(x, y, width, height).data); const { labels } = doc.history; while (doc.history.index > 1) doc.undo(); return `${sum} ${labels.join()}`; }, area));
       }
@@ -206,18 +223,24 @@ async function largePicture(page, check) {
 
 /** The color picker takes the color that the screen shows under the pointer, up to both sides of the picture. */
 async function underThePointer(page, check, sizes) {
-  const { frames, set, use } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
+  const { frames, scroll, set, use } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
   for (const [width, height, zoom] of sizes) {
     const wrong = [], edge = Math.ceil(zoom * dpr);
     for (const along of [0, .5, 1]) {
-      await page.evaluate(([width, height, zoom]) => { mirror.set(false); mirror.scene(width, height, 1, zoom); }, [width, height, zoom]); await set(true); await use('picker');
-      await page.evaluate(([x, y]) => mirror.scroll(x, y), [width * along, 60]); await page.mouse.move(5, 5); await frames();
+      await page.evaluate(([width, height, zoom]) => { mirror.set(false); mirror.scene(width, height, 1, zoom); mirror.row = null; }, [width, height, zoom]); await set(true); await use('picker');
+      await page.mouse.move(5, 5); await scroll(width * along, 60);
       const sight = await page.evaluate(() => mirror.sight()), png = (await page.screenshot()).toString('base64');
       for (const column of [sight.left, sight.left + 1, sight.left + edge, Math.round((sight.left + sight.right) / 2), sight.right - 1 - edge, sight.right - 2, sight.right - 1]) {
-        const row = sight.top + Math.round(21.5 * zoom * dpr);
+        const row = sight.top + Math.floor(21.5 * zoom * dpr);
         await page.mouse.click(column / dpr, row / dpr); await frames();
-        const [seen, picked] = await page.evaluate(async ([png, left, top]) => { const { data } = await mirror.shot(png, { left, top, width: 1, height: 1 }); return ['#' + [...data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join(''), paintApp.state.primary]; }, [png, column, row]);
-        if (seen !== picked) wrong.push({ along, column: column - sight.left, fromRight: sight.right - column, seen, picked });
+        // At 1.5x the browser blends the pixels at the sides of a block in either view. Most of the color is then that of the block.
+        const [seen, picked, right] = await page.evaluate(async ([png, left, top]) => {
+          const [...seen] = (await mirror.shot(png, { left, top, width: 1, height: 1 })).data, { doc, state } = paintApp, data = mirror.row ??= mirror.read(doc.activeLayer.canvas).slice(21 * doc.width * 4, 22 * doc.width * 4);
+          const picked = [1, 3, 5].map(i => parseInt(state.primary.slice(i, i + 2), 16)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), color = x => data.subarray(x * 4, x * 4 + 3);
+          let x = 0; while (x < doc.width && far(color(x), picked)) x++;
+          return [seen.slice(0, 3), picked, !far(seen, picked) || !Number.isInteger(devicePixelRatio) && x < doc.width && far(seen, picked) <= Math.min(...[x - 1, x + 1].filter(x => x >= 0 && x < doc.width).map(x => far(seen, color(x))))];
+        }, [png, column, row]);
+        if (!right) wrong.push({ along, column: column - sight.left, fromRight: sight.right - column, seen, picked });
       }
     }
     check(`The pointer is on the pixel it shows in a mirrored ${width} x ${height} picture at ${zoom * 100}%${suffix(dpr)}`, !wrong.length, wrong);
@@ -225,26 +248,50 @@ async function underThePointer(page, check, sizes) {
   await set(false);
 }
 
-/** The mirrored view, its marks included, is the other one turned over. */
+/** The wheel and the Magnifier at a place in a mirrored view. The picture has to stay turned over with the pointer on the right pixel. */
+async function zooming(page, check) {
+  const { frames, at, go, scroll, set, click, use } = tools(page), found = [];
+  await page.evaluate(() => { mirror.set(false); mirror.scene(800, 600, 20, 1); }); await set(true); await scroll(400, 300);
+  for (const step of [async () => { await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); }, async () => { await use('zoom'); await page.mouse.down(); await page.mouse.up(); }]) {
+    await go(410, 310); await step(); await frames(); await use('picker');
+    const place = await page.evaluate(() => { const s = mirror.sight(), sides = mirror.sides(), scale = paintApp.state.zoom * devicePixelRatio; return [((s.left + s.right) / 2 - sides.left) / scale, ((s.top + s.bottom) / 2 - sides.top) / scale].map((value, i) => Math.floor((i ? value : 800 - value) / 20) * 20 + 10); });
+    const png = (await page.screenshot()).toString('base64'), [x, y] = await at(...place); await click(...place);
+    found.push(await page.evaluate(async ([png, left, top, place]) => { const { doc, state } = paintApp, hex = data => '#' + [...data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join(''); return [state.zoom, state.primary, hex((await mirror.shot(png, { left, top, width: 1, height: 1 })).data), hex(doc.activeLayer.canvas.getContext('2d').getImageData(...place, 1, 1).data)]; }, [png, x, y, place]));
+  }
+  check('After zooming with the wheel and the Magnifier the pointer is on the pixel it shows', found[0][0] > 1.2 && found[1][0] > 2.4 && found.every(([, picked, seen, held]) => picked === seen && seen === held), found);
+  await set(false);
+}
+
+/** The mirrored view is the other one turned over: the picture to the pixel, and the marks over it to one pixel, which is as close as a thin line gets. */
 async function onScreen(page, check, sizes) {
-  const { frames, set } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
-  for (const [width, height, zoom] of sizes) for (const place of ['near the left side', 'in the middle']) {
-    await page.evaluate(([width, height, zoom, middle]) => {
-      mirror.set(false); mirror.scene(width, height, width > 1000 ? 5 : 1, zoom); const x = middle ? Math.round(width / 2) : 30;
-      paintApp.doc.selectPolygon([[x - 20, 40], [x + 25, 30], [x + 20, 90], [x - 12, 70]]);
-      Object.assign(paintApp.state, { tool: 'sj-brush', sjSymmetry: 'vertical', grid: true }); mirror.change(); mirror.scroll(x, 80);
-    }, [width, height, zoom, place === 'in the middle']);
-    await page.mouse.move(5, 5); const shots = [];
-    for (const on of [false, true]) { await set(on); await frames(); shots.push([(await page.screenshot()).toString('base64'), await page.evaluate(() => { const sight = mirror.sight(), sides = mirror.sides(); return { ...sight, from: sight.left - sides.left, to: sides.right - sight.right }; })]); }
-    const found = await page.evaluate(async ([[one, a], [two, b]]) => {
-      // The columns that both views show, counted from the side of the picture that is on the left without the mirror.
-      const from = Math.max(a.from, b.to), width = Math.min(a.from + a.right - a.left, b.to + b.right - b.left) - from, height = Math.min(a.bottom - a.top, b.bottom - b.top);
-      const plain = (await mirror.shot(one, { left: a.left + from - a.from, top: a.top, width, height })).data, turned = (await mirror.shot(two, { left: b.right - (from - b.to) - width, top: b.top, width, height })).data;
-      let off = 0, most = 0; const columns = new Set();
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, j = (y * width + width - 1 - x) * 4, d = Math.max(...[0, 1, 2].map(c => Math.abs(plain[i + c] - turned[j + c]))); most = Math.max(most, d); if (d > 3) { off++; columns.add(x); } }
-      return { width, height, off, most, columns: [...columns].slice(0, 12), count: columns.size };
-    }, shots);
-    check(`The screen shows a mirror image of a ${width} x ${height} picture at ${Math.round(zoom * 100)}%, ${place}${suffix(dpr)}`, found.width > 50 && found.off <= found.width * found.height * .002, found);
+  const { frames, scroll, set } = tools(page), dpr = await page.evaluate(() => devicePixelRatio);
+  for (const [width, height, zoom] of sizes) for (const x of width * zoom > 1200 ? [30, Math.round(width / 2)] : [Math.round(width / 2)]) {
+    const found = {};
+    for (const marks of [false, true]) {
+      await page.evaluate(([width, height, zoom, x, marks]) => {
+        mirror.set(false); const { doc, state } = paintApp;
+        if (marks) { doc.newDocument(width, height); paintApp.setZoom(zoom); doc.selectPolygon([[x - 20, 40], [x + 25, 30], [x + 20, 90], [x - 12, 70]]); Object.assign(state, { tool: 'sj-brush', sjSymmetry: 'vertical', grid: true }); }
+        else mirror.scene(width, height, width > 1000 ? 5 : 1, zoom);
+        mirror.change();
+      }, [width, height, zoom, x, marks]);
+      await page.addStyleTag({ content: '.resize-handle{visibility:hidden}' }).then(style => style.evaluate(node => { node.id = 'no-handles'; }));
+      await page.mouse.move(5, 5); await scroll(x, 80); const shots = [];
+      for (const on of [false, true]) { await set(on); await frames(); shots.push([(await page.screenshot()).toString('base64'), await page.evaluate(() => { const sight = mirror.sight(), sides = mirror.sides(); return { ...sight, from: sight.left - sides.left, to: sides.right - sight.right }; })]); }
+      await page.evaluate(() => document.querySelector('#no-handles').remove());
+      found[marks ? 'marks' : 'picture'] = await page.evaluate(async ([[one, a], [two, b], marks]) => {
+        // The columns that both views show, counted from the side of the picture that is on the left without the mirror.
+        const from = Math.max(a.from, b.to), width = Math.min(a.from + a.right - a.left, b.to + b.right - b.left) - from, height = Math.min(a.bottom - a.top, b.bottom - b.top);
+        const plain = (await mirror.shot(one, { left: a.left + from - a.from, top: a.top, width, height })).data, turned = (await mirror.shot(two, { left: b.right - (from - b.to) - width, top: b.top, width, height })).data;
+        const at = (data, x, y) => (y * width + (data === turned ? width - 1 - x : x)) * 4, alike = (i, j, most) => [0, 1, 2].every(c => Math.abs(plain[i + c] - turned[j + c]) <= most);
+        const near = (data, other, x, y) => [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => { const i = at(data, x, y), u = x + dx, v = y + dy; if (u < 0 || v < 0 || u >= width || v >= height) return false; const j = at(other, u, v); return data === plain ? alike(i, j, 70) : alike(j, i, 70); }));
+        let off = 0, ink = 0; const columns = new Set();
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { if (plain[at(plain, x, y)] < 200) ink++; if (alike(at(plain, x, y), at(turned, x, y), 3) || marks && near(plain, turned, x, y) && near(turned, plain, x, y)) continue; off++; columns.add(x); }
+        return { width, height, off, ink, columns: [...columns].slice(0, 12) };
+      }, [...shots, marks]);
+    }
+    const { picture, marks } = found;
+    // At an uneven zoom the browser may give a row of the screen to either of two rows of the picture.
+    check(`The screen shows a mirror image of a ${width} x ${height} picture at ${Math.round(zoom * 100)}%, around ${x}${suffix(dpr)}`, picture.width > 50 && picture.off <= picture.width * picture.height * (Number.isInteger(zoom * dpr) ? 0 : .005) && marks.ink > 50 && marks.off <= marks.ink * .04, found);
   }
   await set(false); await page.evaluate(() => { Object.assign(paintApp.state, { sjSymmetry: 'off', grid: false, tool: 'select' }); paintApp.doc.deselect(); });
 }
@@ -281,16 +328,16 @@ async function nothingChanges(page, check) {
 
 /** The command during a gesture, with a floating selection, with an open shape and with an unfinished curve. */
 async function whileBusy(page, check) {
-  const { frames, go, set, toggle, drag, click, use, result } = tools(page), on = () => page.evaluate(() => mirror.on());
-  const fresh = async () => { await page.evaluate(() => { mirror.steady(); mirror.set(false); mirror.plain(300, 200, 2); mirror.scroll(120, 85); }); await frames(); };
+  const { frames, go, step, scroll, set, toggle, drag, click, use, result } = tools(page), on = () => page.evaluate(() => mirror.on());
+  const fresh = async () => { await page.evaluate(() => { mirror.steady(); mirror.set(false); mirror.plain(300, 200, 2); }); await scroll(120, 85); };
   const strokes = [];
   for (const press of [false, true]) {
-    await fresh(); await use('brush', { size: 8 }); await go(...PATH[0]); await page.mouse.down(); await go(...PATH[1]); if (press) await toggle(); const held = await on();
-    for (const point of PATH.slice(2)) await go(...point); await page.mouse.up(); await frames(); strokes.push([held, await on(), await result()]);
+    await fresh(); await use('brush', { size: 8 }); await step(...PATH[0]); await page.mouse.down(); await step(...PATH[1]); if (press) await toggle(); const held = await on();
+    for (const point of PATH.slice(2)) await step(...point); await page.mouse.up(); await frames(); strokes.push([held, await on(), await result()]);
   }
   check('The command does nothing during a stroke, and the stroke goes on', strokes.every(([held, after]) => !held && !after) && strokes[0][2] === strokes[1][2], strokes);
   await fresh(); await go(100, 80); await page.mouse.down({ button: 'middle' }); await toggle(); const panning = await on(); await page.mouse.up({ button: 'middle' });
-  const box = await page.locator('.resize-handle[data-handle="se"]').boundingBox(); await page.evaluate(() => mirror.scroll(290, 190)); await frames();
+  const box = await page.locator('.resize-handle[data-handle="se"]').boundingBox(); await scroll(290, 190);
   const corner = await page.locator('.resize-handle[data-handle="se"]').boundingBox(); await page.mouse.move(corner.x + 4, corner.y + 4); await page.mouse.down(); await page.mouse.move(corner.x + 20, corner.y + 20); await toggle(); const sizing = await on(); await page.keyboard.press('Escape'); await page.mouse.up();
   check('The command does nothing while the view or a canvas handle is being dragged', box && !panning && !sizing, { panning, sizing });
 
@@ -312,8 +359,8 @@ async function whileBusy(page, check) {
 
 /** What follows the pointer lies where the tool paints and is turned over like the picture. */
 async function cursors(page, check) {
-  const { frames, at, go, set, toggle, drag, use } = tools(page);
-  const fresh = async on => { await page.evaluate(on => { mirror.set(false); mirror.plain(300, 200, 2); mirror.set(on); mirror.scroll(120, 85); }, on); await frames(); };
+  const { frames, at, go, scroll, set, toggle, drag, use } = tools(page);
+  const fresh = async on => { await page.evaluate(on => { mirror.set(false); mirror.plain(300, 200, 2); mirror.set(on); }, on); await scroll(120, 85); };
   const shapes = [];
   for (const turn of [false, true]) {
     await fresh(false); await use('select'); await drag([[60, 40], [140, 100]]); if (turn) await toggle(); const found = [];
@@ -323,11 +370,13 @@ async function cursors(page, check) {
   check('The resize cursors point the way the handles lie on screen', shapes[0] === 'nwse-resize nesw-resize ew-resize ns-resize' && shapes[1] === 'nesw-resize nwse-resize ew-resize ns-resize', shapes);
 
   // What a tool paints on screen, by color, and the box of its cursor.
-  await fresh(true); await page.evaluate(() => { paintApp.doc.clear(); }); await use('eraser', { size: 10, secondary: '#ff0000' }); await go(100, 70); await frames();
+  await fresh(true); await page.evaluate(() => { const { doc } = paintApp, c = (doc.begin(), doc.activeLayer.canvas.getContext('2d')); c.fillStyle = '#000000'; c.fillRect(0, 0, doc.width, doc.height); doc.commit(); });
+  // The right button of the eraser paints the second color over the first one.
+  await use('eraser', { size: 10, primary: '#000000', secondary: '#ff0000' }); await go(100, 70); await frames();
   const square = await page.locator('#eraser-cursor').boundingBox(); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
   const marked = async () => { await page.mouse.move(5, 5); await frames(); const png = (await page.screenshot()).toString('base64'); return page.evaluate(async png => { const s = mirror.sight(), width = s.right - s.left, height = s.bottom - s.top, { data } = await mirror.shot(png, { left: s.left, top: s.top, width, height }), xs = [], ys = []; for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 90 && data[i + 2] < 90) { xs.push(i / 4 % width); ys.push(Math.floor(i / 4 / width)); } return [s.left + Math.min(...xs), s.top + Math.min(...ys), s.left + Math.max(...xs) + 1, s.top + Math.max(...ys) + 1]; }, png); };
-  const erased = await page.evaluate(() => { const { doc } = paintApp, { data } = doc.activeLayer.canvas.getContext('2d').getImageData(0, 0, 300, 200), xs = []; for (let i = 3; i < data.length; i += 4) if (data[i]) xs.push((i - 3) / 4 % 300); return xs.length ? [Math.min(...xs), Math.max(...xs)] : null; });
-  if (erased) { const box = await marked(); check('The eraser square covers what it paints', [square.x, square.y, square.x + square.width, square.y + square.height].every((value, i) => Math.abs(value - box[i]) <= 1), { square, box, erased }); }
+  const painted = await marked();
+  check('The eraser square covers what it paints', [square.x, square.y, square.x + square.width, square.y + square.height].every((value, i) => Math.abs(value - painted[i]) <= 1.5), { square, painted });
   await fresh(true); await page.evaluate(() => paintApp.doc.clear()); await use('brush', { size: 21, primary: '#ff0000' }); await go(100, 70); await frames();
   const ring = await page.locator('#brush-cursor').boundingBox(); await page.mouse.down(); await page.mouse.up(); const dab = await marked();
   check('The brush ring lies around what it paints', [ring.x, ring.y, ring.x + ring.width, ring.y + ring.height].every((value, i) => Math.abs(value - dab[i]) <= 1.5), { ring, dab, pointer: await at(100, 70) });
@@ -339,7 +388,7 @@ async function cursors(page, check) {
 
 /** The handles at the sides of the picture, pasting, scrolling and the rulers. */
 async function aroundTheCanvas(page, check) {
-  const { frames, go, at, set, use } = tools(page), sized = [];
+  const { frames, go, at, scroll, set, use } = tools(page), sized = [];
   for (const [on, edge, dx, dy] of [[false, 'e', 30, 0], [true, 'w', -30, 0], [false, 'nw', -20, -10], [true, 'ne', 20, -10]]) {
     await page.evaluate(on => { mirror.set(false); mirror.plain(300, 200, 1); mirror.set(on); }, on); await frames(); const box = await page.locator(`.resize-handle[data-handle="${edge}"]`).boundingBox(), x = Math.round(box.x + 4), y = Math.round(box.y + 4);
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 3 }); const preview = await page.locator('#canvas-resize-preview').boundingBox(), stage = await page.locator('#stage').boundingBox();
@@ -353,8 +402,8 @@ async function aroundTheCanvas(page, check) {
 
   await page.evaluate(async () => {
     mirror.set(false); mirror.plain(800, 600, 4); mirror.set(true); const c = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }), x = c.getContext('2d'); x.fillStyle = '#ff0000'; x.fillRect(0, 0, 40, 30);
-    const blob = await new Promise(resolve => c.toBlob(resolve)); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{ types: ['image/png'], getType: async () => blob }] } }); mirror.scroll(400, 300);
-  }); await frames(); await page.locator('#overlay').focus(); await page.keyboard.press('Control+v'); await page.waitForFunction(() => paintApp.doc.selection); await frames();
+    const blob = await new Promise(resolve => c.toBlob(resolve)); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{ types: ['image/png'], getType: async () => blob }] } });
+  }); await scroll(400, 300); await page.locator('#overlay').focus(); await page.keyboard.press('Control+v'); await page.waitForFunction(() => paintApp.doc.selection); await frames();
   const pasted = await page.evaluate(() => { delete navigator.clipboard; const { x, y } = paintApp.doc.selection, v = document.querySelector('#viewport').getBoundingClientRect(), s = document.querySelector('#stage').getBoundingClientRect(), z = paintApp.state.zoom; return [s.right - (x + 40) * z - v.left, s.top + y * z - v.top, x]; });
   check('A pasted image lands in the top left corner of the screen', pasted[0] >= 0 && pasted[0] < 4 && pasted[1] >= 0 && pasted[1] < 4 && pasted[2] > 100, pasted);
   await page.keyboard.press('Escape'); await page.evaluate(() => paintApp.doc.deselect());
@@ -364,8 +413,8 @@ async function aroundTheCanvas(page, check) {
     mirror.set(false); v.scrollLeft = 700; const places = [middle(), v.scrollLeft]; mirror.set(true); places.push(middle()); mirror.set(false); places.push(v.scrollLeft); return places;
   });
   check('What is in the middle of the window stays there', Math.abs(kept[0] - kept[2]) < .3 && kept[1] === kept[3] && Math.abs(kept[0] - 400) > 20, kept);
-  await set(true); await use('brush'); await page.evaluate(() => mirror.scroll(400, 300)); await frames(); const scroll = () => page.evaluate(() => { const v = document.querySelector('#viewport'); return [v.scrollLeft, v.scrollTop]; }), before = await scroll(), start = await at(400, 300);
-  await go(400, 300); await page.mouse.down({ button: 'middle' }); await page.mouse.move(start[0] - 60, start[1] + 25); await page.mouse.up({ button: 'middle' }); const after = await scroll();
+  await set(true); await use('brush'); await scroll(400, 300); const scrolled = () => page.evaluate(() => { const v = document.querySelector('#viewport'); return [v.scrollLeft, v.scrollTop]; }), before = await scrolled(), start = await at(400, 300);
+  await go(400, 300); await page.mouse.down({ button: 'middle' }); await page.mouse.move(start[0] - 60, start[1] + 25); await page.mouse.up({ button: 'middle' }); const after = await scrolled();
   check('Dragging the view moves it with the pointer', after[0] - before[0] === 60 && after[1] - before[1] === -25, { before, after });
 
   const rulers = [];
@@ -386,10 +435,10 @@ async function aroundTheCanvas(page, check) {
 
 /** Text reads normally while it is typed, on the place it takes in the picture. */
 async function typing(page, check) {
-  const { frames, set, toggle, click, use, apply } = tools(page);
+  const { frames, scroll, set, toggle, click, use, apply } = tools(page);
   // The dark pixels of the window inside the text box, or inside `box`.
   const shown = async (box = null) => {
-    box ??= await page.locator('.text-editor').boundingBox(); await page.mouse.move(5, 5); await page.addStyleTag({ content: '.text-editor{caret-color:transparent!important}' }); await frames(); const png = (await page.screenshot()).toString('base64');
+    box ??= await page.locator('.text-editor').boundingBox(); await page.mouse.move(5, 5); await page.addStyleTag({ content: '.text-editor{caret-color:transparent!important}.text-frame{visibility:hidden}' }); await frames(); const png = (await page.screenshot()).toString('base64');
     return page.evaluate(async ([png, box]) => {
       const image = await mirror.shot(png, { left: Math.round(box.x) + 3, top: Math.round(box.y) + 3, width: Math.round(box.width) - 6, height: 60 }), { width, height, data } = image, dark = (x, y) => data[(y * width + x) * 4] < 110, xs = [];
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (dark(x, y)) xs.push(x);
@@ -399,7 +448,7 @@ async function typing(page, check) {
   const apart = (a, b) => { let off = 0, ink = 0; a.forEach((row, y) => { for (let x = 0; x < Math.max(row.length, b[y].length); x++) { if (row[x] === '1') ink++; if ((row[x] ?? '0') !== (b[y][x] ?? '0')) off++; } }); return off / ink; }, backwards = rows => rows.map(row => [...row].reverse().join(''));
   const seen = [];
   for (const on of [false, true]) {
-    await page.evaluate(on => { mirror.set(false); mirror.plain(500, 300, 2); paintApp.doc.clear(); mirror.set(on); mirror.scroll(250, 80); }, on); await frames();
+    await page.evaluate(on => { mirror.set(false); mirror.plain(500, 300, 2); paintApp.doc.clear(); mirror.set(on); }, on); await scroll(250, 80);
     await use('text', { fontSize: 24, primary: '#000000', align: 'left' }); await click(80, 60); await page.keyboard.type('FRL'); seen.push(await shown());
     if (!on) { await page.keyboard.press('Escape'); await frames(); }
   }

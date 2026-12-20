@@ -16,7 +16,9 @@ function alignedTo(step, low, high) {
   return best;
 }
 /** A place on screen in CSS pixels, moved to the pixel where the browser starts a canvas that lies there. What the browser says of places is off by a very small part of a pixel. */
-const onPixel = (at, density) => Math.round(at * density + .01) / density;
+const wholePixel = at => Math.round(at + .01), onPixel = (at, density) => wholePixel(at * density) / density;
+// The browser rounds the places it gives, so one on a whole screen pixel can be a little beside it.
+const steady = at => Math.abs(at - Math.round(at)) < .002 ? Math.round(at) : at;
 const covers = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y &&
   inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 
@@ -134,9 +136,15 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
    */
   function across(x) {
     if (!mirrored) return x;
-    const density = globalThis.devicePixelRatio || 1, { left } = stage.getBoundingClientRect(), from = onPixel(left, density);
-    const to = partial && part.scale < 1 ? from + canvasWidth(part.scale) / density : onPixel(left + doc.width * zoom(), density);
-    return (from + to - 2 * left) / zoom() - x;
+    const { scale, left, sum } = sides();
+    return (sum - 2 * left) / scale - x;
+  }
+
+  /** In screen pixels: the left side of the stage, and the sum of the two sides of the picture as the browser shows it. */
+  function sides() {
+    const density = globalThis.devicePixelRatio || 1, scale = zoom() * density, left = steady(stage.getBoundingClientRect().left * density);
+    const from = wholePixel(left), to = partial && part.scale < 1 ? from + canvasWidth(part.scale) : wholePixel(left + doc.width * scale);
+    return { scale, left, sum: from + to };
   }
 
   return {
@@ -152,10 +160,10 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     },
     /** The place in the document that a pointer event is at. */
     point({ clientX, clientY }) {
-      const { left, top } = stage.getBoundingClientRect(), density = globalThis.devicePixelRatio || 1, at = clientX * density;
+      const density = globalThis.devicePixelRatio || 1, { top } = stage.getBoundingClientRect(), { scale, left, sum } = sides(), at = steady(clientX * density);
+      const y = (steady(clientY * density) - steady(top * density)) / scale;
       // A mouse is at a whole screen pixel and gives the left side of it. In a mirror the other side of that pixel takes its place.
-      const turned = mirrored && Math.abs(at - Math.round(at)) < .001 ? 1 / density : 0;
-      return [across((clientX + turned - left) / zoom()), (clientY - top) / zoom()];
+      return [mirrored ? (sum - left - at - (Number.isInteger(at) ? 1 : 0)) / scale : (at - left) / scale, y];
     },
     /** True when the picture canvas holds only part of the picture. */
     get partial() { return partial; },
