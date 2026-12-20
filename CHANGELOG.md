@@ -8,6 +8,7 @@ New SJ Paint tools:
 
 - Quick menu: a round menu at the pointer with favorite brushes, recent colors, zoom and view commands. Set its key or mouse button in Custom shortcuts, or open it from the SJ menu.
 - Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
+- 32 new SJ brushes: webs, fur and curves that join a stroke to its earlier parts, shapes that fill or cut out what you outline, rings and fans on a grid, and cutout stamps.
 - Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
 - Snap shapes can also make an arc, and you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
 - Add colors > Color picker in SJ Palette adds colors by clicking the picture, until Done or Escape.
