@@ -126,11 +126,61 @@
   flex: none;
   padding: 4px 14px;
 }
+/* Suggestions: a row for each harmony, with its colors and a button that adds them. */
+#pal-suggest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px 8px;
+  flex: none;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+#pal-suggest > .pal-line {
+  grid-column: 1 / -1;
+}
+#pal-suggest > .pal-line > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pal-suggest > [role='group'] {
+  display: flex;
+  gap: 5px;
+}
+#sj-palette #pal-suggest button[data-pal] {
+  flex: none;
+  min-height: 26px;
+  padding: 3px 10px;
+}
+#sj-palette #pal-suggest [data-pal='match-close'] {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px;
+}
+#sj-palette #pal-suggest [data-pal='match-close']:hover {
+  background: var(--hover);
+}
+#pal-suggest .pal-swatch {
+  width: 26px;
+  min-width: 0;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid #8887;
+  border-radius: 3px;
+}
+#pal-suggest .pal-swatch:is(:hover, :focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 #pal-count {
   margin-left: auto;
   color: var(--muted);
 }
-#pal-chip {
+#pal-chip,
+#pal-suggest-chip {
   width: 17px;
   height: 17px;
   border-radius: 3px;
@@ -215,6 +265,10 @@
 .pal-row > * {
   height: 38px;
 }
+/* A place without a color, between groups of swatches. */
+.pal-slot {
+  border: 1px dashed #888a;
+}
 #pal-grid button:is(:hover, .chosen) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -228,7 +282,8 @@
   color: var(--bg);
   text-shadow: none;
 }
-#pal-value {
+#pal-value,
+#pal-suggest-color {
   font:
     13px Consolas,
     monospace;
@@ -505,7 +560,7 @@
   padding: 6px;
   gap: 4px;
 }
-#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources, #pal-picking) {
+#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources, #pal-picking, #pal-suggest) {
   display: none;
 }
 #sj-palette[data-side] #pal-footer {

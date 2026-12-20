@@ -1,4 +1,4 @@
-import { hex, moveSwatch, total } from './palette.js';
+import { EMPTY, hex, moveSwatch, slots, swatchName, total } from './palette.js';
 import { keepOrder, sortByColor } from './palette-order.js';
 
 const LIMIT = 200;
@@ -49,8 +49,8 @@ export function arrangeSwatches(host, esc, changed) {
           : '') +
         `<div class="${row.base < 0 ? 'pal-loose' : 'pal-row'}">` +
         Array.from(shown, (v, j) => {
-          const title = (row.labels?.[j] ? row.labels[j] + ' ' : '') + hex(v) + (row.base === j ? ' (original)' : '');
-          return `<span data-at="${i},${j}" role="button" tabindex="${tab}" title="${esc(title)}" aria-label="${esc(title)}" style="background:${hex(v)}">${row.base === j ? '●' : ''}</span>`;
+          const title = (row.labels?.[j] ? row.labels[j] + ' ' : '') + swatchName(v) + (row.base === j ? ' (original)' : '');
+          return `<span data-at="${i},${j}" role="button" tabindex="${tab}" title="${esc(title)}" aria-label="${esc(title)}" ${v === EMPTY ? 'class="pal-slot"' : `style="background:${hex(v)}"`}>${row.base === j ? '●' : ''}</span>`;
         }).join('') +
         '</div></div>';
     });
@@ -58,9 +58,9 @@ export function arrangeSwatches(host, esc, changed) {
     box.innerHTML = html;
     count.textContent = size.toLocaleString() + (size === 1 ? ' color' : ' colors');
     hint.textContent =
-      (size > LIMIT ? 'Showing the first ' + LIMIT + ' colors. ' : '') +
-      (size > 1 ? 'Drag a swatch' + (rows.length > 1 ? ' or a row handle' : '') + ' to move it.' : '');
-    host.hidden = !size;
+      (slots(rows) > LIMIT ? 'Showing the first ' + LIMIT + ' colors. ' : '') +
+      (slots(rows) > 1 ? 'Drag a swatch' + (rows.length > 1 ? ' or a row handle' : '') + ' to move it.' : '');
+    host.hidden = !slots(rows);
   }
   function order() {
     rows = menu.value === 'color' ? sortByColor(source) : source;
@@ -103,7 +103,7 @@ export function arrangeSwatches(host, esc, changed) {
     spoken.textContent =
       to.length === 1
         ? `Row ${to[0] + 1} of ${rows.length}`
-        : `${hex(rows[to[0]].colors[to[1]])}, ${to[1] + 1} of ${rows[to[0]].colors.length}` +
+        : `${swatchName(rows[to[0]].colors[to[1]])}, ${to[1] + 1} of ${rows[to[0]].colors.length}` +
           (rows.length > 1 ? `, row ${to[0] + 1} of ${rows.length}` : '');
   }
 
@@ -207,7 +207,7 @@ export function arrangeSwatches(host, esc, changed) {
       ghost.replaceChildren(
         ...Array.from(whole ? whole.colors.subarray(0, 12) : [], v => {
           const chip = document.createElement('i');
-          chip.style.background = hex(v);
+          if (v !== EMPTY) chip.style.background = hex(v);
           return chip;
         })
       );

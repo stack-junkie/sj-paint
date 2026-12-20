@@ -114,7 +114,7 @@ export async function verifySjPixel(page, check) {
     check('Edit returns to the palette builder', await page.locator('[data-pal="sources"]').isVisible());
     await page.locator('[data-pal="sources"]').click();
     const sources = await page.locator('#pal-sources button:visible').allTextContents();
-    check('Add colors groups manual entry, file import, picture extraction and the color picker', sources.join() === 'Enter or paste colors…,Import palette…,From picture…,Color picker', sources);
+    check('Add colors groups manual entry, file import, picture extraction, the color picker and matching colors', sources.join() === 'Enter or paste colors…,Import palette…,From picture…,Color picker,Matching colors', sources);
     await page.locator('[data-pal="sources"]').click();
     const layers = page.locator('.layers-group [data-action="layers"]');
     const opened = !await page.locator('#layers-panel').isVisible();

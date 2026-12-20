@@ -379,6 +379,7 @@ function updateToolState(){
   {const inStrip=sjLayout.visible&&sjLayout.position==='top';$('#sj-shortcuts').hidden=!sjLayout.visible;$('#sj-bar').hidden=!inStrip&&![...document.querySelectorAll('#sj-bar .sj-options')].some(el=>!el.hidden);}
   renderEraserCursor();renderBrushCursor();
   updateCursor();
+  sjPalette.colorChanged();
 }
 const PICKER_CURSOR='copy';
 function updateCursor(){

@@ -1,4 +1,4 @@
-import { lab, loose, removeSwatches, total } from './palette.js';
+import { EMPTY, colorsOf, insertSwatch, lab, loose, removeSwatches, total } from './palette.js';
 
 const hueOf = (a, b) => ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
 
@@ -48,10 +48,20 @@ function ranked(count, key) {
 }
 
 function sortFamily(row) {
-  const keys = ranked(row.colors.length, i => [0, lab(row.colors[i])[0]]);
-  const from = Array.from(keys, key => key % 2 ** 24);
-  const marks = Array.from(row.colors, measure);
-  const lead = row.base >= 0 ? marks[row.base] : marks.reduce((a, b) => (b.gray || (!a.gray && a.strength >= b.strength) ? a : b));
+  const colors = colorsOf(row);
+  if (!colors.length) return { order: -1, row };
+  const from = [];
+  for (let start = 0; start < row.colors.length; start++) {
+    let end = row.colors.indexOf(EMPTY, start);
+    if (end < 0) end = row.colors.length;
+    for (const key of ranked(end - start, i => [0, lab(row.colors[start + i])[0]])) from.push(start + (key % 2 ** 24));
+    if (end < row.colors.length) from.push(end);
+    start = end;
+  }
+  const lead =
+    row.base >= 0
+      ? measure(row.colors[row.base])
+      : Array.from(colors, measure).reduce((a, b) => (b.gray || (!a.gray && a.strength >= b.strength) ? a : b));
   return {
     order: lead.gray ? -1 : turn(lead.hue),
     row: {
@@ -104,12 +114,45 @@ function sortLoose(rows) {
   return result;
 }
 
+const whole = row => row.base >= 0 || row.keepRow;
+
 // Grays, then reds around to pinks. Loose colors become one row per color. Families and kept rows stay whole.
-export function sortByColor(rows) {
-  const whole = row => row.base >= 0 || row.keepRow;
+function sortGroup(rows) {
   return [...sortLoose(rows.filter(row => !whole(row))), ...rows.filter(whole).map(sortFamily)]
     .sort((a, b) => a.order - b.order)
     .map(item => item.row);
+}
+
+// Empty slots keep groups of swatches apart, so each group is sorted on its own and the slots stay between them.
+export function sortByColor(rows) {
+  const result = [];
+  let group = [];
+  const close = () => {
+    result.push(...sortGroup(group));
+    group = [];
+  };
+  for (const row of rows) {
+    if (whole(row)) {
+      group.push(row);
+      continue;
+    }
+    let from = 0;
+    const part = end => {
+      if (from < end) group.push({ ...row, colors: row.colors.subarray(from, end), labels: row.labels?.slice(from, end) });
+      from = end + 1;
+    };
+    row.colors.forEach((v, j) => {
+      if (v !== EMPTY) return;
+      part(j);
+      close();
+      const last = result.at(-1);
+      if (last && !whole(last)) result[result.length - 1] = insertSwatch(last, last.colors.length, EMPTY);
+      else result.push(loose([EMPTY]));
+    });
+    part(row.colors.length);
+  }
+  close();
+  return result;
 }
 
 // Follow a changed set of swatches without losing a custom order. New colors go at the end.
