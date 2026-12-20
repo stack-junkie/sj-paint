@@ -153,6 +153,7 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 - Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
 - In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
 - Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
+- **Order** sets how colors are arranged before they are saved from a picture, a list or an imported palette. **By color** puts grays first, then each color from dark to light. For your own order, drag swatches and row handles, or choose **Custom** and move the focused one with the arrow keys. To reorder a saved palette, choose **Arrange colors…** under **•••**.
 - Palette from picture extracts representative or exact colors from an image or selection. **Detect swatches** finds color blocks and keeps their rows. Review the results before saving.
 
 **Workspace**

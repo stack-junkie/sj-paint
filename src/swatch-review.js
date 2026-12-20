@@ -25,12 +25,12 @@ export function reviewSwatches(source, output, display, fail) {
     map.style.width = Math.min(10000, 38 * width / height) + 'vh';
     map.append(image);
     image.setAttribute('aria-label', 'Source picture');
-    const update = () => {
+    const update = edited => {
       const rows = swatchRows(items, keep.checked);
       const n = total(rows);
       summary.textContent = n ? n + (n === 1 ? ' color' : ' colors') +
         (rows.length > 1 ? ' in ' + rows.length + ' rows' : '') : 'Click the picture to add colors';
-      display(rows, false);
+      display(rows, { picture: true, edited });
     };
     keep.oninput = e => {
       e.stopPropagation();
@@ -58,7 +58,7 @@ export function reviewSwatches(source, output, display, fail) {
           item.excluded = !item.excluded;
           button.setAttribute('aria-pressed', String(!item.excluded));
         }
-        update();
+        update(true);
       };
       map.append(button);
     }
@@ -76,7 +76,7 @@ export function reviewSwatches(source, output, display, fail) {
       const item = { x: u * width, y: v * height, w: size, h: size, color: pack(r, g, b), circle: true, manual: true };
       items.push(item);
       mark(item);
-      update();
+      update(true);
     };
     update();
   }

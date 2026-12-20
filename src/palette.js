@@ -33,8 +33,8 @@ export function parseList(text) {
   return loose(colors, labels);
 }
 
-// Interpolate in OKLab. For tints and shades, retain hue and reduce chroma only at the sRGB boundary.
-function lab(n) {
+// Interpolate in OKLab. Retain hue and reduce chroma to fit sRGB.
+export function lab(n) {
   const [r, g, b] = [16, 8, 0]
     .map(k => ((n >> k) & 255) / 255)
     .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
@@ -72,12 +72,18 @@ function gamut(t, A, B) {
   return best;
 }
 
+// Darker shades lose chroma in step with lightness, like the same color in less light. Lighter ones ease toward white.
+// Colors stop at a dark and a light tint. Near grays run to pure black and white.
 export function shades(original, name, darker, lighter, range) {
   const [L, a, b] = lab(original),
+    gray = Math.hypot(a, b) < 0.02,
+    darkest = Math.min(L, gray ? 0 : 0.15),
+    lightest = Math.max(L, gray ? 1 : 0.97),
     colors = [];
   for (let i = -darker; i <= lighter; i++) {
-    const delta = i < 0 ? (-Math.min(L, range) * -i) / darker : i ? (Math.min(1 - L, range) * i) / lighter : 0;
-    const v = i ? gamut(L + delta, a, b) : original;
+    const l = i < 0 ? L + (Math.min(L - darkest, range) * i) / darker : i ? L + (Math.min(lightest - L, range) * i) / lighter : L;
+    const k = l < L ? l / L : 1 - ((l - L) / (1 - L)) ** 1.5;
+    const v = l === L ? original : gamut(l, a * k, b * k);
     if (v !== colors.at(-1)) colors.push(v);
   }
   return { name: name || hex(original), colors: Uint32Array.from(colors), base: colors.indexOf(original) };
