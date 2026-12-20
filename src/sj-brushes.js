@@ -229,11 +229,16 @@ export function searchBrushes(brushes, text) {
 }
 
 const STORAGE_KEY = 'sj-brushes';
+/**
+ * Blur and smudge brushes from before 0.32.0 could be saved with scatter and size variation, which did nothing for them then. They
+ * have no `added` setting yet, and keep painting without the two.
+ */
+const unscattered = brush => ['blur', 'smudge'].includes(brush.effect) && !Object.hasOwn(brush, 'added') ? { ...brush, scatter: 0, sizeVary: 0 } : brush;
 /** Brushes the user saved from the brush editor. */
 export function loadCustomBrushes(storage = localStorage) {
   try {
     const saved = JSON.parse(storage.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(saved) ? saved.slice(0, 100).filter(brush => brush && /^custom-\d+$/.test(brush.id)).map(brush => normalizeBrush({ ...brush, group: 'Custom' })) : [];
+    return Array.isArray(saved) ? saved.slice(0, 100).filter(brush => brush && /^custom-\d+$/.test(brush.id)).map(brush => normalizeBrush({ ...unscattered(brush), group: 'Custom' })) : [];
   } catch { return []; }
 }
 export function saveCustomBrushes(brushes, storage = localStorage) {

@@ -85,6 +85,17 @@ export async function verifySjGradient(page, check) {
     await page.evaluate(() => paintApp.doc.undo());
     large.undone = JSON.parse(await state())[0].join() === JSON.parse(before)[0].join();
     check('the gradient of a large picture can be canceled while it is drawn, and is one undo step when it is done', large.canceled && large.pressed && large.after.join() === '0,0,255,255' && large.labels.at(-1) === 'Gradient' && large.undone, large);
+    // The right half of the layer is empty and has to stay empty on the screen too, also while the gradient is worked out.
+    const locked = await page.evaluate(async () => {
+      const d = paintApp.doc, shown = document.querySelector('#canvas'), seen = [], turn = () => new Promise(resolve => requestAnimationFrame(resolve));
+      d.addLayer('Half'); d.begin('Fill'); const c = d.paintCanvas.getContext('2d'); c.fillStyle = '#00ff00'; c.fillRect(0, 0, 2950, 5900); d.commit(); d.setLayer(d.activeLayerId, { lockAlpha: true });
+      await turn(); await turn();
+      const { open } = dragLarge(), look = () => { const { width, height } = shown, at = x => [...shown.getContext('2d').getImageData(Math.floor(width * x), Math.floor(height / 2), 1, 1).data]; return [at(.05), at(.9)].join(' '); };
+      while (document.querySelector('.search-progress')) { await turn(); if (document.querySelector('.search-progress')) seen.push(look()); }
+      await turn(); await turn();
+      return { open, seen: [...new Set(seen)], after: look(), empty: d.activeLayer.canvas.getContext('2d').getImageData(5800, 100, 1, 1).data[3] };
+    });
+    check('a large gradient on a layer with Lock alpha shows only where the layer has paint, also while it is worked out', locked.open && locked.seen.length > 0 && locked.empty === 0 && /^2\d\d,0,\d+,255 255,255,255,255$/.test(locked.after) && locked.seen.every(look => look.endsWith(' 255,255,255,255')), locked);
   } finally {
     await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }

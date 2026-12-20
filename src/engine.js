@@ -1119,7 +1119,7 @@ export class PaintDocument extends EventTarget {
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
    * `layerPreview` draws more on one layer with its `paint`, inside its `box`: { left, top, right, bottom }, null when
-   * that is not known.
+   * that is not known. Outside an open edit, `locked` says that Alpha lock counts for it.
    * `drag` is a caller-owned object that keeps the surfaces of one `selectionDrag` from frame to frame. `count` renders
    * only that many of the lowest layers.
    * Without `exact` the result is only good to look at: what there is no memory for stays blank. With it this throws instead.
@@ -1171,7 +1171,8 @@ export class PaintDocument extends EventTarget {
     };
     const selectionOn = layer => includeSelection && this.selection?.layerId === layer.id ? this.selection : null;
     const previewOn = layer => layerPreview?.layerId === layer.id ? layerPreview : null;
-    const temporary = layer => layer && (previewOn(layer) || selectionOn(layer) || this._lockedBase(layer));
+    const lockedBase = layer => this._lockedBase(layer) ?? (layer.lockAlpha && previewOn(layer)?.locked ? layer.canvas : null);
+    const temporary = layer => layer && (previewOn(layer) || selectionOn(layer) || lockedBase(layer));
     /**
      * A scratch surface for a layer. What is drawn on a layer comes out smoothed like on the layer itself only when both are
      * in main memory or both on the graphics card. Drawing the layer takes the scratch surface where the layer is, and it
@@ -1183,7 +1184,7 @@ export class PaintDocument extends EventTarget {
     const scratchFor = layer => {
       const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name], brushed = previewOn(layer)?.box === null, selection = selectionOn(layer);
       if (drag) return drag[own || !temporary(this._clipBase(layer)) ? 'scratch' : 'second'] ??= frameCanvas(width, height);
-      const onCard = toCard && !previewOn(layer) && !this._lockedBase(layer) && (!selection || onWholePixels(selection.transform));
+      const onCard = toCard && !previewOn(layer) && !lockedBase(layer) && (!selection || onWholePixels(selection.transform));
       if (held?.width === width && held.height === height && frameCanvases.has(held) === onCard && (!own || onCard || this._scratchLayer === layer.canvas && this._scratchBrushed === brushed)) return held;
       if (held) held.width = held.height = 0;
       if (own) { this._scratchLayer = layer.canvas; this._scratchBrushed = brushed; }
@@ -1191,7 +1192,7 @@ export class PaintDocument extends EventTarget {
     };
     /** Draw a layer on an empty surface as it is now, with its mask applied. */
     const paintContent = (scratch, layer) => {
-      const selection = selectionOn(layer), preview = previewOn(layer), lockBase = this._lockedBase(layer);
+      const selection = selectionOn(layer), preview = previewOn(layer), lockBase = lockedBase(layer);
       scratch.resetTransform();
       // Clipping a rotated selection changes how its edges are smoothed, so temporary content is drawn whole. Where the
       // canvas holds part of the document, its sides clip the selection already, and a drag may clip it further.

@@ -206,7 +206,7 @@ function drawView({draftOnly=false}={}){
   // A draft there is no memory for must not keep the picture from being drawn.
   const tried=work=>{try{return work();}catch(error){console.error(error);return null;}};
   const draft=tried(openDraft);
-  documentView.draw({layerPreview:draft&&{layerId:doc.activeLayerId,box:draft.box,paint:c=>tried(()=>draft.paint(c))},draftOnly});
+  documentView.draw({layerPreview:draft&&{layerId:doc.activeLayerId,box:draft.box,locked:Boolean(covering),paint:c=>tried(()=>draft.paint(c))},draftOnly});
   documentView.drawOverlay(paintOverlay);
 }
 /** Draw what came into view after a scroll or a resize. Returns true when that was the picture too. */

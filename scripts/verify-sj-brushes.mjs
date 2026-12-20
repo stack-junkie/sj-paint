@@ -62,9 +62,11 @@ export async function verifySjBrushes(page, check) {
         untouched: (() => { const c = document.createElement('canvas').getContext('2d'); const s = createSjStroke(c, plain, { opacity: 0 }); s.move(5, 5); s.end(); return c.getImageData(5, 5, 1, 1).data[3]; })(),
         smoothMax: Math.max(...smooth), lastMove: moves.at(-2), ended: moves.at(-1), passthrough: stabilized(recorder, 0) === recorder,
         symmetry,
-        custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]) };
+        custom: loadCustomBrushes(storage).map(b => [b.id, b.label, b.group, b.tip, b.spacing]),
+        scattered: loadCustomBrushes({ getItem: () => JSON.stringify([{ effect: 'smudge' }, { effect: 'blur' }, { effect: 'smudge', added: 0 }, { effect: 'paint' }].map((b, i) => ({ id: `custom-${i}`, scatter: 100, sizeVary: 50, ...b }))) }).map(b => [b.scatter, b.sizeVary].join('/')).join(' ') };
     });
     check('the SJ brush library has the 219 Legacy SJ brushes in 34 groups, the brushes of the set files, unique ids and complete settings', unit.legacy === 219 && unit.count === 219 + unit.added && unit.unique === unit.count && unit.groups.join() === 'Sketch,Ink,Paint,Airbrush,Clouds,Texture,Effects,Pixel,Stamps,Blend,Weather,Materials,Fabric,Print,Pixel patterns,Foliage,Maps,Trim,Light,Retouch,Thick paint,Oils,Acrylics,Gouache,Watercolor,Ink wash,Pastels,Sponges,Palette knives,Particles,Blenders,Warp,Photo,Sprigs' && unit.kinds.order === unit.groups.join() && unit.normalized, { count: unit.count, groups: unit.groups });
+    check('a blur or smudge brush saved before it could scatter still paints without scatter', unit.scattered === '0/0 0/0 100/50 100/50', unit.scattered);
     const colorChecks = await page.evaluate(async () => {
       const { SJ_BRUSHES, createSjStroke, selectionTip, normalizeBrush } = await import('/src/sj-brushes.js'), { needsPaint } = await import('/src/natural-media.js'), { brushSample } = await import('/scripts/brush-sample.mjs');
       function swatch(brush, color, palette) {

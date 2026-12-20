@@ -11,7 +11,7 @@ New SJ Paint tools:
 - 32 new SJ brushes: webs, fur and curves that join a stroke to its earlier parts, shapes that fill or cut out what you outline, rings and fans on a grid, and cutout stamps.
 - 19 more SJ brushes: two clone brushes with a source spot you pick, and brushes that sharpen, tint, reduce colors, make a mosaic, push whole pixels, smudge with scatter or added color, and paint normal maps. Custom shortcuts can have a key for the clone source.
 - Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
-- Snap shapes can also make an arc, and you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
+- With Snap shapes you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
 - Add colors > Color picker in SJ Palette adds colors by clicking the picture, until Done or Escape.
 - Add colors > Matching colors suggests complementary, analogous and triadic colors for Color 1. Empty slots can separate groups of swatches.
 - Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
