@@ -16,6 +16,10 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - A recovery copy asked for while another is being written starts as soon as that one ends.
 - Drawing after a flip, rotation or skew lands where the pointer is.
 
+## [0.29.1] - Unreleased
+
+- A docked panel fills the dock again when the panel beside it floats or closes. After the divider between them had been dragged, Layers could stay at part of the height with empty space below it.
+
 ## [0.29.0] - 2026-12-18
 
 - The File menu has a Recent entry under Open project. Pointing at it, clicking it, or pressing Enter or the Right arrow opens a list of the nine files opened or saved most recently, newest first. Files with the same name also show their folder. Left arrow or Escape closes the list. Picking a file opens it and asks about unsaved changes first, the same as Open. A file that was moved or deleted shows a message and leaves the list. Recent is disabled until there is a file to list, and the list is kept between sessions.
