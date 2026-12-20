@@ -85,9 +85,10 @@ export function settle({ canvas, context }, options) {
 const SIDE = 512;
 // Chromium mixes a canvas that is drawn whole with other rounding than a part of one. With a spare pixel it is always a part.
 export const SPARE = 1;
-// How many tiles are made and checked at a time on the graphics card. A check takes milliseconds there, for one as for many, so
-// a stroke waits once for this many tiles and not in every frame that reaches a new one.
-const AHEAD = 16;
+// How many tiles are made at a time on the graphics card: at the start of a stroke, and once it needs more than those. A check
+// takes milliseconds there, for one as for many, so a stroke does not wait for one in every frame that reaches a new tile. A
+// short stroke makes few tiles, whatever the size of the picture.
+const FIRST = 4, AHEAD = 16;
 /**
  * A surface the size of `picture` that only exists where something is on it. With `fill(tile)` every tile starts with the
  * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture. `check` says that the
@@ -100,7 +101,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
   function prepare(count) {
     const missing = count - ahead.length, most = columns * Math.ceil(height / SIDE) - tiles.size - ahead.length;
     if (missing <= 0) return;
-    for (const more of new Set([Math.min(most, Math.max(missing, AHEAD)), missing])) {
+    for (const more of new Set([Math.min(most, Math.max(missing, tiles.size ? AHEAD : FIRST)), missing])) {
       const made = blank(more);
       try { refuse(made, { blank: true }); ahead.push(...made); return; } catch (error) { if (more === missing) throw error; }
     }
@@ -135,8 +136,6 @@ export function createTiles(picture, { fill = null, check = false, options = sur
     each,
     /** Take over a box of a canvas that shows the picture from (left, top). */
     take(canvas, box, left = 0, top = 0) {
-      // It can still have to draw what the tiles hold now, and then a write to them takes memory for a copy.
-      if (options) settle({ context: canvas.getContext('2d') }, options);
       each(box, true, (tile, x, y, across, down) => {
         const { context } = tile;
         context.clearRect(x - tile.x, y - tile.y, across, down);
