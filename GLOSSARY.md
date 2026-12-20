@@ -80,6 +80,10 @@ _Avoid_: favorites, shortcuts bar
 A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other. With While held on, the tool is in use only until the key or button is let go.
 _Avoid_: hotkey, key binding
 
+**Quick menu**:
+The **SJ Paint tool** that opens a circle at the pointer with favorite brushes, or recent ones when there is no favorite, recent colors, zoom and view commands. It opens from the **SJ menu** or with a **Custom shortcut**.
+_Avoid_: radial menu, pie menu, popup palette
+
 **Layer mask**:
 A second surface on a layer. Where the mask is painted the layer is hidden, and the layer's own pixels are not changed.
 _Avoid_: alpha mask, stencil

@@ -28,6 +28,7 @@ import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
 import { setupPalette } from './sj-palette.js';
 import { createReferenceWindow, referenceBody } from './reference-window.js';
+import { createQuickMenu, QUICK_BRUSHES } from './quick-menu.js';
 import { createPickerLoupe } from './picker-loupe.js';
 import './reference-window.css';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
@@ -1094,6 +1095,7 @@ const actions={
   'hide-panels':()=>panelsView.toggle(),
   'mirror-view':toggleMirror,
   'swap-color':swapPickedColor,
+  'quick-menu':()=>{if(activePointerId===null&&!canvasResize.candidate&&!reference.busy())quickMenu.open();},
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
   ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
@@ -1200,7 +1202,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','quick-menu','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1254,7 +1256,7 @@ async function startUpdate(){
 const updateCheckOn=()=>localStorage.getItem('sj-update-check')!=='off';
 async function promptForUpdate(found,{startup=false}={}){
   // A slow startup check must not replace an open dialog or interrupt a stroke.
-  if(startup&&(activeDialog||document.querySelector('dialog[open]')||fileOperation||menuAnchor||
+  if(startup&&(activeDialog||document.querySelector('dialog[open]')||fileOperation||menuAnchor||quickMenu.isOpen()||
     activePointerId!==null||textEditor||pendingShape||curve||polygon.length))return;
   const how=found.canInstall?'SJ Paint will download and verify the update, ask about any unsaved drawing, then close, install it and open the new version.':
     found.canDownload?'Download and verify the update now. It is saved in Downloads, and SJ Paint tells you what to do next.':'No verified package is available for this system yet.';
@@ -1424,8 +1426,14 @@ async function executeAction(name,event){
   return actions[name]?.(event);
 }
 // The Brush library popup. Pixel pen is listed with the pixel brushes but stays its own tool.
-const brushLibrary=createBrushLibrary({menu:$('#menu'),brushes:sjBrushes,currentId:()=>state.sjBrush,penActive:()=>state.tool==='pixel-pen',
-  previews:createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color)})});
+const brushPreviews=createBrushPreviews({color:()=>toHex(getComputedStyle($('#menu')).color)});
+const brushLibrary=createBrushLibrary({menu:$('#menu'),brushes:sjBrushes,currentId:()=>state.sjBrush,penActive:()=>state.tool==='pixel-pen',previews:brushPreviews});
+// The quick menu and the Brush library are never open together, so they share the previews.
+const quickMenu=createQuickMenu({previews:brushPreviews,viewport,canvas:overlay,content:()=>({
+  ...brushLibrary.quick(QUICK_BRUSHES),brush:state.tool==='sj-brush'?state.sjBrush:null,colors:preferences.recent(),
+  commands:[{command:'zoom-out',label:'Zoom out',icon:'minus'},{command:'zoom-in',label:'Zoom in',icon:'plus'},{command:'zoom-100',label:'Zoom to 100%',text:'100%'},{command:'fit',label:'Fit to window',icon:'fit'},
+    {command:'mirror-view',label:'Mirror view',icon:'mirror-view',checked:documentView.mirrored},panelsView.hidden()?{command:'hide-panels',label:'Show panels',icon:'show-panels'}:{command:'hide-panels',label:'Hide panels',icon:'hide-panels'},
+    {command:'swap-color',label:COMMAND_TARGETS['command:swap-color'],icon:'swap-color'}]})});
 for (const strip of [$('#sj-quick'), $('#sj-bar-items'), $('.toolbar')]) {
   strip.addEventListener('wheel', e => {
     if (e.ctrlKey || e.shiftKey || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
@@ -1560,11 +1568,11 @@ function recentKeydown(e){
   if((e.key==='Escape'||e.key==='ArrowLeft')&&!sub.hidden){e.preventDefault();closeSubmenu({focus:true});return true;}
   return false;
 }
-function closeMenu(){closeSubmenu();const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
+function closeMenu(){quickMenu.close();closeSubmenu();const menu=$('#menu'),anchor=menuAnchor,restore=menu.contains(document.activeElement);menu.hidden=true;menuAnchor=null;if(anchor){anchor.setAttribute('aria-expanded','false');if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});}}
 void refreshRecent();
 $('#menu').setAttribute('role','menu');
 for(const opener of document.querySelectorAll('[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]')){opener.setAttribute('aria-haspopup',['sj','sj-brushes'].includes(opener.dataset.menu)?'dialog':'menu');opener.setAttribute('aria-controls','menu');opener.setAttribute('aria-expanded','false');}
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#submenu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#submenu,#quick-menu,[data-menu],[data-action="rotate-menu"],[data-action="flip-menu"]'))closeMenu();});
 document.addEventListener('focusin',e=>{
   if($('#menu').hidden)return;
   if(!$('#menu').contains(e.target)&&!$('#submenu').contains(e.target)&&e.target!==menuAnchor)closeMenu();
@@ -1604,7 +1612,7 @@ const targetExists=target=>target.startsWith('command:')?target in COMMAND_TARGE
 /** Run a shortcut. `press` says what a hold waits for: { key } or { button }, and `modifier` for Ctrl or Shift alone. */
 function useShortcut(shortcut,press,repeat=false){
   const row=findShortcut(customShortcuts,shortcut,targetExists);if(!row)return false;
-  if(row.target.startsWith('command:')){if(!repeat){closeMenu();chooseTarget(row.target);}}else if(!row.hold){closeMenu();chooseTarget(row.target);}else if(!repeat)holdTarget(row.target,press);
+  if(row.target.startsWith('command:')){if(!repeat){const opened=row.target==='command:quick-menu'&&quickMenu.isOpen();closeMenu();if(!opened)chooseTarget(row.target);}}else if(!row.hold){closeMenu();chooseTarget(row.target);}else if(!repeat){if(!press.modifier)quickMenu.close();holdTarget(row.target,press);}
   return true;
 }
 const canUseShortcut=()=>!document.querySelector('dialog[open]')&&!textEditor&&!typing(document.activeElement);
@@ -1646,6 +1654,8 @@ document.addEventListener('keydown',safe(async e=>{
   // IME candidate navigation belongs to the composing input, including Escape.
   if(e.isComposing)return;
   if(document.querySelector('dialog[open]'))return;
+  // Keys belong to the open quick menu, so none of them changes the picture behind it. A custom shortcut still runs and closes it.
+  if(quickMenu.isOpen()){if(!quickMenu.keydown(e)){e.preventDefault();useShortcut(keyShortcut(e),{key:keyId(e)},e.repeat);}return;}
   if(recentKeydown(e))return;
   if(e.key==='Escape'&&!$('#menu').hidden){e.preventDefault();closeMenu();return;}
   if(!$('#menu').hidden&&$('#menu').contains(e.target)&&menuAnchor?.dataset.menu==='selection'&&e.key==='Delete'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){

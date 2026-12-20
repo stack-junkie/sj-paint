@@ -121,6 +121,13 @@ export function brushInfo(item, kindOf = brushKind) {
   return { name: item.label, family: kind.family, type: kind.type, guide: brushType(kind.type).guide };
 }
 
+/** The first `max` brushes for the quick menu: the favorites, or the recent brushes when there is no favorite. `source` says which. */
+export function quickBrushes({ brushes, favorites, recent, max }) {
+  const listed = ids => ids.map(id => brushes.find(brush => brush.id === id)).filter(Boolean).slice(0, max);
+  const starred = listed(favorites), used = starred.length ? [] : listed(recent);
+  return { source: starred.length ? 'favorites' : used.length ? 'recent' : 'none', brushes: [...starred, ...used] };
+}
+
 const VIEW_KEY = 'sj-brush-library-view';
 function validView(view) {
   const entry = ENTRY.has(view?.entry) ? view.entry : 'all', type = typeof view?.type === 'string' ? brushType(view.type) : undefined;

@@ -135,6 +135,10 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Turn on **While held** to use the tool only until you let go. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
 
+**Quick menu**
+
+The quick menu is a circle at the pointer with your first eight favorite brushes, recent colors, zoom, **Mirror view**, **Hide panels** and **Swap with the previous color**. With no favorite it shows recent brushes. Set a key or mouse button for **Quick menu** in **Custom shortcuts…**, or open it from **SJ Paint tools**. Right-click a color or hold Shift to set Color 2. It closes on a choice, Escape or a click outside. The arrow keys, Tab and Enter work in it too.
+
 **Drawing defaults and recent colors**
 
 Open **Settings > Drawing defaults** to choose the starting tool, SJ brush, brush and eraser sizes and opacity, colors, tolerance, stabilizer and Pixel pen behavior. Choose **Use current tools and colors** to start from the current drawing setup. Changes apply at the next launch.
