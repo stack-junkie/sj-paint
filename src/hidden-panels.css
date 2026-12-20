@@ -1,0 +1,6 @@
+/* Everything but the canvas, the title bar and the dialogs goes while the panels are hidden. The layout and the sizes stay as they were. */
+body.panels-hidden :is(.menubar, .toolbar, .sj-bar, .contextbar, .sj-side, .tool-rail, .pane-dock, .workspace-pane, #panel-preview, .update-notice, .statusbar) { display: none !important; }
+#show-panels { position: fixed; top: 40px; right: 22px; z-index: 30; width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); opacity: .85; }
+#show-panels[hidden] { display: none; }
+#show-panels:hover, #show-panels:focus-visible { opacity: 1; background: var(--hover); }
+#show-panels:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
