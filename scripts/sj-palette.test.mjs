@@ -2,7 +2,7 @@ import { nearEdge, splitSizes } from '../src/panel-layout.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches } from '../src/palette.js';
+import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches, addColor, addSlot, EMPTY, harmony, HARMONIES, lab, total } from '../src/palette.js';
 import { sortByColor, keepOrder } from '../src/palette-order.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
@@ -297,4 +297,96 @@ test('a custom order survives removed and added swatches', () => {
   assert.deepEqual(fewer.map(row => [...row.colors]), ['0000FF FF0000', 'FFFFFF'].map(listed));
   assert.equal(fewer[1].base, -1);
   assert.deepEqual(keepOrder([], [loose([5])]).map(row => [...row.colors]), [[5]]);
+});
+
+test('a picked color goes to the end of the loose colors, and one the palette has is not added again', () => {
+  const rows = [loose(listed('0000FF FF0000'), ['Sea', 'Rose'])];
+  const first = addColor(rows, 0x00ff00);
+  assert.deepEqual([first.rows.length, ...first.rows[0].colors], [1, ...listed('0000FF FF0000 00FF00')]);
+  assert.deepEqual([first.focus, first.rows[0].labels.slice(0, 2)], [[0, 2], ['Sea', 'Rose']]);
+  assert.deepEqual([...rows[0].colors], listed('0000FF FF0000'));
+  assert.equal(addColor(first.rows, 0xff0000), null);
+  assert.deepEqual(addColor([], 5).focus, [0, 0]);
+});
+
+test('a picked color never joins a shade family, a kept row or a named group', () => {
+  for (const row of [{ ...loose([1, 2]), base: 0 }, { ...loose([1, 2]), keepRow: true }, loose([1, 2], [], 'Moss')]) {
+    const { rows, focus } = addColor([row], 3);
+    assert.equal(rows[0], row);
+    assert.deepEqual([[...rows[1].colors], focus], [[3], [1, 0]]);
+  }
+});
+
+// The hues of CSS Color 4 for oklch(): red 29.23, lime 142.5, blue 264.05, and the ones each harmony asks for.
+test('complementary, analogous and triadic colors have the expected hues at the lightness of the color', () => {
+  const hue = v => ((Math.atan2(lab(v)[2], lab(v)[1]) * 180) / Math.PI + 360) % 360;
+  const wanted = {
+    complementary: { 0xff0000: [209.23], 0x00ff00: [322.5], 0x0000ff: [84.05] },
+    analogous: { 0xff0000: [359.23, 59.23], 0x00ff00: [112.5, 172.5], 0x0000ff: [234.05, 294.05] },
+    triadic: { 0xff0000: [149.23, 269.23], 0x00ff00: [262.5, 22.5], 0x0000ff: [24.05, 144.05] },
+  };
+  assert.deepEqual(HARMONIES.map(({ id }) => id), Object.keys(wanted));
+  for (const { id, turns } of HARMONIES) for (const [value, hues] of Object.entries(wanted[id])) {
+    const found = harmony(Number(value), turns);
+    assert.equal(found.length, hues.length);
+    found.forEach((v, i) => {
+      const off = Math.abs(((hue(v) - hues[i] + 540) % 360) - 180);
+      assert.ok(off < 1.5, `${id} of ${Number(value).toString(16)}: ${v.toString(16)} is ${off} degrees off`);
+      assert.ok(Math.abs(lab(v)[0] - lab(Number(value))[0]) < 0.005, v.toString(16));
+    });
+  }
+});
+
+test('a gray goes with itself', () => {
+  for (let n = 0; n < 256; n++) for (const { turns } of HARMONIES)
+    assert.deepEqual(harmony(n * 0x010101, turns), turns.map(() => n * 0x010101));
+});
+
+const _ = EMPTY;
+test('an empty slot goes after a swatch, is no color and can be moved and deleted like one', () => {
+  const rows = [{ ...loose([1, 2, 3], ['a', 'b', 'c']), base: 2 }, loose([4])];
+  const { rows: added, focus } = addSlot(rows, [0, 1]);
+  assert.deepEqual([[...added[0].colors], focus, added[0].base, added[0].labels], [[1, 2, _, 3], [0, 2], 3, ['a', 'b', '', 'c']]);
+  assert.deepEqual([total(added), [...rows[0].colors]], [4, [1, 2, 3]]);
+  assert.deepEqual([...moveSwatch(added, [0, 2], [0, 0])[0].colors], [_, 1, 2, 3]);
+  assert.deepEqual([...removeSwatches(added, ['0,2'])[0].colors], [1, 2, 3]);
+  assert.deepEqual([...addColor([loose([1, _])], 2).rows[0].colors], [1, _, 2]);
+});
+
+test('adding colors keeps empty slots and never takes one for a duplicate', () => {
+  const rows = appendRows([loose([1, _, 2])], [loose([2, _, 3, _, 4]), loose([1, _])]);
+  assert.deepEqual(rows.map(row => [...row.colors]), [[1, _, 2], [_, 3, _, 4]]);
+});
+
+test('empty slots keep their groups apart when the palette is sorted by color', () => {
+  const marked = text => text.split(' ').map(digits => (digits === '_' ? _ : parseInt(digits, 16)));
+  const rows = [loose(marked('FFFFFF 8D2D48 _ 91BBFF'), ['', 'Ruby', '', '']), loose(marked('000000 0E1A30 240A13 _ _ 00AA00 FF0000'))];
+  const sorted = sortByColor(rows);
+  assert.deepEqual(sorted.map(row => [...row.colors]), ['FFFFFF', '8D2D48 _', '000000', '240A13', '0E1A30 91BBFF _ _', 'FF0000', '00AA00'].map(marked));
+  assert.equal(sorted[1].labels[0], 'Ruby');
+  assert.deepEqual(sortByColor(sorted), sorted);
+  const family = { name: 'Sky', base: 1, colors: Uint32Array.from(marked('91BBFF 3B82F6 _ FFFFFF 0E1A30')) };
+  const [whole, slot, end] = sortByColor([family, loose(marked('_ FF0000'))]);
+  assert.deepEqual([[...whole.colors], whole.base, whole.name], [marked('3B82F6 91BBFF _ 0E1A30 FFFFFF'), 0, 'Sky']);
+  assert.deepEqual([[...slot.colors], [...end.colors]], [[_], [0xff0000]]);
+  assert.deepEqual([...sortByColor([{ ...loose([_, _]), keepRow: true }])[0].colors], [_, _]);
+  assert.deepEqual(keepOrder([loose([2, _, 1])], [loose([1, _, 2])]).map(row => [...row.colors]), [[2, _, 1]]);
+});
+
+test('shades and filled gaps leave empty slots where they are', () => {
+  const row = { ...loose([0, 0x808080, _, 0xffffff]), base: 1 };
+  const filled = expand(row, 1);
+  assert.deepEqual([filled.colors.length, filled.colors[3], filled.colors[4], filled.base], [5, _, 0xffffff, 2]);
+  const rows = [loose([0xb34d65, _, 5])], plan = shadePreview(rows, [[0, 0]])(1, 1, 0.2);
+  assert.deepEqual([...insertShades(rows, [[0, 0]], plan.families).rows[1].colors], [_, 5]);
+});
+
+test('empty slots survive export and import, and palettes without them read as before', async () => {
+  const rows = [{ ...loose([1, _, 2], ['a', '', 'b']), base: 2 }, loose([_])];
+  const back = await read(serializePalette({ name: 'Slots', rows }));
+  assert.deepEqual(back.rows.map(row => [...row.colors]), [[1, _, 2], [_]]);
+  assert.deepEqual([back.rows[0].base, back.rows[0].labels], [2, ['a', '', 'b']]);
+  assert.deepEqual([...(await read('{"name":"Old","rows":[{"name":"","colors":[1,2],"base":-1}]}')).rows[0].colors], [1, 2]);
+  await assert.rejects(read('{"rows":[{"colors":[1,null],"base":1}]}'));
+  await assert.rejects(read('[1,null]'));
 });

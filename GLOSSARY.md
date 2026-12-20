@@ -72,6 +72,14 @@ _Avoid_: pack, collection
 The **SJ Paint tool** that takes the place of a color in Color 1 or Color 2. **SJ brushes** erase with it, with their own tip, texture, size and opacity. Other tools keep using the last color.
 _Avoid_: erase mode, clear color
 
+**Matching colors**:
+The complementary, analogous and triadic colors that the SJ Palette suggests for Color 1. None of them is in the palette until it is added.
+_Avoid_: color harmony, color scheme
+
+**Empty slot**:
+A place without a color in a palette of the SJ Palette. It keeps groups of swatches apart and is not counted as a color.
+_Avoid_: spacer, gap, separator
+
 **Custom brush**:
 An SJ brush made in the brush editor. It has no **Brush family** or **Brush type** and is listed under Custom in the **Brush library**.
 _Avoid_: user brush, saved brush

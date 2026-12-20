@@ -36,11 +36,14 @@ export function createPickerLoupe({ inUse, take }) {
   function end() { pick = null; loupe.hidden = true; }
 
   return {
-    /** Show the loupe. `colorAt(place)` reads a color from what is under the pointer, for as long as the button is held. */
-    start(event, secondary, colorAt) {
+    /**
+     * Show the loupe. `colorAt(place)` reads a color from what is under the pointer, for as long as the button is held.
+     * `use(color)` gets the color instead of Color 1 or Color 2.
+     */
+    start(event, secondary, colorAt, use = color => take(color, secondary)) {
       swatch('.loupe-current').background = inUse(secondary);
       loupe.hidden = false;
-      pick = { secondary, colorAt, size: [loupe.offsetWidth, loupe.offsetHeight] };
+      pick = { use, colorAt, size: [loupe.offsetWidth, loupe.offsetHeight] };
       follow(event);
     },
     move(event) { if (pick) follow(event); },
@@ -50,8 +53,8 @@ export function createPickerLoupe({ inUse, take }) {
     finish(event) {
       if (!pick) return;
       follow(event);
-      const { color, secondary } = pick;
-      end(); take(color, secondary);
+      const { color, use } = pick;
+      end(); use(color);
     },
     /** Hide the loupe and leave the colors as they are. */
     cancel: end,

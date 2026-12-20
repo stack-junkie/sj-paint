@@ -1,3 +1,5 @@
+import { colorsOf } from './palette.js';
+
 // Which colors an SJ brush draws with: the current color, a shade family, the whole palette or a picked set.
 // The options of the select, in order, are paint, family, all and picked.
 export function brushColorMode(mode) {
@@ -32,8 +34,8 @@ export function brushColorMode(mode) {
     },
     /** A list of color lists for the brush to draw with, or null to use the current color. */
     colors(rows, selection) {
-      if (mode.value === 'family' && selection) return [rows[selection[0]].colors];
-      if (mode.value === 'all') return rows.map(r => r.colors);
+      if (mode.value === 'family' && selection) return [colorsOf(rows[selection[0]])];
+      if (mode.value === 'all') return rows.map(colorsOf);
       if (mode.value === 'picked' && picked) return [picked];
       return null;
     },

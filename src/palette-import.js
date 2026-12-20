@@ -1,4 +1,4 @@
-import { color, loose, pack, parseList, total } from './palette.js';
+import { EMPTY, color, loose, pack, parseList, slots } from './palette.js';
 
 const utf8 = new TextDecoder();
 const limit = 64 * 1024 * 1024;
@@ -9,9 +9,11 @@ const name = s =>
   String(s || '')
     .trim()
     .slice(0, 100);
-const values = list => {
+// An empty slot is null in an SJ palette file.
+const values = (list, empty = false) => {
   valid(Array.isArray(list) && list.length);
   return Uint32Array.from(list, v => {
+    if (empty && v === null) return EMPTY;
     if (typeof v === 'number') {
       valid(Number.isInteger(v) && v >= 0 && v <= 0xffffff);
       return v;
@@ -33,9 +35,9 @@ function jsonPalette(data) {
     });
   } else if (Array.isArray(data?.rows)) {
     rows = data.rows.map(r => {
-      const colors = values(r.colors),
+      const colors = values(r.colors, true),
         base = r.base ?? -1;
-      valid(Number.isInteger(base) && base >= -1 && base < colors.length);
+      valid(Number.isInteger(base) && base >= -1 && base < colors.length && colors[base] !== EMPTY);
       return {
         name: name(r.name),
         colors,
@@ -70,7 +72,7 @@ function jsonPalette(data) {
 export function serializePalette(palette) {
   return JSON.stringify(
     { format: 'sj-palette', version: 1, name: palette.name, rows: palette.rows, metadata: palette.metadata },
-    (_, value) => (value instanceof Uint32Array ? Array.from(value) : value)
+    (_, value) => (value instanceof Uint32Array ? Array.from(value, v => (v === EMPTY ? null : v)) : value)
   );
 }
 
@@ -230,7 +232,7 @@ export async function importPalette(file, choose) {
     } else result = { rows: [parseList(text)] };
   }
   valid(
-    total(result.rows) || (result.rows.length === 0 && /\.json$/i.test(source) && result.name),
+    slots(result.rows) || (result.rows.length === 0 && /\.json$/i.test(source) && result.name),
     'This file has no supported colors.'
   );
   return { ...result, source, name: result.name || name(file.name.replace(/\.\w+$/, '')) };
