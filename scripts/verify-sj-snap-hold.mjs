@@ -22,7 +22,13 @@ export async function verifySjSnapHold(page, check) {
   /** Turn the picture over on the screen, or back. */
   const mirror = async on => { await page.evaluate(on => { if (Boolean(window.__over) !== on) { paintApp.actions['mirror-view'](); window.__over = on; } }, on); await frame(); };
   const near = (a, b, off) => a.every((value, i) => Math.abs(value - b[i]) <= off);
-  const snapped = () => page.waitForTimeout(900);
+  /** Wait until the picture is another than `old` and stays so. A slow machine shows an outline first and paints once the hand rests. */
+  const changed = async old => {
+    const end = Date.now() + 8000; let now = await look();
+    while (Date.now() < end) { await page.waitForTimeout(200); const next = await look(); if (next.sum === now.sum && next.sum !== old.sum) return next; now = next; }
+    return now;
+  };
+  const snapped = async () => { await frame(); return changed(await look()); };
   try {
     await start(); let at = await mouse();
     await draw(at); await frame(); const rough = await look();
@@ -33,24 +39,26 @@ export async function verifySjSnapHold(page, check) {
       window.__from = performance.now(); read(performance.now());
     });
     for (let i = 0; i < 24; i++) { await at.by(201, 152, [0, 2, -1, 1, -2][i % 5], [1, -1, 2, 0, -2][i % 5]); await page.waitForTimeout(25); }
-    await page.waitForTimeout(350);
+    // Starting the wait again at each tremble would put the snap half a second after the last one.
+    const trembled = await page.evaluate(() => performance.now() - window.__from); await changed(rough);
     const shown = await page.evaluate(() => { cancelAnimationFrame(window.__reading); return window.__seen.map(({ now, dark }) => ({ after: Math.round(now - window.__from), dark })); }), clean = await look();
-    check('a held box snaps once after about half a second although the hand trembles', clean.sum !== rough.sum && shown.length >= 2 && shown.at(-1).after > 300 && shown.at(-1).after < 900, { shown, rough, clean });
+    check('a held box snaps once after about half a second although the hand trembles', clean.sum !== rough.sum && shown.length >= 2 && shown.at(-1).after > 300 && shown.at(-1).after < trembled + 350, { shown, trembled, rough, clean });
     check('no frame shows the picture without the stroke or with half of it', shown.every(({ dark }) => dark > Math.min(shown[0].dark, shown.at(-1).dark) * .85), shown);
     check('the box lies where the stroke was', near(clean.box, rough.box, 6), { rough, clean });
     for (const [dx, dy] of [[2, 1], [-2, 2], [1, -2], [0, 0]]) { await at.by(201, 152, dx, dy); await frame(); }
     const still = await look();
     check('trembling after the snap leaves the shape alone', still.sum === clean.sum);
     // A few pixels further the shape moves a few pixels. The far corner goes the other way, because the middle stays.
-    await at.to(191, 146); await frame(); const little = await look(); await at.to(150, 122); await frame(); await frame(); const larger = await look();
+    await at.to(191, 146); const little = await changed(clean); await at.to(150, 122); const larger = await changed(little);
     const size = ([a, b, c, d]) => [c - a, d - b], middle = ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2];
     check('the first small move does not jump', near(little.box, clean.box, 10) && little.box[0] < clean.box[0], { clean, little });
-    check('moving outward makes the box larger around its middle, with its corner under the pointer', near(middle(larger.box), middle(clean.box), 3) && near(size(larger.box), [303, 167], 12), { larger });
+    // The tremble decides where exactly the hand took hold, which can turn the box by a degree.
+    check('moving outward makes the box larger around its middle, with its corner under the pointer', near(middle(larger.box), middle(clean.box), 3) && near(size(larger.box), [303, 175], 14), { larger });
     // A quarter turn around the middle (300, 210).
-    await at.to(358, 111); await frame(); await frame(); const turned = await look(), [wide, tall] = size(turned.box);
+    await at.to(358, 111); const turned = await changed(larger), [wide, tall] = size(turned.box);
     check('moving around the middle turns it', Math.abs(wide / tall - 120 / 206) < .12, { turned });
-    await at.to(201, 152); await frame(); await frame();
-    check('moving back gives the same pixels, so nothing is left of the sizes in between', (await look()).sum === clean.sum);
+    await at.to(201, 152);
+    check('moving back gives the same pixels, so nothing is left of the sizes in between', (await changed(turned)).sum === clean.sum);
     await at.to(150, 122); await page.mouse.up(); await frame(); const done = await look();
     check('letting go ends where the hand was, in one step', done.sum === larger.sum && done.steps === rough.steps + 1 && !done.open, { larger, done });
     await page.keyboard.press('Control+z'); await frame(); const undone = await look(); await page.keyboard.press('Control+y'); await frame(); const redone = await look();
@@ -62,45 +70,45 @@ export async function verifySjSnapHold(page, check) {
 
     // A line turns around its start, and its end is under the pointer.
     const slope = [[100, 100], [300, 180]], ends = box => [box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4];
-    await start({ sjBrush: 'fineliner' }); await draw(at, slope); await snapped(); const line = await look(); await at.to(420, 320); await frame(); await frame(); const longer = await look(); await page.mouse.up(); await frame();
+    await start({ sjBrush: 'fineliner' }); await draw(at, slope); const line = await snapped(); await at.to(420, 320); const longer = await changed(line); await page.mouse.up(); await frame();
     check('a line keeps its start and its end follows the pointer', near(ends(line.box), [100, 100, 300, 180], 4) && near(ends(longer.box), [100, 100, 420, 320], 4), { line, longer });
 
     // The pencil and the brushes of Paint follow the hand too. Grainy ones keep their grain, so going back gives the same pixels.
     for (const [tool, size] of [['pencil', 4], ['crayon', 14], ['watercolor', 20]]) {
-      await start({ tool, size }); await draw(at); await frame(); const rough = await look(); await snapped(); const clean = await look();
-      await at.to(150, 122); await page.waitForTimeout(250); const larger = await look(); await at.to(201, 152); await page.waitForTimeout(250); const back = await look(); await page.mouse.up(); await frame(); const done = await look();
+      await start({ tool, size }); await draw(at); await frame(); const rough = await look(); const clean = await changed(rough);
+      await at.to(150, 122); const larger = await changed(clean); await at.to(201, 152); const back = await changed(larger); await page.mouse.up(); await frame(); const done = await look();
       await page.keyboard.press('Control+z'); await frame(); const undone = await look();
       check(`a held box of the ${tool} snaps, resizes and undoes as one step`, clean.sum !== rough.sum && larger.box[0] < clean.box[0] - 30 && back.sum === clean.sum && done.sum === clean.sum && done.steps === rough.steps + 1 && undone.painted === 0, { rough, clean, larger, back, done, undone });
       await draw(at); await snapped(); await page.keyboard.press('Escape'); await frame(); const gone = await look(); await page.mouse.up(); await frame();
       check(`Escape takes a held box of the ${tool} back`, gone.painted === 0 && !gone.open && gone.steps === undone.steps, { gone });
     }
     // A line with a corner turns around its start, and its end is under the pointer.
-    await start({ tool: 'pencil', size: 4 }); await draw(at, [[150, 100], [250, 250], [380, 120]]); await snapped(); const bent = await look(); await at.to(450, 130); await frame(); await frame(); const longerBent = await look(); await page.mouse.up(); await frame();
+    await start({ tool: 'pencil', size: 4 }); await draw(at, [[150, 100], [250, 250], [380, 120]]); const bent = await snapped(); await at.to(450, 130); const longerBent = await changed(bent); await page.mouse.up(); await frame();
     check('a line with a corner keeps its start and its end follows the pointer', near([bent.box[0], bent.box[2]], [148, 382], 5) && near([longerBent.box[0], longerBent.box[2]], [148, 452], 5), { bent, longerBent });
 
     for (const zoom of [.5, 4]) {
       await start({ zoom }, zoom < 1 ? [1200, 800] : [160, 110]); at = await mouse(); const on = zoom < 1 ? corners.map(p => p.map(n => n * 2)) : corners.map(p => p.map(n => n * .3 - 20));
       await draw(at, on.map(([x, y]) => [x, y])); const rough = await look(), [x, y] = on.at(-1);
       for (let i = 0; i < 30; i++) { await at.by(x, y, [0, 2, -1, 1, -2][i % 5], [1, -1, 2, 0, -2][i % 5]); await page.waitForTimeout(25); }
-      const first = await look(); await at.by(x, y, -1, 2); await frame(); const second = await look(); await page.mouse.up(); await frame();
+      const first = await changed(rough); await at.by(x, y, -1, 2); await frame(); const second = await look(); await page.mouse.up(); await frame();
       check(`a trembling hand snaps and leaves the shape alone at ${zoom * 100}% zoom`, first.sum !== rough.sum && second.sum === first.sum, { rough, first, second });
     }
 
     await start({ sjSymmetry: 'vertical', sjStabilizer: 12 }); at = await mouse(); const left = corners.map(([x, y]) => [x - 170, y]);
-    await draw(at, left); await snapped(); const copies = await look(); await page.mouse.up(); await frame();
+    await draw(at, left); const copies = await snapped(); await page.mouse.up(); await frame();
     const same = await page.evaluate(() => { const d = paintApp.doc, { width, height } = d, data = d.paintCanvas.getContext('2d').getImageData(0, 0, width, height).data; let off = 0, painted = 0; for (let y = 0; y < height; y++) for (let x = 0; x < width / 2; x++) { const a = data[(y * width + x) * 4 + 3], b = data[(y * width + width - 1 - x) * 4 + 3]; if (a) painted++; if (Math.abs(a - b) > 60) off++; } return { off, painted }; });
     check('with the stabilizer and symmetry on, the shape snaps where it was drawn and so does its copy', near(copies.box, [26, 146, 573, 274], 8) && same.painted > 1000 && same.off < same.painted * .02, { copies, same });
 
     // With Transparent as its color the brush erases. The rough stroke comes back as paint, and the clean shape is cut out instead.
     await start({ sjBrush: 'fineliner', primaryTransparent: true }); await page.evaluate(() => { const { doc } = paintApp; doc.begin('Ink'); const c = doc.activeLayer.canvas.getContext('2d'); c.fillStyle = '#3060a0'; c.fillRect(0, 0, 600, 420); doc.commit(); }); await frame();
-    await draw(at); await snapped(); await at.to(170, 130); await frame(); await frame();
+    await draw(at); const held = await snapped(); await at.to(170, 130); await changed(held);
     const cut = await page.evaluate(() => { const data = paintApp.doc.paintCanvas.getContext('2d').getImageData(0, 0, 600, 420).data, gaps = { row: 0, column: 0, all: 0 }; for (let i = 3; i < data.length; i += 4) if (data[i] < 128) { const at = i >> 2; gaps.all++; if (Math.floor(at / 600) === 210) gaps.row++; if (at % 600 === 300) gaps.column++; } return gaps; });
     await page.mouse.up(); await frame(); await page.evaluate(() => paintApp.doc.undo()); await frame(); const whole = await look();
     check('a brush that erases cuts out the clean shape only', near([cut.row, cut.column], [16, 16], 2) && cut.all > 5000 && cut.all < 7500 && whole.painted === 600 * 420, { cut, whole: whole.painted });
 
     // The picture turned over on the screen: the pointer and the shape still agree.
     await start({ sjBrush: 'fineliner' }); await mirror(true);
-    at = await mouse(); await draw(at, slope); await snapped(); await at.to(420, 320); await frame(); await frame(); const turnedOver = await look(); await page.mouse.up();
+    at = await mouse(); await draw(at, slope); const over = await snapped(); await at.to(420, 320); const turnedOver = await changed(over); await page.mouse.up();
     await mirror(false);
     check('in a mirrored view the end of a line is under the pointer too', near(ends(turnedOver.box), [180, 100, 500, 320], 4), { turnedOver });
 
@@ -109,19 +117,19 @@ export async function verifySjSnapHold(page, check) {
     for (const force of [.15, .9]) {
       const send = (type, x, y) => pen.send('Input.dispatchMouseEvent', { type, x: area.x + x, y: area.y + y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
       await send('mousePressed', 100, 200); for (let i = 1; i <= 40; i++) { await send('mouseMoved', 100 + i * 8, 200 + i % 3); if (i % 8 === 0) await frame(); }
-      await frame(); const rough = await look(); await snapped(); const clean = await look(); await send('mouseReleased', 420, 201); await frame(); await page.evaluate(() => paintApp.doc.undo()); await frame();
+      await frame(); const rough = await look(); const clean = await changed(rough); await send('mouseReleased', 420, 201); await frame(); await page.evaluate(() => paintApp.doc.undo()); await frame();
       found[force] = { rough: rough.painted, clean: clean.painted, changed: rough.sum !== clean.sum };
     }
     await pen.detach();
     check('a shape is painted with the pressure of the stroke', Object.values(found).every(({ rough, clean, changed }) => changed && Math.abs(clean / rough - 1) < .25) && found[.9].clean > found[.15].clean * 1.5, found);
 
     // A brush that takes long to paint waits for the hand to rest, and an outline follows the hand until then.
-    await start(); at = await mouse(); await draw(at); await snapped();
+    await start(); at = await mouse(); await draw(at); const quick = await snapped();
     await page.evaluate(() => { const c = paintApp.doc.paintCanvas.getContext('2d'), put = c.drawImage; let slept = 0; c.drawImage = function (...args) { const now = performance.now(); if (now - slept > 200) { while (performance.now() - now < 70); slept = performance.now(); } return put.apply(this, args); }; window.__quick = () => { delete c.drawImage; }; });
     const marked = () => page.evaluate(() => { const c = document.querySelector('#overlay'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean); });
-    await at.to(170, 130); await frame(); await page.waitForTimeout(300); const rested = await look();
+    await at.to(170, 130); const rested = await changed(quick);
     const waits = []; for (let i = 1; i <= 8; i++) { await at.to(170 - i * 8, 130 - i * 4); await frame(); waits.push({ sum: (await look()).sum, marked: await marked() }); }
-    await page.waitForTimeout(400); const caught = { sum: (await look()).sum, marked: await marked() }; await page.evaluate(() => window.__quick()); await page.mouse.up(); await frame();
+    const caught = { sum: (await changed(rested)).sum, marked: await marked() }; await page.evaluate(() => window.__quick()); await page.mouse.up(); await frame();
     check('a slow brush shows an outline while the hand moves and paints the shape when it rests', waits.some(({ sum, marked }) => sum === rested.sum && marked) && caught.sum !== rested.sum && !caught.marked && (await look()).sum === caught.sum, { rested, waits, caught });
 
     // Over 33.5 million pixels the stroke keeps its surfaces in main memory.
