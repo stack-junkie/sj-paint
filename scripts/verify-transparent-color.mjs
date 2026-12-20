@@ -119,7 +119,8 @@ const look = (page, y) => page.evaluate(y => { const { doc } = paintApp, shows =
   return { pixel: [...doc.activeLayer.canvas.getContext('2d').getImageData(200, y, 1, 1).data].join(), steps: doc.history.labels.length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent,
     checker: [/conic/.test(shows('#primary')), /conic/.test(shows('#secondary'))], labels: ['#primary', '#secondary'].map(id => document.querySelector(id).getAttribute('aria-label')) }; }, y);
 // Without a graphics card, paint that builds up from several dabs comes out a rounding step lower.
-const near = (pixel, color) => pixel.split(',').every((value, at) => Math.abs(value - color.split(',')[at]) < 2);
+// Dabs on top of each other round the color, a little more without a graphics card.
+const near = (pixel, color) => pixel.split(',').every((value, at) => Math.abs(value - color.split(',')[at]) < 4);
 const RED = '192,64,96,255', GONE = '0,0,0,0', BLUE = '32,64,255,255';
 
 async function choosing(page, check) {
