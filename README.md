@@ -186,7 +186,7 @@ The SJ menu has 78 adjustments and filters. They work on the selection when one 
 
 Click **Before** to sample a color in Replace color or Color to alpha, or to position a distortion with a center control. For fine detail on large images, filters such as Blur and Pixelate offer **Actual pixels**.
 
-**Line art from scan** makes the paper transparent and keeps the lines on a new layer above the scan, which stays as it is. Threshold sets how dark a mark must be to count as a line, Softness how gradually faint marks fade out, and Even out paper how much uneven lighting and shadows are followed. Set Thickest line to the width of the widest line, in pixels. Line color keeps the color of the lines or makes them black.
+**Line art from scan** makes the paper transparent and keeps the lines on a new layer above the scan. The scan keeps its pixels and is hidden unless you clear **Hide the original**, and Undo brings it back together with the removal of the new layer. Threshold sets how dark a mark must be to count as a line, Softness how gradually faint marks fade out, and Even out paper how much uneven lighting and shadows are followed. Set Thickest line to the width of the widest line, in pixels. Line color keeps the color of the lines or makes them black.
 
 ![Gradient map preview on Night Toil](docs/adjustment.png)
 

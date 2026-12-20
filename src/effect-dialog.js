@@ -38,7 +38,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   const params = hasStrength || fx.newLayer ? fx.params : [...fx.params, blend];
   const name = target.selection ? 'selection' : 'active layer';
   const pending = dialog(fx.label, `
-    <p class="fx-target">${fx.description ? esc(fx.description) + ' ' : ''}${fx.newLayer ? 'Adds a layer above the ' + name + '. The ' + name + ' stays as it is.' : 'Changes the ' + name + '.'}${lockAlpha ? ' Alpha is locked.' : ''}${fx.id === 'color-to-alpha' && doc.background !== null ? ' The document background will show through transparent pixels.' : ''}</p>
+    <p class="fx-target">${fx.description ? esc(fx.description) + ' ' : ''}${fx.newLayer ? 'Adds a layer above the ' + name + '. The pixels of the ' + name + ' are not changed.' : 'Changes the ' + name + '.'}${lockAlpha ? ' Alpha is locked.' : ''}${fx.id === 'color-to-alpha' && doc.background !== null ? ' The document background will show through transparent pixels.' : ''}</p>
     <div class="fx-preview">
       <figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure>
       <figure><canvas id="fx-after" width="${pw}" height="${ph}"></canvas><figcaption>After</figcaption></figure>
@@ -47,6 +47,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     <div class="fx-options">
       <button type="button" id="fx-reset">Reset</button>
       ${previous.has(fx.id) ? '<button type="button" id="fx-last">Use last settings</button>' : ''}
+      ${fx.newLayer ? '<label class="fx-check"><input type="checkbox" name="hideOriginal" checked>Hide the original</label>' : ''}
       ${target.selection || fx.newLayer ? '' : '<label class="fx-check"><input type="checkbox" name="copyLayer">Apply to a copy and hide the original</label>'}
     </div>`, 'Apply');
   const form = document.querySelector('#dialog form');
@@ -197,11 +198,11 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (!painted || busy) return;
-    const values = read(), asCopy = field('copyLayer')?.checked;
+    const values = read(), asCopy = field('copyLayer')?.checked, hideOriginal = field('hideOriginal')?.checked;
     const settings = { values, mix: values.effectMix ?? 100, mask: target.mask, lockAlpha };
     function commit(image, known) {
       if (!form.isConnected || !form.closest('dialog[open]')) return;
-      if (fx.newLayer) doc.addLayerFromImage(target, fx.label, image);
+      if (fx.newLayer) doc.addLayerFromImage(target, fx.label, image, { hideOriginal });
       else doc.applyEffect(target, fx.label, image, asCopy, known);
       previous.set(fx.id, values);
       finish(event);

@@ -1553,10 +1553,10 @@ export class PaintDocument extends EventTarget {
     }, { selection: Boolean(selected), paint: !selected });
   }
   /**
-   * Add a layer above the active one, as one edit. The active layer stays as it is. `target` is what `captureEditTarget` gave
-   * when the filter opened. `source` is the pixels of the layer: an ImageData, or a canvas from `createLayerCanvas` that then belongs to the document.
+   * Add a layer above the active one, as one edit. The active layer keeps its pixels and settings. `target` is what `captureEditTarget` gave
+   * when the filter opened. With `hideOriginal` the active layer is hidden in the same edit. `source` is the pixels of the layer: an ImageData, or a canvas from `createLayerCanvas` that then belongs to the document.
    */
-  addLayerFromImage(target, label, source) {
+  addLayerFromImage(target, label, source, { hideOriginal = false } = {}) {
     if (!this.matchesEditTarget(target) || this._transaction || this.maskEditing || !this.layerShown(this.activeLayer))
       throw new Error('The drawing changed. Reopen the filter to update its preview.');
     if (this.selection) throw new Error('Finish the selection before adding a layer.');
@@ -1568,6 +1568,7 @@ export class PaintDocument extends EventTarget {
       const below = this.activeLayer, canvas = source instanceof ImageData ? createLayerCanvas(this.width, this.height) : source;
       if (source instanceof ImageData) context(canvas).putImageData(source, 0, 0);
       const layer = { id: id(), name: `${below.name} (${label})`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: below.group ?? null, mask: null, canvas };
+      if (hideOriginal) below.visible = false;
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
       return layer;

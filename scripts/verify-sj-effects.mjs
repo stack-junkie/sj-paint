@@ -155,20 +155,33 @@ export async function verifySjEffects(page, check) {
       const labels = [...form.querySelectorAll('.fx-controls label')].map(l => l.textContent.trim());
       const afterData = () => document.querySelector('#fx-after').getContext('2d').getImageData(0, 0, 120, 80).data;
       const paperPreview = afterData()[(10 * 120 + 100) * 4 + 3], linePreview = afterData()[(39 * 120 + 100) * 4 + 3];
+      const hideDefault = form.elements.namedItem('hideOriginal')?.checked;
       form.requestSubmit();
       for (let n = 0; n < 200 && form.closest('dialog[open]'); n++) await new Promise(resolve => setTimeout(resolve, 20));
       await pending;
       const added = d.layers.length === layers + 1, top = d.layers[d.layers.indexOf(scan) + 1], pixels = top?.canvas.getContext('2d').getImageData(0, 0, 120, 80).data;
       const result = { names, labels, paperPreview, linePreview, added, name: top?.name, steps: d._undo.length - steps, scanKept: scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join() === scanPixels,
-        scanShown: scan.visible, active: d.activeLayerId === top?.id, paper: pixels?.[(10 * 120 + 100) * 4 + 3], line: pixels?.[(39 * 120 + 100) * 4 + 3], paperLeft: pixels?.[(10 * 120 + 5) * 4 + 3] };
+        hideDefault, scanHidden: !scan.visible, active: d.activeLayerId === top?.id, paper: pixels?.[(10 * 120 + 100) * 4 + 3], line: pixels?.[(39 * 120 + 100) * 4 + 3], paperLeft: pixels?.[(10 * 120 + 5) * 4 + 3] };
       d.undo();
-      result.undone = d.layers.length === layers && d.activeLayerId === scan.id && scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join() === scanPixels;
+      result.undone = d.layers.length === layers && d.activeLayerId === scan.id && d.layers.find(l => l.id === scan.id).visible && scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join() === scanPixels;
+      d.redo();
+      result.redone = d.layers.length === layers + 1 && !d.layers.find(l => l.id === scan.id).visible && d.activeLayerId === top.id;
+      d.undo();
+      // With the box cleared the scan stays shown.
+      const again = paintApp.actions['fx-line-art'](), form2 = document.querySelector('#dialog[open] form');
+      form2.elements.namedItem('hideOriginal').checked = false;
+      form2.requestSubmit();
+      for (let n = 0; n < 200 && form2.closest('dialog[open]'); n++) await new Promise(resolve => setTimeout(resolve, 20));
+      await again;
+      result.offShown = d.layers.length === layers + 1 && d.layers.find(l => l.id === scan.id).visible;
+      d.undo();
+      result.offUndone = d.layers.length === layers && d.layers.find(l => l.id === scan.id).visible;
       return result;
     });
     check('Line art from scan has threshold, softness, paper and line color controls with a live preview', ['threshold', 'softness', 'even', 'thickest', 'lines'].every(name => art.names.includes(name)) &&
       !art.names.includes('copyLayer') && !art.names.includes('effectMix') && art.paperPreview === 0 && art.linePreview > 200, art);
-    check('Line art adds a layer above the scan with transparent paper, leaves the scan as it was and is one undo step', art.added && art.steps === 1 && art.scanKept && art.scanShown && art.active &&
-      art.paper === 0 && art.paperLeft === 0 && art.line > 200 && art.undone, art);
+    check('Line art adds a layer above the scan with transparent paper, hides the scan by default, keeps its pixels and is one undo step, also with Hide the original cleared', art.added && art.steps === 1 && art.scanKept && art.hideDefault && art.scanHidden && art.active &&
+      art.paper === 0 && art.paperLeft === 0 && art.line > 200 && art.undone && art.redone && art.offShown && art.offUndone, art);
     await page.evaluate(() => { paintApp.doc.selectRect(0, 0, 10, 10); paintApp.actions['fx-line-art'](); });
     await frame();
     check('Line art asks for the selection to be finished first', await page.locator('#dialog[open] .fx-preview').count() === 0 && await page.evaluate(() => paintApp.doc.layers.length === 1));
