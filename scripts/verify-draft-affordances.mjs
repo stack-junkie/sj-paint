@@ -42,7 +42,17 @@ export async function verifyDraftAffordances(page, check) {
       if (tool === 'curve') {
         await move(30, 60); await page.mouse.down(); await move(170, 100); await page.mouse.up();
       } else {
-        await click(30, 30); await click(170, 30); await click(100, 130);
+        await click(30, 30);
+        // Another corner belongs to the open edit, so no layer is copied for it.
+        await page.evaluate(() => {
+          const { drawImage } = CanvasRenderingContext2D.prototype, { canvas } = paintApp.doc.activeLayer, { createElement } = document, made = new Set(); window.__copies = 0;
+          document.createElement = function (...args) { const element = createElement.apply(this, args); if (element instanceof HTMLCanvasElement) made.add(element); return element; };
+          CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) { if (source === canvas && made.has(this.canvas) && this.canvas.width === canvas.width && this.canvas.height === canvas.height) window.__copies++; return drawImage.call(this, source, ...args); };
+          window.__restoreCopies = () => { CanvasRenderingContext2D.prototype.drawImage = drawImage; delete document.createElement; };
+        });
+        await click(170, 30); await click(100, 130);
+        const copies = await page.evaluate(() => { window.__restoreCopies(); const count = window.__copies; delete window.__copies; delete window.__restoreCopies; return count; });
+        check('another corner of a polygon copies no layer', copies === 0, { copies });
       }
       await frame(); const draft = await snapshot();
       check(`${tool} has a visible pending draft without altering saved pixels or history`,

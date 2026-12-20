@@ -537,11 +537,13 @@ const beginPointer=safe(async e=>{
   if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
   if(drawsOutline()){drag={kind:'outline',secondary,erase:state.tool==='lasso-erase',points:[p]};draftChanged();return;}
   if(state.tool==='picker'){drag={kind:'pick'};orCancel(()=>colorPick.start(e,secondary,pictureColors()));return;}
+  // Another corner changes nothing in the document, whose edit has been open since the first one.
+  if(state.tool==='polygon'&&polygon.length){polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
   // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
   orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
 });
 function pressCanvas(e,p,secondary){
-  if(state.tool==='polygon'){if(!polygon.length){doc.deselect();beginDraft('Polygon');}polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
+  if(state.tool==='polygon'){doc.deselect();beginDraft('Polygon');polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
   if(['select','lasso'].includes(state.tool)){

@@ -179,8 +179,8 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     context.drawImage(canvas, x, y, across, down, 0, 0, across, down);
     settle(tile, options);
   } });
-  // The area that was read last. Its pixels are old, so they stay right, and the end of an edit reads them twice.
-  let last;
+  // What was read last, as blocks of the same columns. Those pixels are old, so they stay right, and the end of an edit reads them twice.
+  let last = [];
   /** Put the old pixels on a context that shows the canvas as it is now, with its origin at (left, top) of the canvas. */
   function cover(context, left = 0, top = 0) {
     for (const { canvas: kept, x, y, across, down } of tiles.all()) {
@@ -208,17 +208,28 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     get bytes() { let bytes = 0; for (const tile of tiles.all()) bytes += tile.canvas.width * tile.canvas.height * 4; return bytes; },
     /** The old pixels of an area as ImageData. */
     read(x, y, across, down) {
-      if (last && x >= last.x && y >= last.y && x + across <= last.x + last.data.width && y + down <= last.y + last.data.height) {
-        const { data, width: wide } = last.data, part = new ImageData(across, down);
-        for (let row = 0, from = ((y - last.y) * wide + x - last.x) * 4; row < down; row++, from += wide * 4) part.data.set(data.subarray(from, from + across * 4), row * across * 4);
-        return part;
+      const held = last.filter(block => x >= block.x && x + across <= block.x + block.data.width && y < block.y + block.data.height && block.y < y + down).sort((a, b) => a.y - b.y);
+      if (!held.length) {
+        const block = { x, y, data: readOld(x, y, across, down) };
+        last = last[0]?.x === x && last[0].data.width === across ? [...last, block] : [block];
+        return block.data;
       }
-      last = { x, y, data: readOld(x, y, across, down) };
-      return last.data;
+      const part = new ImageData(across, down), put = ({ x: left, y: top, data }, from, to) => {
+        if (left === x && data.width === across) { part.data.set(data.data.subarray((from - top) * across * 4, (to - top) * across * 4), (from - y) * across * 4); return; }
+        for (let row = from; row < to; row++) { const at = ((row - top) * data.width + x - left) * 4; part.data.set(data.data.subarray(at, at + across * 4), (row - y) * across * 4); }
+      };
+      let row = y;
+      for (const block of held) {
+        const from = Math.max(row, block.y), to = Math.min(y + down, block.y + block.data.height);
+        if (from > row) put({ x, y: row, data: readOld(x, row, across, from - row) }, row, from);
+        if (to > from) { put(block, from, to); row = to; }
+      }
+      if (row < y + down) put({ x, y: row, data: readOld(x, row, across, y + down - row) }, row, y + down);
+      return part;
     },
     /** Put the old pixels back on the canvas. */
     restore() { live.save(); try { resetState(live); cover(live); } finally { live.restore(); } },
-    release() { tiles.release(); last = undefined; },
+    release() { tiles.release(); last = []; },
   };
 }
 
