@@ -69,7 +69,8 @@ export async function verifySjLasso(page, check) {
     check('an outline that crosses itself fills each loop', await pixel(15, 10) === '255,0,0,255' && await pixel(15, 20) === '255,0,0,255' && await pixel(6, 15) === '0,0,0,0', [await pixel(15, 10), await pixel(15, 20), await pixel(6, 15)]);
     await fresh();
     await outline([[40, 20], [70, 5], [70, 40], [40, 36]]);
-    check('an outline that leaves the picture fills only what is on it', await pixel(55, 20) === '255,0,0,255' && await pixel(59, 36) === '255,0,0,255' && await pixel(39, 20) === '0,0,0,0');
+    const past = [await pixel(55, 20), await pixel(59, 36), await pixel(39, 20)];
+    check('an outline that leaves the picture fills only what is on it', same(past, ['255,0,0,255', '255,0,0,255', '0,0,0,0']), past);
     await fresh(); await outline([[-30, -20], [100, -20], [100, 80], [-30, 80]]);
     check('an outline around the whole picture fills all of it', await pixel(0, 0) === '255,0,0,255' && await pixel(59, 39) === '255,0,0,255');
 
