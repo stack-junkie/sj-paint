@@ -1,7 +1,7 @@
 // Real bristles and thick paint. Every hair paints its own line: it has its own shade, picks up color, and runs dry.
 import { paperReader } from './brush-textures.js';
 import { clamp, smooth } from './math.js';
-import { TILE, writePixel } from './media-surface.js';
+import { TILE, erasePixel, writePixel } from './media-surface.js';
 
 const { abs, ceil, cos, exp, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
 /** Slow chance along one hair, 0 to 1. */
@@ -14,7 +14,7 @@ function shaded(color, shade) { return color.map(v => shade > 0 ? v + (1 - v) * 
 // Per pixel: premultiplied color, coverage, height of the paint, and how much of the paper shows, -1 to 1.
 const R = 0, A = 3, HEIGHT = 4, OPEN = 5, FIELDS = 6, RIM = 3;
 
-export function createBristles({ brush, size, opacity, ink, random, map }) {
+export function createBristles({ brush, size, opacity, erase, ink, random, map }) {
   const thick = brush.effect === 'thick', chance = random('hairs'), radius = max(.6, size * brush.tipSize / 200), depth = brush.aspect / 100;
   const count = clamp(round(min(brush.bristles, radius * 2.4)), 3, 160), lane = radius * 2 / count, flow = brush.flow / 100, pickup = brush.pickup / 100, relief = thick ? brush.relief / 100 : 0;
   const run = brush.load >= 100 ? Infinity : size * (brush.load / 100) ** 2 * 40, dry = brush.load === 0, feel = min(1, brush.pressure / 30);
@@ -122,11 +122,11 @@ export function createBristles({ brush, size, opacity, ink, random, map }) {
     }
     return { step };
   }
-  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, touched, shade: createShade({ paper, opacity, relief }) };
+  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, touched, shade: createShade({ paper, opacity, erase, relief }) };
 }
 
 /** The paint over the picture. Thick paint gets light from the upper left, also on ridges that were already there. */
-function createShade({ paper, opacity, relief }) {
+function createShade({ paper, opacity, erase, relief }) {
   const SIDE = TILE + 2, heights = new Float32Array(SIDE * SIDE), removed = new Float64Array(TILE);
   return (tile, left, top, right, bottom, bytes, surface) => {
     const { data, source } = tile, across = right - left, stride = across + 2;
@@ -138,6 +138,7 @@ function createShade({ paper, opacity, relief }) {
         const covered = data[n + A];
         if (covered < .004) continue;
         const part = opacity * (paper ? 1 - removed[x] : 1), alpha = covered * part;
+        if (erase) { erasePixel(bytes, at, alpha); continue; }
         let r = data[n + R] / covered, g = data[n + R + 1] / covered, b = data[n + R + 2] / covered;
         if (relief) {
           const nw = heights[h - stride - 1], se = heights[h + stride + 1], ne = heights[h - stride + 1], sw = heights[h + stride - 1];

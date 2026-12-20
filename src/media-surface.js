@@ -99,6 +99,9 @@ export function createMediaSurface(ctx, fields, kept) {
   return surface;
 }
 
+/** Take a share of the picture's own paint away, from 0 to 1. The color stays. */
+export function erasePixel(bytes, at, share) { bytes[at + 3] *= 1 - share; }
+
 /** Write a color given as premultiplied numbers from 0 to 1. Dividing here, once, keeps see-through edges free of fringes. */
 export function writePixel(bytes, at, r, g, b, a) {
   if (a < .002) { bytes[at] = bytes[at + 1] = bytes[at + 2] = bytes[at + 3] = 0; return; }

@@ -51,7 +51,7 @@ import { createGradientDraft, createGradientStroke, GRADIENT_TYPES } from './sj-
 import { recognizeShape, shapePath } from './sj-snap.js';
 import { createPixelStroke, PIXEL_SCALES, scaledSize } from './sj-pixel.js';
 import { lineFillSteps } from './sj-fill.js';
-import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
+import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, canErase, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { createSprigCursor } from './sprig-cursor.js';
 import { isMedia, placeApplies, settingApplies } from './natural-media.js';
 import { drawMaskOutline, isStraight } from './selection-outline.js';
@@ -65,7 +65,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const label = (s) => SJ_TOOLS.find(t=>t.tool===s)?.label??s.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase());
 const doc = new PaintDocument();
-const state = {tool:'brush',brush:'brush',primary:'#000000',secondary:'#ffffff',size:5,opacity:1,eraserOpacity:1,tolerance:0,zoom:1,outline:'solid',fillStyle:'none',layers:false,history:false,grid:false,rulers:false,statusBar:true,name:'Untitled',format:'png',project:false,transparentSelection:false,font:'Arial',fontSize:24,bold:false,italic:false,underline:false,strikethrough:false,textBackground:false,align:'left',theme:['dark','light'].includes(localStorage.getItem('paint-theme'))?localStorage.getItem('paint-theme'):'system',lastBrushSize:5,eraserSize:8,sjBrush:DEFAULT_SJ_BRUSH,sjStabilizer:0,sjSymmetry:'off',sjSnap:false,pixelPerfect:true,gradientType:'linear',gradientFade:false,fillGap:4,fillExpand:0,fillAllLayers:true,wandMode:'replace',wandContiguous:true,wandAllLayers:false,measurementUnits:'pixels'};
+const state = {tool:'brush',brush:'brush',primary:'#000000',secondary:'#ffffff',primaryTransparent:false,secondaryTransparent:false,size:5,opacity:1,eraserOpacity:1,tolerance:0,zoom:1,outline:'solid',fillStyle:'none',layers:false,history:false,grid:false,rulers:false,statusBar:true,name:'Untitled',format:'png',project:false,transparentSelection:false,font:'Arial',fontSize:24,bold:false,italic:false,underline:false,strikethrough:false,textBackground:false,align:'left',theme:['dark','light'].includes(localStorage.getItem('paint-theme'))?localStorage.getItem('paint-theme'):'system',lastBrushSize:5,eraserSize:8,sjBrush:DEFAULT_SJ_BRUSH,sjStabilizer:0,sjSymmetry:'off',sjSnap:false,pixelPerfect:true,gradientType:'linear',gradientFade:false,fillGap:4,fillExpand:0,fillAllLayers:true,wandMode:'replace',wandContiguous:true,wandAllLayers:false,measurementUnits:'pixels'};
 let drag=null,stroke=null,shapePreview=null,pendingShape=null,curve=null,polygon=[],textEditor=null,raf=0,toastTimer,menuAnchor=null,activePointerId=null,hoverClient=null;
 const colors=['#000000','#7f7f7f','#880015','#ed1c24','#ff7f27','#fff200','#22b14c','#00a2e8','#3f48cc','#a349a4','#ffffff','#c3c3c3','#b97a57','#ffaec9','#ffc90e','#efe4b0','#b5e61d','#99d9ea','#7092be','#c8bfe7'];
 let customColors=[];try{const saved=JSON.parse(localStorage.getItem('paint-colors')||'[]');if(Array.isArray(saved))customColors=saved.filter(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)).slice(0,10);}catch{}
@@ -85,7 +85,7 @@ $('#app').innerHTML=`
     <div class="toolgroup layers-group"><div class="group-content">${btn('layers','Layers','layers','class="large"')}</div><span class="group-label">Layers</span></div>
     <button class="collapse-tools" data-action="collapse" title="Collapse toolbar" aria-label="Collapse toolbar">⌃</button>
   </section>
-  <section class="sj-bar" id="sj-bar" aria-label="SJ Paint tools"><div class="sj-shortcuts" id="sj-shortcuts"><span class="sj-badge" title="SJ Paint tools">SJ</span><div class="sj-items" id="sj-bar-items" role="group" aria-label="SJ Paint tool shortcuts"></div><button type="button" data-action="sj-customize" title="Customize the SJ bar" aria-label="Customize the SJ bar">${icon('sliders',16)}</button></div><div class="sj-options" id="wand-options" role="group" aria-label="Magic wand options" hidden>${[['replace','New selection','sel-new'],['add','Add to selection (Shift)','sel-add'],['subtract','Subtract from selection (Ctrl)','sel-sub']].map(([mode,title,img])=>`<button type="button" data-wand-mode="${mode}" title="${title}" aria-label="${title}">${icon(img,16)}</button>`).join('')}<label title="Select only the connected area"><input type="checkbox" id="wand-contiguous" checked>Contiguous</label><label title="Match colors in the whole picture, not only the active layer"><input type="checkbox" id="wand-all-layers">All layers</label></div><div class="sj-options" id="sj-brush-options" role="group" aria-label="SJ brush options" hidden><button type="button" id="sj-brush-pick" data-menu="sj-brushes" title="Choose an SJ brush"><span id="sj-brush-name"></span><span aria-hidden="true">⌄</span></button><label title="Smooths shaky strokes. The line follows the pointer on a short leash.">Stabilizer<input type="range" id="sj-stabilizer" min="0" max="20" value="0"></label><label title="Paints matching copies of each stroke around the middle of the picture">Symmetry<select id="sj-symmetry">${SYMMETRY_MODES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label><button type="button" data-action="sj-brush-edit" title="Edit brush" aria-label="Edit brush">${icon('pencil',16)}</button></div><div class="sj-options" id="line-fill-options" role="group" aria-label="Line art fill options" hidden><label title="The widest opening in the lines that still holds the fill in">Close gaps<input type="number" id="fill-gap" min="0" max="40" value="4"></label><label title="Spread the fill this many pixels, so it reaches under the lines">Expand<input type="number" id="fill-expand" min="0" max="20" value="0"></label><label title="Read the lines from the whole picture, not only the active layer"><input type="checkbox" id="fill-all-layers" checked>All layers</label></div><div class="sj-options" id="pixel-pen-options" role="group" aria-label="Pixel pen options" hidden><label title="Remove the corner pixel of each step, so lines stay one pixel wide"><input type="checkbox" id="pixel-perfect" checked>Pixel perfect</label></div><div class="sj-options" id="gradient-options" role="group" aria-label="Gradient options" hidden><label>Type<select id="gradient-type">${GRADIENT_TYPES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label><label title="Fade the first color out instead of blending into the second color"><input type="checkbox" id="gradient-fade">Fade to transparent</label></div></section>
+  <section class="sj-bar" id="sj-bar" aria-label="SJ Paint tools"><div class="sj-shortcuts" id="sj-shortcuts"><span class="sj-badge" title="SJ Paint tools">SJ</span><div class="sj-items" id="sj-bar-items" role="group" aria-label="SJ Paint tool shortcuts"></div><button type="button" data-action="sj-customize" title="Customize the SJ bar" aria-label="Customize the SJ bar">${icon('sliders',16)}</button></div><div class="sj-options" id="wand-options" role="group" aria-label="Magic wand options" hidden>${[['replace','New selection','sel-new'],['add','Add to selection (Shift)','sel-add'],['subtract','Subtract from selection (Ctrl)','sel-sub']].map(([mode,title,img])=>`<button type="button" data-wand-mode="${mode}" title="${title}" aria-label="${title}">${icon(img,16)}</button>`).join('')}<label title="Select only the connected area"><input type="checkbox" id="wand-contiguous" checked>Contiguous</label><label title="Match colors in the whole picture, not only the active layer"><input type="checkbox" id="wand-all-layers">All layers</label></div><div class="sj-options" id="sj-brush-options" role="group" aria-label="SJ brush options" hidden><button type="button" id="sj-brush-pick" data-menu="sj-brushes" title="Choose an SJ brush"><span id="sj-brush-name"></span><span aria-hidden="true">⌄</span></button><label title="Smooths shaky strokes. The line follows the pointer on a short leash.">Stabilizer<input type="range" id="sj-stabilizer" min="0" max="20" value="0"></label><label title="Paints matching copies of each stroke around the middle of the picture">Symmetry<select id="sj-symmetry">${SYMMETRY_MODES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label><button type="button" data-action="sj-brush-edit" title="Edit brush" aria-label="Edit brush">${icon('pencil',16)}</button><button type="button" id="transparent-color" data-color="transparent" aria-label="Transparent" aria-pressed="false" title="Transparent, an SJ Paint tool. The brush erases with its own tip and texture. Right-click or Shift+click for Color 2."><span class="sj-badge" aria-hidden="true">SJ</span><span class="transparent-swatch" aria-hidden="true"></span><span class="transparent-name">Transparent</span></button></div><div class="sj-options" id="line-fill-options" role="group" aria-label="Line art fill options" hidden><label title="The widest opening in the lines that still holds the fill in">Close gaps<input type="number" id="fill-gap" min="0" max="40" value="4"></label><label title="Spread the fill this many pixels, so it reaches under the lines">Expand<input type="number" id="fill-expand" min="0" max="20" value="0"></label><label title="Read the lines from the whole picture, not only the active layer"><input type="checkbox" id="fill-all-layers" checked>All layers</label></div><div class="sj-options" id="pixel-pen-options" role="group" aria-label="Pixel pen options" hidden><label title="Remove the corner pixel of each step, so lines stay one pixel wide"><input type="checkbox" id="pixel-perfect" checked>Pixel perfect</label></div><div class="sj-options" id="gradient-options" role="group" aria-label="Gradient options" hidden><label>Type<select id="gradient-type">${GRADIENT_TYPES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label><label title="Fade the first color out instead of blending into the second color"><input type="checkbox" id="gradient-fade">Fade to transparent</label></div></section>
   <div class="contextbar" hidden><span id="tool-label">Brush</span><div id="text-controls" hidden><select id="font" aria-label="Font family">${STANDARD_FONTS.map(name=>`<option>${esc(name)}</option>`).join('')}</select><input id="font-size" type="number" min="6" max="500" step="any" value="24" list="font-size-options" aria-label="Font size"><datalist id="font-size-options">${[8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72,96,128,172,256].map(size=>`<option value="${size}"></option>`).join('')}</datalist><button data-action="bold" title="Bold" aria-label="Bold"><b>B</b></button><button data-action="italic" title="Italic" aria-label="Italic"><i>I</i></button><button data-action="underline" title="Underline" aria-label="Underline"><u>U</u></button><button data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button><div id="text-align" role="group" aria-label="Text alignment">${['left','center','right'].map(align=>`<button type="button" data-text-align="${align}" title="${label(align)} align" aria-label="${label(align)} align">${icon(`align-${align}`,16)}</button>`).join('')}</div><label><input id="text-background" type="checkbox">Background fill</label>${btn('commit-text','Apply text','check')}</div></div>
   <main class="workspace"><aside class="sj-side" id="sj-side" aria-label="SJ Paint tool shortcuts" hidden></aside><aside class="tool-rail" id="tool-rail" aria-label="Tool settings"><label id="size-control" title="Size"><span>Size</span><input id="size" type="range" min="1" max="500" value="5" aria-label="Size" aria-orientation="vertical"><input id="size-number" type="number" min="1" max="500" value="5" aria-label="Size in pixels"></label><label id="opacity-control" title="Opacity"><span>Opacity</span><input id="opacity" type="range" min="1" max="100" value="100" aria-label="Opacity" aria-orientation="vertical"><output id="opacity-value">100%</output></label><label id="tolerance-control" title="Tolerance" hidden><span>Tolerance</span><input id="tolerance" type="range" min="0" max="100" value="0" aria-label="Tolerance" aria-orientation="vertical"><output id="tolerance-value">0%</output></label></aside><div class="viewport" id="viewport"><div id="brush-preview" aria-hidden="true" hidden></div><div class="canvas-stage" id="stage"><canvas id="canvas" aria-label="Drawing canvas"></canvas><canvas id="overlay" aria-label="Drawing interaction surface" tabindex="0"></canvas><div id="canvas-resize-preview" aria-hidden="true" hidden></div>${['nw','n','ne','w','e','sw','s','se'].map(edge=>`<div class="resize-handle" data-handle="${edge}" title="Resize canvas" aria-label="Resize canvas ${edge}"></div>`).join('')}</div></div><aside class="layers-panel" id="layers-panel" hidden><div class="panel-title"><strong>Layers</strong>${btn('layers','Close layers','close')}</div><div class="layer-actions">${btn('add-layer','Add layer','plus')}${btn('duplicate-layer','Duplicate layer','duplicate')}${btn('merge-layer','Merge down','merge')}${btn('rename-layer','Rename layer (F2)','text')}${btn('delete-layer','Delete layer','trash')}</div><div id="layer-list"></div><div class="layer-controls">${btn('layer-up','Move layer up','up')}${btn('layer-down','Move layer down','down')}<label>Opacity <input type="range" min="0" max="100" id="layer-opacity" value="100"></label></div><div class="layer-sj"><span class="sj-badge" title="SJ Paint tools">SJ</span><label>Blend <select id="layer-blend" title="How the layer mixes with the layers below it">${BLEND_MODES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select></label></div><div class="layer-sj layer-flags"><label title="Painting recolors what is on the layer but cannot add to or erase its shape"><input type="checkbox" id="layer-lock">Lock alpha</label><label title="Show this layer only where the layer below it has paint"><input type="checkbox" id="layer-clip">Clip</label>${btn('group-layer','Put this layer in a new group. Move layers up or down into a group to add them.','group')}</div><div class="layer-sj layer-mask" role="group" aria-label="Layer mask"><span class="layer-mask-label">Mask</span>${btn('mask-add','Add mask. With a selection, the mask hides everything outside it.','plus')}${btn('mask-edit','Edit mask: paint to hide, erase to show','mask-edit')}${btn('mask-invert','Invert mask','mask-invert')}${btn('mask-apply','Apply mask to the layer','merge')}${btn('mask-delete','Delete mask','trash')}</div><button class="background-control" data-action="background"><span id="background-swatch"></span><span>Background</span></button></aside><aside class="layers-panel history-panel" id="history-panel" aria-label="History" hidden><div class="panel-title"><strong><span class="sj-badge" title="SJ Paint tools">SJ</span>History</strong>${btn('history','Close history','close')}</div><div id="history-list" role="listbox" aria-label="History steps"></div></aside><aside class="layers-panel reference-panel" id="reference-panel" aria-label="Reference" hidden><div class="panel-title"><strong><span class="sj-badge" title="SJ Paint tools">SJ</span>Reference</strong>${btn('reference','Close reference','close')}</div>${referenceBody({button:(id,title,img)=>btn(id,title,img)})}</aside></main>
   <div class="update-notice" id="update-notice" role="status" hidden><span id="update-text"></span><button type="button" class="accent" data-action="update-download">Download</button><button type="button" data-action="update-dismiss" title="Hide this notice" aria-label="Hide this notice">${icon('close',14)}</button></div>
@@ -133,7 +133,7 @@ function showBrushPreview(){
   const preview=$('#brush-preview'),eraser=state.tool==='eraser',diameter=Math.max(1,state.size*state.zoom);
   const rect=viewport.getBoundingClientRect();
   const trimX=Math.max(0,(diameter-viewport.clientWidth)/2),trimY=Math.max(0,(diameter-viewport.clientHeight)/2);
-  Object.assign(preview.style,{clipPath:`inset(${trimY}px ${trimX}px)`,width:`${diameter}px`,height:`${diameter}px`,borderRadius:eraser?'0':'50%',background:eraser?'#ffffff':state.primary,opacity:String(eraser?state.eraserOpacity:state.opacity),
+  Object.assign(preview.style,{clipPath:`inset(${trimY}px ${trimX}px)`,width:`${diameter}px`,height:`${diameter}px`,borderRadius:eraser?'0':'50%',background:eraser?'#ffffff':swatchFill('primary'),opacity:String(eraser?state.eraserOpacity:state.opacity),
     left:`${rect.left+viewport.clientWidth/2-diameter/2}px`,top:`${rect.top+viewport.clientHeight/2-diameter/2}px`});
   preview.hidden=false;clearTimeout(brushPreviewTimer);brushPreviewTimer=setTimeout(()=>{preview.hidden=true;},900);
 }
@@ -316,7 +316,7 @@ function renderLayers(){
     c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
   if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true});
-  $('#layer-opacity').value=Math.round((doc.activeLayer?.opacity??1)*100);$('#layer-blend').value=doc.activeLayer?.blend??'normal';$('#layer-lock').checked=doc.activeLayer?.lockAlpha===true;$('#layer-clip').checked=doc.activeLayer?.clip===true;{const has=Boolean(doc.activeLayer?.mask);$('[data-action="mask-add"]').disabled=has;for(const id of ['mask-edit','mask-invert','mask-apply','mask-delete'])$(`[data-action="${id}"]`).disabled=!has;const edit=$('[data-action="mask-edit"]');edit.classList.toggle('active',doc.maskEditing);edit.setAttribute('aria-pressed',String(doc.maskEditing));}$('#background-swatch').style.background=doc.background||'repeating-conic-gradient(#bbb 0 25%,white 0 50%) 0 / 8px 8px';
+  $('#layer-opacity').value=Math.round((doc.activeLayer?.opacity??1)*100);$('#layer-blend').value=doc.activeLayer?.blend??'normal';$('#layer-lock').checked=doc.activeLayer?.lockAlpha===true;$('#layer-clip').checked=doc.activeLayer?.clip===true;{const has=Boolean(doc.activeLayer?.mask);$('[data-action="mask-add"]').disabled=has;for(const id of ['mask-edit','mask-invert','mask-apply','mask-delete'])$(`[data-action="${id}"]`).disabled=!has;const edit=$('[data-action="mask-edit"]');edit.classList.toggle('active',doc.maskEditing);edit.setAttribute('aria-pressed',String(doc.maskEditing));}$('#background-swatch').style.background=doc.background||CHECKER;
 }
 let sjLayout=loadSjLayout();
 const collapsedGroups=new Set();
@@ -332,12 +332,40 @@ function renderSjTools(){
   $('#sj-quick').innerHTML=quick.map(sjButton).join('');$('#sj-quick-divider').hidden=!quick.length;
   updateToolState();
 }
+// Transparent makes an SJ brush erase. No other tool has a use for it, so each slot keeps its last color for them and shows the one the
+// tool in use would paint with. The Color picker shows it too, since it changes the slots.
+const CHECKER='repeating-conic-gradient(#bbb 0 25%,white 0 50%) 0 / 8px 8px';
+const colorSlot=secondary=>secondary?'secondary':'primary';
+/** What Color 1 or Color 2 is for an SJ brush: a color or 'transparent'. */
+const chosenColor=slot=>state[`${slot}Transparent`]?'transparent':state[slot];
+const showsTransparent=slot=>state[`${slot}Transparent`]&&['sj-brush','picker'].includes(state.tool);
+const swatchFill=slot=>showsTransparent(slot)?CHECKER:state[slot];
+/** Make a color or 'transparent' Color 1 or Color 2. */
+function chooseColor(slot,color){
+  const transparent=color==='transparent';
+  state[`${slot}Transparent`]=transparent;if(!transparent)state[slot]=color;
+  updateToolState();
+  if(!transparent)return;
+  if(!showsTransparent(slot))toast(`SJ brushes erase with Transparent. Other tools keep using ${state[slot]}.`);
+  else if(state.tool==='sj-brush')warnCannotErase();
+}
+/** Why a stroke of the SJ brush with transparent would erase nothing. */
+function eraseProblem(){
+  const brush=currentSjBrush();
+  if(!canErase(brush))return `${brush.label} cannot erase. Choose a color to use it, or another brush to erase.`;
+  return doc.activeLayer.lockAlpha&&!doc.maskEditing?'Lock alpha is on, so Transparent cannot erase this layer.':'';
+}
+function warnCannotErase(){const problem=eraseProblem();if(problem)toast(problem);return Boolean(problem);}
 function updateToolState(){
   $('#outline').value=state.outline;$('#shape-fill').value=state.fillStyle;
   document.querySelectorAll('[data-tool]').forEach(el=>{const active=el.dataset.tool===state.tool;el.classList.toggle('active',active);el.setAttribute('aria-pressed',String(active));});
   for(const [action,on] of [['sj-snap',state.sjSnap],['history',state.history],['sj-palette',!!$('#sj-palette') && !$('#sj-palette').hidden],['reference',!$('#reference-panel').hidden]])document.querySelectorAll(`#sj-shortcuts [data-action="${action}"],#sj-quick [data-action="${action}"]`).forEach(el=>{el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));});
   $('.brush-selector').classList.toggle('active',BRUSHES.some(b=>b.id===state.tool));
-  $('#primary').style.background=state.primary;$('#secondary').style.background=state.secondary;
+  for(const [slot,name] of [['primary','Color 1'],['secondary','Color 2']]){
+    const button=$(`#${slot}`),title=showsTransparent(slot)?`${name}: transparent`:name;
+    button.style.background=swatchFill(slot);button.title=title;button.setAttribute('aria-label',title);
+  }
+  {const button=$('#transparent-color');button.classList.toggle('active',state.primaryTransparent);button.setAttribute('aria-pressed',String(state.primaryTransparent));}
   for(const [i,button] of customColorSlots.entries()){
     const color=customColors[i];button.style.setProperty('--swatch',color||'transparent');button.title=color||'Add custom color';
     if(color){button.dataset.color=color;delete button.dataset.action;}
@@ -363,7 +391,7 @@ const loadFonts=bindFontPicker($('#font'));
 function setTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();}
 function activateTool(tool){setTool(tool);closeMenu();overlay.focus({preventScroll:true});changed();}
 function chooseTool(tool){held=null;if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand'&&!OUTLINE_TOOLS.includes(tool))doc.deselect();activateTool(tool);}
-function chooseSjBrush(id){held=null;if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
+function chooseSjBrush(id){held=null;if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');if(state.primaryTransparent)warnCannotErase();}
 // A target is the command string of a tool or brush: `tool:<id>` or `sjbrush:<id>`.
 function chooseTarget(target){if(target.startsWith('command:'))void executeAction(target.slice(8));else if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));}
 // A tool in use only while a key or mouse button is down. Taking it up leaves the selection, the open draft and the focus alone,
@@ -405,7 +433,7 @@ function makeStroke(secondary,{steady=true}={}){
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,kept,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
   if(gradient)return createGradientStroke(context,gradient);
   if(state.tool==='pixel-pen')return createPixelStroke(context,{onPaint,kept,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,kept,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,kept,batch:true,palette:sjPalette.brushColors(),secondaryColor:chosenColor(colorSlot(!secondary)),color:chosenColor(colorSlot(secondary)),size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
   return createStroke(context,state.tool,{onPaint,kept,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
@@ -474,6 +502,7 @@ const beginPointer=safe(async e=>{
   if(!doc.activeLayer.visible&&!['select','lasso','zoom','picker'].includes(state.tool)){toast('Show the active layer before drawing.');return;}
   if(curve){curve.controls.push(p);if(curve.controls.length===2)finishPending();else draftChanged();return;}
   if(doc.maskEditing&&(['fill','line-fill','text','gradient'].includes(state.tool)||SHAPES.includes(state.tool))){toast('Mask editing works with the brushes, pencil, pixel pen and eraser. Turn off Edit mask to use this tool.');return;}
+  if(state.tool==='sj-brush'&&state[`${colorSlot(secondary)}Transparent`]&&warnCannotErase())return;
   // These put a selection down themselves, in the same step as their edit.
   if(state.tool==='wand'){await search('Magic wand',doc.selectByColorSteps(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode}));return;}
   if(state.tool==='line-fill'){
@@ -994,7 +1023,7 @@ async function colorDialog(which='primary'){
   const pending=dialog('Edit colors',colorDialogMarkup(state[which]));
   const controls=bindColorInputs($('#dialog form'),{basicColors:colors,customColors});
   let values;try{values=await pending;}finally{controls.dispose();}
-  if(values){state[which]=values.color;preferences.remember(values.color);customColors=[values.color,...controls.customColors.filter(c=>c!==values.color)].slice(0,10);localStorage.setItem('paint-colors',JSON.stringify(customColors));updateToolState();styleText();updatePendingStyle();}
+  if(values){chooseColor(which,values.color);preferences.remember(values.color);customColors=[values.color,...controls.customColors.filter(c=>c!==values.color)].slice(0,10);localStorage.setItem('paint-colors',JSON.stringify(customColors));updateToolState();styleText();updatePendingStyle();}
 }
 async function resizeDialog(){
   commitText();const geometry=doc.getSelectionGeometry(),w=geometry?Math.round(geometry.frameWidth):doc.width,h=geometry?Math.round(geometry.frameHeight):doc.height;
@@ -1010,11 +1039,10 @@ const sjPalette=setupPalette({ui,icon,render,safe});
 // Picking changes Color 1 or Color 2 and nothing in the document, so there is no undo step. `lastPick` is the last pick that changed
 // one of them: which it was, its color before and the one that was picked.
 let lastPick=null;
-const colorSlot=secondary=>secondary?'secondary':'primary';
-const colorPick=createPickerLoupe({inUse:secondary=>state[colorSlot(secondary)],take:(color,secondary)=>{
-  const slot=colorSlot(secondary),before=state[slot];
+const colorPick=createPickerLoupe({inUse:secondary=>swatchFill(colorSlot(secondary)),take:(color,secondary)=>{
+  const slot=colorSlot(secondary),before=chosenColor(slot);
   if(color!==before.toLowerCase())lastPick={slot,before,picked:color};
-  state[slot]=color;preferences.remember(color);updateToolState();
+  chooseColor(slot,color);preferences.remember(color);
 }});
 /** Gives the color of the picture pixel that shows at a place on screen, or of the one closest to it. */
 function pictureColors(){
@@ -1030,7 +1058,7 @@ function swapPickedColor(){
   if(activePointerId!==null||reference.busy())return;
   if(!lastPick){toast('Pick a color from the picture first.');return;}
   const {slot,before,picked}=lastPick;
-  state[slot]=state[slot]===before?picked:before;updateToolState();updatePendingStyle();
+  chooseColor(slot,chosenColor(slot)===before?picked:before);updatePendingStyle();
 }
 // The reference picture is never part of the drawing.
 const reference=createReferenceWindow({panel:$('#reference-panel'),open:()=>openImageFile({allowProjects:true}),isPicker:()=>state.tool==='picker',colorPick,report});
@@ -1100,7 +1128,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   'hide-panels':()=>panelsView.toggle(),
   'mirror-view':toggleMirror,
-  'swap-color':swapPickedColor,
+  'swap-color':swapPickedColor,'transparent-color':()=>chooseColor('primary','transparent'),
   'quick-menu':()=>{if(activePointerId===null&&!canvasResize.candidate&&!reference.busy())quickMenu.open();},
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
@@ -1208,7 +1236,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','quick-menu','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','transparent-color','quick-menu','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1599,7 +1627,7 @@ document.addEventListener('click',safe(async e=>{
   }
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:')||cmd.startsWith('sjbrush:'))chooseTarget(cmd);else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
-  if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
+  if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;chooseColor(colorSlot(e.shiftKey),color);preferences.remember(color);styleText();updatePendingStyle();restoreTextFocus(focus);return;}
   if(t.dataset.groupFold){const id=t.dataset.groupFold;if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);render();return;}
   if(t.dataset.groupVisible||t.dataset.groupRemove||t.dataset.groupRename){
     if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();
@@ -1612,7 +1640,7 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.layerSelect||t.dataset.layer){if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.selectLayer(t.dataset.layerSelect||t.dataset.layer);return;}
   if(t.dataset.action){const a=t.dataset.action,focus=textStyleActions.has(a)?takeTextFocus(t):null;if(!['commit-text','redo'].includes(a)&&!textStyleActions.has(a))commitText();try{await executeAction(a,{...e,currentTarget:t,target:t});}finally{restoreTextFocus(focus);}}
 }));
-document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color],[data-recent]');if(t){e.preventDefault();const focus=takeTextFocus(t);state.secondary=t.dataset.color||t.dataset.recent;preferences.remember(state.secondary);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);}});
+document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-color],[data-recent]');if(t){e.preventDefault();const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;chooseColor('secondary',color);preferences.remember(color);styleText();updatePendingStyle();restoreTextFocus(focus);}});
 // Custom shortcuts switch to a tool or brush. A saved shortcut can name a custom brush that was deleted since.
 const targetExists=target=>target.startsWith('command:')?target in COMMAND_TARGETS:target.startsWith('tool:')?Object.values(preferences.toolGroups).some(items=>items.some(item=>'tool:'+item.id===target)):sjBrushes().some(b=>'sjbrush:'+b.id===target);
 /** Run a shortcut. `press` says what a hold waits for: { key } or { button }, and `modifier` for Ctrl or Shift alone. */
