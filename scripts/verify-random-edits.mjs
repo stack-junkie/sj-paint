@@ -500,14 +500,14 @@ export async function verifyRandomEdits(page, check) {
 }
 
 async function main() {
-  const [{ chromium }, { createServer }, fs, path, { fileURLToPath }] = await Promise.all([import('playwright-core'), import('vite'), import('node:fs/promises'), import('node:path'), import('node:url')]);
+  const [{ launchTestBrowser }, { createServer }, fs, path, { fileURLToPath }] = await Promise.all([import('./test-browser.mjs'), import('vite'), import('node:fs/promises'), import('node:path'), import('node:url')]);
   const args = Object.fromEntries(process.argv.slice(2).map(item => item.split('=')).map(([key, value]) => [key, value ?? '1']));
   const root = fileURLToPath(new URL('../', import.meta.url));
   let size = (args.size ?? '97x61').split('x').map(Number), list = null;
   if (args.replay) { const file = JSON.parse(await fs.readFile(args.replay, 'utf8')); size = file.size; list = file.steps; }
   const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/output/**', '**/release/**', '**/dist/**'] } } });
   await server.listen();
-  const browser = await chromium.launch({ headless: true, ...(process.env.PAINT_CHROME_PATH ? { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+  const browser = await launchTestBrowser();
   try {
     const page = await (await browser.newContext({ viewport: { width: 1364, height: 820 }, deviceScaleFactor: 1 })).newPage();
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`); await page.waitForFunction(() => window.paintApp);

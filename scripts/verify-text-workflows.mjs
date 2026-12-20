@@ -1,4 +1,4 @@
-import { chromium } from 'playwright-core';
+import { launchTestBrowser } from './test-browser.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,8 +15,7 @@ let browser, server;
 try {
   server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/output/**', '**/release/**', '**/dist/**'] } } });
   await server.listen();
-  browser = await chromium.launch({ headless: true, ...(process.env.PAINT_CHROME_PATH ?
-    { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+  browser = await launchTestBrowser();
   for (const name of names) {
     const context = await browser.newContext({ viewport: { width: 1364, height: 820 }, deviceScaleFactor: 1 });
     try {

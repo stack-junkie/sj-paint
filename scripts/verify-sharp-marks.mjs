@@ -3,6 +3,7 @@
 const SIZE = [800, 600];
 // What the view keeps ready beyond the edge of the screen on each side, with room to line up with whole pixels.
 const MARGIN = 256 + 20;
+import { launchTestBrowser } from './test-browser.mjs';
 
 /** Helpers in the page. `row` and `column` read a line of overlay pixels that starts some screen pixels from a place in the picture. */
 function installMarks() {
@@ -46,8 +47,7 @@ export async function verifySharpMarks(page, check) {
     await followsTheScreen(page, check);
     for (const scale of [1.25, 1.5, 2]) {
       // A scale that Playwright sets on a page lays it out in CSS pixels. Started with the scale, the browser does it as on such a display.
-      const browser = await page.context().browser().browserType().launch({ headless: true, args: [`--force-device-scale-factor=${scale}`, '--window-size=1100,860'],
-        ...(process.env.PAINT_CHROME_PATH ? { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+      const browser = await launchTestBrowser([`--force-device-scale-factor=${scale}`, '--window-size=1100,860']);
       try {
         const other = await (await browser.newContext({ viewport: null })).newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.paintApp); await other.waitForTimeout(100);
         await sharpAt(other, check, [1, 2, 8]); await onScreen(other, check);
@@ -256,8 +256,9 @@ async function onScreen(page, check) {
     for (const clip of [{ x: Math.floor(left) - 8, y: Math.floor(top), width: 16, height: 2 }, { x: Math.floor(across), y: Math.floor(above) - 8, width: 2, height: 16 }]) {
       const shot = (await page.screenshot({ clip })).toString('base64');
       const found = await page.evaluate(async png => { const image = new Image(); image.src = `data:image/png;base64,${png}`; await image.decode(); const { width, height } = image, c = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d'); c.drawImage(image, 0, 0); return [...c.getImageData(0, 0, width > height ? width : 1, width > height ? 1 : height).data].filter((_, i) => i % 4 === 0); }, shot);
-      const marked = found.filter(value => value !== 128);
-      if (marked.length !== wide || !marked.every(value => value === 255 || value === 51)) wrong.push({ zoom, x, y, found: found.join() });
+      // Without a graphics card the line and the pixels beside it are rounded by up to 6 shades.
+      const near = shade => value => Math.abs(value - shade) <= 8, marked = found.filter(value => !near(128)(value));
+      if (marked.length !== wide || !marked.every(value => near(255)(value) || near(51)(value))) wrong.push({ zoom, x, y, found: found.join() });
     }
   }
   check(`The frame on screen is as sharp as the overlay on a ${dpr}x display`, !wrong.length, wrong);

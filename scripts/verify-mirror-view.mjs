@@ -1,6 +1,7 @@
 // The mirrored view shows the picture turned over left to right and changes nothing in it. Each tool is used along the same path in
 // the picture in both views and has to leave the same pixels. The places on screen are worked out here from the two sides of the
 // picture as the browser shows them: what is n screen pixels from the left side in one view is n from the right side in the other.
+import { launchTestBrowser } from './test-browser.mjs';
 
 // A picture with more pixels than this is held in part, see stroke-surfaces.js.
 const LARGE = 32 * 1024 * 1024;
@@ -125,8 +126,7 @@ export async function verifyMirrorView(page, check) {
     await aroundTheCanvas(page, check);
     await typing(page, check);
     await theCommand(page, check);
-    const browser = await page.context().browser().browserType().launch({ headless: true, args: ['--force-device-scale-factor=1.5', '--window-size=1100,860'],
-      ...(process.env.PAINT_CHROME_PATH ? { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+    const browser = await launchTestBrowser(['--force-device-scale-factor=1.5', '--window-size=1100,860']);
     try {
       const other = await (await browser.newContext({ viewport: null })).newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.paintApp); await other.waitForTimeout(100);
       await other.evaluate(installMirror, LARGE);
@@ -287,11 +287,11 @@ async function onScreen(page, check, sizes) {
         let off = 0, ink = 0; const columns = new Set();
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { if (plain[at(plain, x, y)] < 200) ink++; if (alike(at(plain, x, y), at(turned, x, y), rounding) || marks && near(plain, turned, x, y) && near(turned, plain, x, y)) continue; off++; columns.add(x); }
         return { width, height, off, ink, columns: [...columns].slice(0, 12) };
-      }, [...shots, marks, Number.isInteger(zoom * dpr) ? 3 : 24]);
+      }, [...shots, marks, zoom >= 3 || zoom * dpr === 1 ? 3 : 24]);
     }
     const { picture, marks } = found;
-    // At an uneven zoom the browser may give a row of the screen to either of two rows of the picture. Without a graphics card it also
-    // rounds the colors it mixes, by up to 24. A view that is one pixel beside its place differs in a fifth of the pixels or more.
+    // At an uneven zoom the browser may give a row of the screen to either of two rows of the picture. Below 300% it
+    // mixes colors, and without a graphics card it rounds those by up to 24. A view that is one pixel beside its place differs in a fifth of the pixels or more.
     check(`The screen shows a mirror image of a ${width} x ${height} picture at ${Math.round(zoom * 100)}%, around ${x}${suffix(dpr)}`, picture.width > 50 && picture.off <= picture.width * picture.height * (Number.isInteger(zoom * dpr) ? 0 : .005) && marks.ink > 50 && marks.off <= marks.ink * .04, found);
   }
   await set(false); await page.evaluate(() => { Object.assign(paintApp.state, { sjSymmetry: 'off', grid: false, tool: 'select' }); paintApp.doc.deselect(); });
