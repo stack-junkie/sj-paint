@@ -1,9 +1,12 @@
+import { PANELS_EVENT } from './hidden-panels.js';
 const storageKey = 'sj-panel-layout';
 const edges = ['left', 'right', 'top', 'bottom'];
 const horizontal = side => side === 'top' || side === 'bottom';
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
 const number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 const rect = el => el.getBoundingClientRect();
+// While the panels are hidden they have no size, so nothing is measured, saved or fitted until they return.
+const concealed = () => document.body.classList.contains('panels-hidden');
 
 export function nearEdge(x, y, bounds) {
   const gaps = [x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y];
@@ -124,6 +127,7 @@ export function panelLayout(palette, state) {
     for (const k of ['left', 'top', 'width', 'height']) el.style[k] = box[k] + 'px';
   }
   function fit() {
+    if (concealed()) return;
     // Reserve canvas space even when opposite edges are occupied.
     const available = workspace.offsetHeight + docks.top.offsetHeight + docks.bottom.offsetHeight;
     for (const side of edges) {
@@ -381,7 +385,7 @@ export function panelLayout(palette, state) {
       button.focus();
     };
     new ResizeObserver(() => {
-      if (!config(p).floating || p.hidden) return;
+      if (!config(p).floating || p.hidden || concealed()) return;
       const r = rect(p),
         box = floatBox(p);
       if (Math.abs(r.width - box.width) < 1 && Math.abs(r.height - box.height) < 1) return;
@@ -393,6 +397,10 @@ export function panelLayout(palette, state) {
   }
   new ResizeObserver(fit).observe(workspace);
   window.addEventListener('resize', fit);
+  document.addEventListener(PANELS_EVENT, event => {
+    if (event.detail.hidden) active?.();
+    else fit();
+  });
   position.onchange = () => place(palette, position.value);
   state.layers = !!data.layersOpen;
   layers.hidden = !state.layers;
