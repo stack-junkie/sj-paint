@@ -545,13 +545,19 @@ const fillOutline=safe(({points,secondary,erase})=>{
   const name=erase?'Lasso erase':'Lasso fill',hex=secondary?state.secondary:state.primary;
   return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]));
 });
+/** Draw a draft that covers all of the layer on it. It stays in view until then. */
+let covering=null;
+const coverLayer=safe(async(name,draft)=>{
+  covering=draft;draftKept=null;
+  try{doc.cancel();await search(name,doc.coverSteps(name,draft.paint));}finally{covering=null;changed();}
+});
 overlay.addEventListener('pointerup',safe(e=>{
   if(e.pointerId!==activePointerId)return;activePointerId=null;
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
   orCancel(()=>{
-  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft)acceptDraft(draft,()=>{});else doc.commit();}
+  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft){drag=null;void coverLayer(label(state.tool),draft);return;}doc.commit();}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
@@ -574,7 +580,7 @@ let draftKept=null;
 function beginDraft(name){draftKept=doc.beginStroke(name,{still:true});}
 /** The shape or text that is not on the layer yet, as `paint(context)` and the `box` around its pixels, null when that is not known. `accepting` leaves out the side of a polygon that follows the pointer. */
 function openDraft({accepting=false}={}){
-  if(stroke?.draft)return stroke.draft;
+  const covers=covering??stroke?.draft;if(covers)return covers;
   const options={...shapeOptions(),display:!accepting};
   const bent=shapePreview&&state.tool==='curve'?createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:options.constrain}):curve;
   if(bent)return {box:curveBox(bent,options),paint:c=>paintCurve(c,bent,options)};
@@ -1655,7 +1661,7 @@ document.addEventListener('keydown',safe(async e=>{
   if(action){e.preventDefault();await executeAction(action);}
 }));
 let leaveAuthorization=null;
-function pendingDrawing(){return Boolean(textEditor?.el.value.trim()||curve||polygon.length||stroke||shapePreview||pendingShape);}
+function pendingDrawing(){return Boolean(textEditor?.el.value.trim()||curve||polygon.length||stroke||covering||shapePreview||pendingShape);}
 window.addEventListener('beforeunload',e=>{
   const approved=leaveAuthorization&&!fileOperation&&!pendingDrawing()&&doc.matchesEditTarget(leaveAuthorization);
   leaveAuthorization=null;

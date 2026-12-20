@@ -4,10 +4,13 @@ import { checkSurfaces, makeSurface } from './stroke-surfaces.js';
 
 export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mirror', 'Reflected']];
 
+/** A shorter drag than this fills nothing. */
+const SHORTEST = .5;
+const dragLength = ([sx, sy], [x, y]) => Math.hypot(x - sx, y - sy);
 /** Fill a canvas, or another picture of this `width` and `height`, with the gradient of a drag from `start` to `end`. */
 function fillGradient(ctx, [sx, sy], [x, y], { width, height }, { from = '#000000', to = '#ffffff', type = 'linear', fade = false, opacity = 1 }) {
-  const length = Math.hypot(x - sx, y - sy), target = fade ? `${from}00` : to;
-  if (length < .5) return;
+  const length = dragLength([sx, sy], [x, y]), target = fade ? `${from}00` : to;
+  if (length < SHORTEST) return;
   const paint = type === 'radial' ? ctx.createRadialGradient(sx, sy, 0, sx, sy, length) : type === 'mirror' ? ctx.createLinearGradient(2 * sx - x, 2 * sy - y, x, y) : ctx.createLinearGradient(sx, sy, x, y);
   if (type === 'mirror') { paint.addColorStop(0, target); paint.addColorStop(.5, from); paint.addColorStop(1, target); }
   else { paint.addColorStop(0, from); paint.addColorStop(1, target); }
@@ -34,7 +37,7 @@ export function createGradientStroke(ctx, options = {}) {
   return strokeSteps({ move, end() {}, release: () => [base] });
 }
 
-/** The same drag on a picture that is too large to repaint on every move. It leaves the picture alone, and `draft` is the fill so far, to show and to accept. */
+/** The same drag on a picture that is too large to repaint on every move. It leaves the picture alone, and `draft` is the fill so far, to show and to accept, or null while there is none. */
 export function createGradientDraft({ width, height }, options = {}) {
   let start, last;
   return {
@@ -42,7 +45,7 @@ export function createGradientDraft({ width, height }, options = {}) {
     end() {},
     get draft() {
       const from = start, to = last;
-      return { box: { left: 0, top: 0, right: width, bottom: height }, paint(context) { context.save(); fillGradient(context, from, to, { width, height }, options); context.restore(); } };
+      return !start || dragLength(from, to) < SHORTEST ? null : { box: { left: 0, top: 0, right: width, bottom: height }, paint(context) { context.save(); fillGradient(context, from, to, { width, height }, options); context.restore(); } };
     },
   };
 }

@@ -85,10 +85,10 @@ export function settle({ canvas, context }, options) {
 const SIDE = 512;
 // Chromium mixes a canvas that is drawn whole with other rounding than a part of one. With a spare pixel it is always a part.
 export const SPARE = 1;
-// How many tiles are made at a time on the graphics card: at the start of a stroke, and once it needs more than those. A check
-// takes milliseconds there, for one as for many, so a stroke does not wait for one in every frame that reaches a new tile. A
-// short stroke makes few tiles, whatever the size of the picture.
-const FIRST = 4, AHEAD = 16;
+// How many tiles are made at a time on the graphics card, and how many a stroke has ready once it needs more than the first
+// ones. A check takes milliseconds there, for one as for many, so the tiles for later are made between the frames. A short
+// stroke makes few tiles, whatever the size of the picture.
+const BATCH = 4, AHEAD = 8;
 /**
  * A surface the size of `picture` that only exists where something is on it. With `fill(tile)` every tile starts with the
  * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture. `check` says that the
@@ -96,15 +96,26 @@ const FIRST = 4, AHEAD = 16;
  */
 export function createTiles(picture, { fill = null, check = false, options = surfaceOptions(picture) } = {}) {
   const { width, height, ownerDocument } = picture, columns = Math.ceil(width / SIDE), tiles = new Map(), ahead = [];
+  let waiting = 0;
   const blank = count => Array.from({ length: count }, () => makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options));
   /** Have `count` tiles ready that are checked, and some for the next time if there is memory for them. */
   function prepare(count) {
     const missing = count - ahead.length, most = columns * Math.ceil(height / SIDE) - tiles.size - ahead.length;
     if (missing <= 0) return;
-    for (const more of new Set([Math.min(most, Math.max(missing, tiles.size ? AHEAD : FIRST)), missing])) {
+    for (const more of new Set([Math.min(most, Math.max(missing, BATCH)), missing])) {
       const made = blank(more);
       try { refuse(made, { blank: true }); ahead.push(...made); return; } catch (error) { if (more === missing) throw error; }
     }
+  }
+  /** Make more tiles for later, a few at a time. Where there is no memory for them, the stroke makes those it needs itself, and fails if it cannot. */
+  function prepareLater() {
+    if (waiting || ahead.length >= AHEAD || tiles.size + ahead.length <= BATCH) return;
+    waiting = setTimeout(() => {
+      waiting = 0;
+      const had = ahead.length;
+      try { prepare(Math.min(AHEAD, had + BATCH)); } catch { return; }
+      if (ahead.length > had) prepareLater();
+    });
   }
   /** Add the tiles that are missing at these places, all of them or none. */
   function add(places) {
@@ -117,6 +128,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
       }
     } catch (error) { for (const [, tile] of made) freeSurface(tile); throw error; }
     for (const [key, tile] of made) tiles.set(key, tile);
+    if (early) prepareLater();
   }
   /** Call `visit(tile, x, y, width, height)` for the part of a box in each tile, in pixels of the picture. `make` adds the tiles that are missing. */
   function each(box, make, visit) {
@@ -148,7 +160,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
     },
     all: () => tiles.values(),
     surfaces: () => [...tiles.values()],
-    release() { for (const tile of [...tiles.values(), ...ahead.splice(0)]) freeSurface(tile); tiles.clear(); },
+    release() { clearTimeout(waiting); for (const tile of [...tiles.values(), ...ahead.splice(0)]) freeSurface(tile); tiles.clear(); },
   };
 }
 
