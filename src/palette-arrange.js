@@ -1,12 +1,28 @@
 import { EMPTY, hex, moveSwatch, slots, swatchName, total } from './palette.js';
-import { keepOrder, sortByColor } from './palette-order.js';
+import { keepOrder } from './palette-order.js';
+import { sortPalette } from './palette-sort.js';
 
 const LIMIT = 200;
+/** The rows cut off after the first 200 swatches, which are all that a preview shows. */
+export function firstRows(rows) {
+  const shown = [];
+  let left = LIMIT;
+  for (const row of rows) {
+    if (!left) break;
+    const colors = row.colors.subarray(0, left);
+    left -= colors.length;
+    shown.push({ ...row, colors });
+  }
+  return shown;
+}
+/** What to say under such a preview. */
+export const firstRowsNote = rows => (slots(rows) > LIMIT ? `Showing the first ${LIMIT} colors. ` : '');
 
 /**
- * The Order menu and the swatch preview under it. `changed(rows)` runs when the order changes.
+ * The Order menu and the swatch preview under it. `changed(rows)` gets the rows in the order on screen each time they
+ * change, and null while a large palette is being sorted.
  * `show(rows, { start, edited })` gives it new colors. `start` is the order to begin with, and `edited` keeps a custom
- * order because the same set only gained or lost some swatches.
+ * order because the same set only gained or lost some swatches. `hide()` also stops the sorting.
  */
 export function arrangeSwatches(host, esc, changed) {
   host.className = 'pal-arrange';
@@ -26,55 +42,66 @@ export function arrangeSwatches(host, esc, changed) {
     rows = [],
     start,
     chosen = 'found',
+    stopSorting,
     drag;
 
   function draw() {
     finish();
     const size = total(rows),
-      custom = menu.value === 'custom';
-    let left = LIMIT,
-      longest = 0,
-      html = '';
-    rows.forEach((row, i) => {
-      if (!left) return;
-      const shown = row.colors.subarray(0, left);
-      left -= shown.length;
-      longest = Math.max(longest, shown.length);
-      const tab = custom ? 0 : -1;
-      html +=
-        `<div class="pal-group" data-row="${i}">` +
-        (row.name ? `<strong>${esc(row.name)}</strong>` : '') +
-        (rows.length > 1
-          ? `<span class="pal-grip" data-grip="${i}" role="button" tabindex="${tab}" title="Drag to move this row" aria-label="${esc('Row ' + (i + 1) + (row.name ? ', ' + row.name : ''))}">⠿</span>`
-          : '') +
-        `<div class="${row.base < 0 ? 'pal-loose' : 'pal-row'}">` +
-        Array.from(shown, (v, j) => {
-          const title = (row.labels?.[j] ? row.labels[j] + ' ' : '') + swatchName(v) + (row.base === j ? ' (original)' : '');
-          return `<span data-at="${i},${j}" role="button" tabindex="${tab}" title="${esc(title)}" aria-label="${esc(title)}" ${v === EMPTY ? 'class="pal-slot"' : `style="background:${hex(v)}"`}>${row.base === j ? '●' : ''}</span>`;
-        }).join('') +
-        '</div></div>';
-    });
-    box.style.setProperty('--columns', Math.max(20, Math.min(26, longest)));
-    box.innerHTML = html;
+      shown = firstRows(rows),
+      tab = menu.value === 'custom' ? 0 : -1;
+    box.style.setProperty('--columns', Math.max(20, ...shown.map(row => Math.min(26, row.colors.length))));
+    box.innerHTML = shown
+      .map(
+        (row, i) =>
+          `<div class="pal-group" data-row="${i}">` +
+          (row.name ? `<strong>${esc(row.name)}</strong>` : '') +
+          (rows.length > 1
+            ? `<span class="pal-grip" data-grip="${i}" role="button" tabindex="${tab}" title="Drag to move this row" aria-label="${esc('Row ' + (i + 1) + (row.name ? ', ' + row.name : ''))}">⠿</span>`
+            : '') +
+          `<div class="${row.base < 0 ? 'pal-loose' : 'pal-row'}">` +
+          Array.from(row.colors, (v, j) => {
+            const title = (row.labels?.[j] ? row.labels[j] + ' ' : '') + swatchName(v) + (row.base === j ? ' (original)' : '');
+            return `<span data-at="${i},${j}" role="button" tabindex="${tab}" title="${esc(title)}" aria-label="${esc(title)}" ${v === EMPTY ? 'class="pal-slot"' : `style="background:${hex(v)}"`}>${row.base === j ? '●' : ''}</span>`;
+          }).join('') +
+          '</div></div>'
+      )
+      .join('');
     count.textContent = size.toLocaleString() + (size === 1 ? ' color' : ' colors');
     hint.textContent =
-      (slots(rows) > LIMIT ? 'Showing the first ' + LIMIT + ' colors. ' : '') +
+      firstRowsNote(rows) +
       (slots(rows) > 1 ? 'Drag a swatch' + (rows.length > 1 ? ' or a row handle' : '') + ' to move it.' : '');
+    spoken.textContent = '';
     host.hidden = !slots(rows);
-  }
-  function order() {
-    rows = menu.value === 'color' ? sortByColor(source) : source;
   }
   function publish() {
     draw();
     changed(rows);
   }
+  // Put the source in the chosen order and show it.
+  function order() {
+    rows = source;
+    if (menu.value !== 'color') return publish();
+    draw();
+    box.replaceChildren();
+    hint.textContent = spoken.textContent = 'Sorting colors…';
+    changed(null);
+    stopSorting = sortPalette(
+      source,
+      value => {
+        rows = value;
+        publish();
+      },
+      error => {
+        hint.textContent = spoken.textContent = error.message;
+      }
+    );
+  }
   menu.onchange = () => {
-    if (menu.value !== 'custom') {
-      chosen = menu.value;
-      order();
-    }
-    publish();
+    stopSorting?.();
+    if (menu.value === 'custom') return publish();
+    chosen = menu.value;
+    order();
   };
   // The dialog rebuilds its colors on input. Changing the order must not.
   menu.oninput = e => e.stopPropagation();
@@ -258,20 +285,21 @@ export function arrangeSwatches(host, esc, changed) {
 
   return {
     show(next, { start: first = 'found', edited = false } = {}) {
+      stopSorting?.();
       source = next;
       if (first !== start) {
         start = chosen = first;
         menu.value = chosen;
       }
-      if (menu.value === 'custom' && edited) rows = keepOrder(rows, source);
-      else {
-        menu.value = chosen;
-        order();
+      if (menu.value === 'custom' && edited) {
+        rows = keepOrder(rows, source);
+        return publish();
       }
-      draw();
-      return rows;
+      menu.value = chosen;
+      order();
     },
     hide() {
+      stopSorting?.();
       finish();
       host.hidden = true;
     },

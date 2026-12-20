@@ -1,7 +1,7 @@
 import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
-import { arrangeSwatches } from './palette-arrange.js';
+import { arrangeSwatches, firstRows, firstRowsNote } from './palette-arrange.js';
 import { pictureColors } from './palette-picture.js';
 import { brushColorMode } from './palette-brush-mode.js';
 import {
@@ -325,28 +325,25 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   };
   const nameField = name => '<label>Name<input name="title" maxlength="100" required value="' + esc(name) + '"></label>';
   const preview = rows => {
-    const count = total(rows);
-    let left = 200,
-      html = '<p>' + count.toLocaleString() + ' colors</p>';
-    for (const row of rows) {
-      if (!left) break;
-      const slice = row.colors.subarray(0, left);
-      left -= slice.length;
-      if (row.name) html += '<strong>' + esc(row.name) + '</strong>';
-      html +=
-        '<div class="' +
-        (row.base < 0 ? 'pal-loose' : 'pal-row') +
-        '">' +
-        Array.from(
-          slice,
-          (v, i) =>
-            v === EMPTY
-              ? '<span class="pal-slot" title="Empty slot"></span>'
-              : '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
-        ).join('') +
-        '</div>';
-    }
-    return html + (count > 200 ? '<p>Showing the first 200 colors.</p>' : '');
+    const note = firstRowsNote(rows),
+      html = firstRows(rows)
+        .map(
+          row =>
+            (row.name ? '<strong>' + esc(row.name) + '</strong>' : '') +
+            '<div class="' +
+            (row.base < 0 ? 'pal-loose' : 'pal-row') +
+            '">' +
+            Array.from(
+              row.colors,
+              (v, i) =>
+                v === EMPTY
+                  ? '<span class="pal-slot" title="Empty slot"></span>'
+                  : '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
+            ).join('') +
+            '</div>'
+        )
+        .join('');
+    return html + (note && '<p>' + note + '</p>');
   };
   // The existing Paint dialog owns cancellation, keyboard focus and submission.
   async function offer(title, body, label, initial, build, append = false, metadata) {
@@ -389,7 +386,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       );
     }
     let rows, cancel;
-    const arrange = arrangeSwatches(host, esc, value => (rows = value));
+    const arrange = arrangeSwatches(host, esc, value => {
+      rows = value;
+      submit.disabled = !value || !total(value);
+    });
     const update = () => {
       destination();
       submit.disabled = true;
@@ -397,8 +397,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       // Detect swatches keeps its picture above the swatches.
       const display = (value, { picture, ...order } = {}) => {
         if (!picture) output.replaceChildren();
-        rows = arrange.show(value, order);
-        submit.disabled = !total(rows);
+        arrange.show(value, order);
       };
       const fail = e => {
         arrange.hide();
@@ -419,6 +418,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     update();
     const result = await pending;
     cancel?.();
+    arrange.hide();
     if (!result || !rows) return;
     const previous = result.dest ? await db.read(result.dest) : null;
     const replace = result.operation === 'replace';
@@ -515,10 +515,11 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         families = [expand(row, +f.steps.value)];
         count = families[0].colors.length - row.colors.length;
       } else ({ families, count } = build(+f.darker.value, +f.lighter.value, f.spread.value / 100));
-      output.innerHTML = preview(families);
-      output.querySelector('p').textContent = count
-        ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original'
-        : 'No new shades. Try a different range.';
+      output.innerHTML =
+        '<p>' +
+        (count ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original' : 'No new shades. Try a different range.') +
+        '</p>' +
+        preview(families);
       submit.disabled = !count;
     };
     form.oninput();
@@ -597,10 +598,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     let rows = current.rows;
     const arrange = arrangeSwatches(document.querySelector('#pal-preview').appendChild(document.createElement('div')), esc, value => {
       rows = value;
-      submit.disabled = rows === before.rows;
+      submit.disabled = !rows || rows === before.rows;
     });
     arrange.show(rows);
-    submit.disabled = true;
     const result = await pending;
     arrange.hide();
     if (result) await change({ ...before, rows }, before);
