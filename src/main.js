@@ -340,12 +340,12 @@ function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.mi
 function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
 function makeStroke(secondary,{steady=true}={}){
-  const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;strokeBox=null;
+  const context=doc.paintCanvas.getContext('2d'),before=doc.paintedFrom,onPaint=strokePainted;strokeBox=null;
   if(state.tool==='eraser')return createEraserStroke(context,{onPaint,size:state.size,opacity:state.eraserOpacity,mode:secondary?'replace':'erase',primary:state.primary,secondary:state.secondary});
-  if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity});
+  if(state.tool==='gradient')return createGradientStroke(context,{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity,before});
   if(state.tool==='pixel-pen')return createPixelStroke(context,{color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,perfect:state.pixelPerfect});
-  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
-  return createStroke(context,state.tool,{onPaint,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
+  if(state.tool==='sj-brush'){const made=createSjStroke(context,currentSjBrush(),{onPaint,before,batch:true,palette:sjPalette.brushColors(),secondaryColor:secondary?state.primary:state.secondary,color:secondary?state.secondary:state.primary,size:state.size,opacity:state.opacity,mirrors:symmetryMatrices(state.sjSymmetry,doc.width,doc.height)});return steady?{...stabilized(made,state.sjStabilizer*1.5/Math.max(.25,state.zoom)),flush:made.flush}:made;}
+  return createStroke(context,state.tool,{onPaint,before,batch:true,color:secondary?state.secondary:state.primary,secondaryColor:state.secondary,size:state.size,opacity:state.opacity});
 }
 // Snap shapes: holding still at the end of a stroke replaces it with the clean shape it resembles.
 const SNAP_HOLD_MS=550;let snapTimer=0;

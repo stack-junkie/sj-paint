@@ -84,7 +84,7 @@ async function tryEverything() {
   const painted = (d, work) => { try { work(); } catch (error) { if (d._transaction) d.cancel(); throw error; } };
   const stroke = (d, make, finish = () => d.commit()) => painted(d, () => {
     d.begin('Stroke', { paint: true });
-    const s = make(d.paintCanvas.getContext('2d')); let last;
+    const s = make(d.paintCanvas.getContext('2d'), d.paintedFrom); let last;
     try { s.move(10, 10, .5, 0); s.move(40, 22, .5, 16); s.flush?.(); } finally { try { s.end(); } catch (error) { last = error; } }
     if (last) throw last;
     finish();
@@ -95,11 +95,11 @@ async function tryEverything() {
     'stroke over all layers': [{}, d => painted(d, () => { d.begin('Stroke'); ink(d, '#ffff00', 2, 2, 30, 30); d.commit(); })],
     'stroke with alpha lock': [{ lock: true }, d => painted(d, () => { d.begin('Stroke', { paint: true }); ink(d, '#ffff00', 2, 2, 30, 30); d.commit(); })],
     'stroke over a floating selection': [{ select: true }, d => painted(d, () => { d.begin('Stroke', { paint: true }); ink(d, '#ffff00', 2, 2, 30, 30); d.commit(); })],
-    'Paint brush': [{}, d => stroke(d, c => createStroke(c, 'brush', { color: '#ffff00', size: 9, seed: 3, batch: true }))],
-    'Paint brush that is cancelled': [{}, d => stroke(d, c => createStroke(c, 'oil', { color: '#ffff00', size: 9, seed: 3, batch: true }), () => d.cancel())],
-    'SJ brush': [{}, d => stroke(d, c => createSjStroke(c, SJ_BRUSHES[0], { color: '#ffff00', size: 9, seed: 3, opacity: 1, batch: true }))],
-    'SJ brush with a texture': [{}, d => stroke(d, c => createSjStroke(c, SJ_BRUSHES.find(brush => brush.grain > 0 && !brush.effect), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true }))],
-    gradient: [{}, d => stroke(d, c => createGradientStroke(c, { from: '#ffff00', to: '#00ffff' }))],
+    'Paint brush': [{}, d => stroke(d, (c, before) => createStroke(c, 'brush', { color: '#ffff00', size: 9, seed: 3, batch: true, before }))],
+    'Paint brush that is cancelled': [{}, d => stroke(d, (c, before) => createStroke(c, 'oil', { color: '#ffff00', size: 9, seed: 3, batch: true, before }), () => d.cancel())],
+    'SJ brush': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES[0], { color: '#ffff00', size: 9, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush with a texture': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.grain > 0 && !brush.effect), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    gradient: [{}, d => stroke(d, (c, before) => createGradientStroke(c, { from: '#ffff00', to: '#00ffff', before }))],
     fill: [{}, d => d.fill(50, 35, '#abcdef')],
     'fill a selection': [{ select: true }, d => d.fill(10, 10, '#abcdef')],
     'change pixels': [{}, d => d.invertColors()],

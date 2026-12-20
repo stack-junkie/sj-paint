@@ -70,13 +70,15 @@ export function strokeSurface(canvas, contextOptions) {
 }
 
 /**
- * A copy of `canvas` as it is before a stroke. Throws when the first write after this would be lost: until the copy is made,
- * that write needs memory for a second one. On a large picture the copy is made now, otherwise the canvas gets its own pixels.
+ * A scratch surface with `canvas` as it is before a stroke. `before` is a canvas that holds the same pixels and that the
+ * stroke does not write to, such as `paintedFrom` of the document. Without it the next write to `canvas` needs memory for
+ * one more copy, until the drawing of the surface is done, so this makes sure that write is not lost: on a large picture by
+ * drawing the surface now, otherwise by giving `canvas` its own pixels.
  */
-export function pixelsBefore(canvas, { display = false } = {}) {
+export function pixelsBefore(canvas, { before, display = false } = {}) {
   const surface = strokeSurface(canvas);
-  surface.context.drawImage(canvas, 0, 0);
-  if (!display) assertCanvasMemory(canvas.width * canvas.height > LARGE_PIXELS ? surface.canvas : canvas);
+  surface.context.drawImage(before ?? canvas, 0, 0);
+  if (!before && !display) assertCanvasMemory(canvas.width * canvas.height > LARGE_PIXELS ? surface.canvas : canvas);
   return surface;
 }
 

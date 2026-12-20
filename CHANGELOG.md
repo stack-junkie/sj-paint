@@ -15,6 +15,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Saving a project no longer encodes it on the drawing thread, so the window freezes for less time. The file holds the drawing as it was when Save was chosen.
 - A recovery copy asked for while another is being written starts as soon as that one ends.
 - Drawing after a flip, rotation or skew lands where the pointer is.
+- When there is not enough memory for an edit or a save, SJ Paint says so and leaves the drawing, selection and undo history as they were. Before, cancelling a stroke could empty the layer.
 
 ## [0.29.1] - Unreleased
 

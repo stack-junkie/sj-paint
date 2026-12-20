@@ -1590,6 +1590,8 @@ export class PaintDocument extends EventTarget {
   }
   /** The surface a brush stroke paints: the active layer's mask while mask editing, otherwise its pixels. */
   get paintCanvas() { return this.maskEditing ? this.activeLayer.mask : this.activeLayer.canvas; }
+  /** What `paintCanvas` held when the open edit began, on a canvas that nothing writes to until the edit ends. */
+  get paintedFrom() { return this._transaction?.before.layers.find(layer => layer.id === this.activeLayerId)?.[this.maskEditing ? 'mask' : 'canvas']; }
   /** A layer's pixels with its mask applied, for thumbnails and for formats that have no masks. */
   layerCanvas(layer) { return shownCanvas(layer); }
   selectLayer(layerId) {
