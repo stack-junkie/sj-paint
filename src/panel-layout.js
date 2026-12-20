@@ -69,6 +69,9 @@ export function panelLayout(palette, state) {
     panels
       .filter(p => !p.hidden && !config(p).floating && config(p).dock === side)
       .sort((a, b) => config(a).order - config(b).order);
+  // Flexbox hands out only part of the dock when the grow factors add up to less than 1,
+  // which a panel left alone after a divider drag would. Weights are at least 0.01.
+  const grow = p => (p.style.flexGrow = config(p).weight * 100);
   const save = () => {
     try {
       localStorage.setItem(
@@ -209,7 +212,7 @@ export function panelLayout(palette, state) {
       const sizes = splitSizes(first, second, delta, row ? 174 : 90);
       [a, b].forEach((p, i) => {
         config(p).weight = (sizes[i] * sum) / Math.max(1, first + second);
-        p.style.flexGrow = config(p).weight;
+        grow(p);
       });
     };
   }
@@ -229,7 +232,7 @@ export function panelLayout(palette, state) {
         if (p.parentElement !== workspace) workspace.append(p);
       } else {
         for (const k of ['top', 'left', 'width', 'height']) p.style[k] = '';
-        p.style.flexGrow = c.weight;
+        grow(p);
       }
     }
     for (const side of edges) {
