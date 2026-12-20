@@ -5,6 +5,8 @@ export async function verifySjFiles(page, check) {
   const initial = await page.evaluate(() => ({ project: paintApp.doc.serialize(), state: { ...paintApp.state } }));
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const open = async (name, bytes) => {
+    // The open drawing may have the name of the file already, so the name is cleared to see the file arrive.
+    await page.evaluate(() => { paintApp.state.name = ''; });
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => { paintApp.actions.open(); })]);
     await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
     await page.waitForFunction(stem => paintApp.state.name === stem, name.replace(/\.[^.]+$/, '')); await frame();
@@ -84,6 +86,13 @@ export async function verifySjFiles(page, check) {
     const bands = await page.evaluate(async () => { const d = paintApp.doc, whole = d.composite().getContext('2d').getImageData(0, 0, d.width, d.height).data;
       const banded = (await d.compositeInBands(undefined, 5)).getContext('2d').getImageData(0, 0, d.width, d.height).data; return whole.length === banded.length && whole.every((value, index) => value === banded[index]); });
     check('the merged picture drawn in bands equals the picture drawn at once', bands);
+    const during = await page.evaluate(async () => { const d = paintApp.doc, dot = () => d.activeLayer.canvas.getContext('2d').fillRect(0, 12, 4, 4), step = () => new Promise(resolve => setTimeout(resolve));
+      const at = canvas => canvas.getContext('2d').getImageData(0, 12, 4, 4).data.join(); let pauses = 0; const active = d.activeLayerId; d.selectLayer(d.layers[0].id);
+      d.begin('dot', { paint: true }); dot();
+      const unfinished = await d.compositeInBands(step, 5).then(() => 'drawn', error => error.message); d.cancel();
+      const before = at(d.composite()), finished = at(await d.compositeInBands(() => { if (++pauses === 2) { d.begin('dot'); dot(); } if (pauses === 5) d.commit(); return step(); }, 5)), now = at(d.composite());
+      d.undo(); d.selectLayer(active); return { unfinished, changed: before !== now, whole: finished === now, restored: at(d.composite()) === before }; });
+    check('a picture drawn in bands never holds half a stroke', /kept changing/.test(during.unfinished) && during.changed && during.whole && during.restored, during);
     const clean = await snapshot();
     await page.evaluate(() => { paintApp.doc.layers[2].blend = 'normal'; });
     const plain = await snapshot();

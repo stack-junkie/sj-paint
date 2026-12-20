@@ -960,12 +960,12 @@ export class PaintDocument extends EventTarget {
 
   /**
    * `composite` drawn in bands with a pause after each, so that a very large picture does not freeze the window. The picture
-   * is that of one revision: it is drawn again if the drawing changes meanwhile. With a floating selection it is drawn whole.
+   * never holds half an edit: it is drawn again if the drawing changes meanwhile or a stroke is still being drawn. With a floating selection it is drawn whole.
    */
   async compositeInBands(pause = () => new Promise(resolve => setTimeout(resolve)), bandRows = 0) {
     for (let attempt = 0; ; attempt++) {
       if (this.selection) return this.composite();
-      const { width, height, revision } = this, rows = bandRows || Math.max(16, Math.floor(2 ** 22 / width)), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
+      const { width, height } = this, target = this.captureEditTarget(), rows = bandRows || Math.max(16, Math.floor(2 ** 22 / width)), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
       try {
         for (let top = 0; top < height; top += rows) {
           const part = { x: 0, y: top, width, height: Math.min(rows, height - top), scale: 1 };
@@ -975,7 +975,7 @@ export class PaintDocument extends EventTarget {
           await pause();
         }
       } finally { band.width = band.height = 0; for (const held of [scratch._compositeScratch, scratch._maskScratch]) if (held) held.width = held.height = 0; }
-      if (this.revision === revision && !this.selection) return canvas;
+      if (!this._transaction && this.matchesEditTarget(target)) return canvas;
       canvas.width = canvas.height = 0;
       if (attempt >= 3) throw new Error('The drawing kept changing while it was being saved. Try again.');
     }
