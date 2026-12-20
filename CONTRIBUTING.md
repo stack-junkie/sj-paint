@@ -40,7 +40,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
+`npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium, and `PAINT_TEST_NO_GPU=1` to run without a graphics card, as CI does. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
 
 `npm test` stops at the first failure. `npm run test:parts` runs the same helpers on a page each, two at a time, and lists every one that fails. A part that fails is run a second time, and the list says when it passed then. The closing checks in `scripts/verify.mjs` itself run only in `npm test`.
 

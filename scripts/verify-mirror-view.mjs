@@ -1,6 +1,7 @@
 // The mirrored view shows the picture turned over left to right and changes nothing in it. Each tool is used along the same path in
 // the picture in both views and has to leave the same pixels. The places on screen are worked out here from the two sides of the
 // picture as the browser shows them: what is n screen pixels from the left side in one view is n from the right side in the other.
+import { launchTestBrowser } from './test-browser.mjs';
 
 // A picture with more pixels than this is held in part, see stroke-surfaces.js.
 const LARGE = 32 * 1024 * 1024;
@@ -125,8 +126,7 @@ export async function verifyMirrorView(page, check) {
     await aroundTheCanvas(page, check);
     await typing(page, check);
     await theCommand(page, check);
-    const browser = await page.context().browser().browserType().launch({ headless: true, args: ['--force-device-scale-factor=1.5', '--window-size=1100,860'],
-      ...(process.env.PAINT_CHROME_PATH ? { executablePath: process.env.PAINT_CHROME_PATH } : { channel: process.env.PAINT_CHROME_CHANNEL || 'chrome' }) });
+    const browser = await launchTestBrowser(['--force-device-scale-factor=1.5', '--window-size=1100,860']);
     try {
       const other = await (await browser.newContext({ viewport: null })).newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.paintApp); await other.waitForTimeout(100);
       await other.evaluate(installMirror, LARGE);

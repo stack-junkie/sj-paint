@@ -7,7 +7,7 @@ import { verifyFontCatalog } from './verify-font-catalog.mjs';
 import { chooseShapeStyle } from './shape-style-controls.mjs';
 import { verifyViewState } from './verify-view-state.mjs';
 import { verifyDialogAccessibility } from './verify-dialog-accessibility.mjs';
-import { chromium } from 'playwright-core';
+import { launchTestBrowser } from './test-browser.mjs';
 import { createVerificationResults } from './verification-results.mjs';
 import { verifyBackgroundRemoval } from './verify-background-removal.mjs';
 import { verifyObjectMask } from './verify-object-mask.mjs';
@@ -115,7 +115,7 @@ import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const output=path.join(root,'output');await fs.mkdir(output,{recursive:true});
 const server=await createServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/release/**','**/dist/**','**/output/**']}}});await server.listen();
-const browser=await chromium.launch({headless:true,...(process.env.PAINT_CHROME_PATH?{executablePath:process.env.PAINT_CHROME_PATH}:{channel:process.env.PAINT_CHROME_CHANNEL||'chrome'})});
+const browser=await launchTestBrowser();
 // A context of its own, like test:text, so a check can open a second page that shares storage.
 const page=await(await browser.newContext({viewport:{width:1364,height:820},deviceScaleFactor:1})).newPage();
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
