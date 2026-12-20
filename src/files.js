@@ -144,9 +144,10 @@ async function decodeDesktopFile(result, allowProjects, options) {
   return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
 }
 
-export async function openImageFile({ allowProjects = false, oversize = false } = {}) {
+/** Let the user choose a picture. `remember` is for one that becomes the drawing, so that the desktop lists it in Recent. */
+export async function openImageFile({ allowProjects = false, remember = false, oversize = false } = {}) {
   if (window.paintDesktop) {
-    const result = await window.paintDesktop.openImage({ allowProjects });
+    const result = await window.paintDesktop.openImage({ allowProjects, remember });
     return result ? decodeDesktopFile(result, allowProjects, { oversize }) : null;
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';

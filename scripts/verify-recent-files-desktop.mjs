@@ -86,6 +86,11 @@ export async function verifyRecentFilesDesktop(page, check, { main, waitForFile 
     await settle(700);
     check('desktop Import to canvas adds nothing to Recent', JSON.stringify(await list()) === beforeImport &&
       !(await names()).includes('recent-import.png'));
+    await choose('recent-reference.png', '#2a7a4b');
+    await page.evaluate(() => document.querySelector('[data-action="reference-open"]').click());
+    await page.waitForFunction(() => document.querySelector('.ref-status').textContent.startsWith('recent-reference.png 32 x 32'), null, { polling: 100 });
+    check('desktop reference picture opens from disk and adds nothing to Recent', JSON.stringify(await list()) === beforeImport);
+    await page.evaluate(() => document.querySelector('[data-action="reference-clear"]').click());
     await key('Control+n'); await waitTitle('Untitled');
     await page.waitForFunction(() => !document.title.includes('•'), null, { polling: 100 });
 

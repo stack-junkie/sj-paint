@@ -3,7 +3,7 @@ import { EFFECTS } from './sj-effects.js';
 const paths = {
   ...Object.fromEntries(EFFECTS.filter(effect => effect.path).map(effect => [effect.icon, effect.path])),
   'selection-brush':'M4 3h4m4 0h3M3 7v4m0 4v3h3M20 9l-8 8-4-4 8-8zM8 14c-4 0-1 5-5 6 7 2 9-1 8-3M19 14v7m-3.5-3.5h7',
-  'picture-colors':'M3 3h18v12H3zM3 13l5-5 5 5 3-3 5 5M16 6h.1M3 19h4v2H3zM10 19h4v2h-4zM17 19h4v2h-4z',
+  reference:'M3 3h13v13H3zM8 21h13V8M6 13l3-3 3 3 2-2M7 7h.01','picture-colors':'M3 3h18v12H3zM3 13l5-5 5 5 3-3 5 5M16 6h.1M3 19h4v2H3zM10 19h4v2h-4zM17 19h4v2h-4z',
   'remove-background':'M3 3h18v18H3zM8 17v-4a4 4 0 0 1 8 0v4M12 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4M2 22 22 2',
   'align-left':'M3 5h18M3 10h12M3 15h18M3 20h12','align-center':'M3 5h18M6 10h12M3 15h18M6 20h12','align-right':'M3 5h18M9 10h12M3 15h18M9 20h12',
   wand:'M3 21 14 10m-2-2 4 4M17 2v4m-2-2h4M21 10v3m-1.5-1.5h3M8 3v3M6.5 4.5h3',sliders:'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4','sj-brush':'M14 4l6 6-8 8H6v-6zM6 18l-3 3M17 3v3m-1.5-1.5h3',gradient:'M3 5h18v14H3zM7 5v14M10.5 5v14M13 5v14M15 5v14M16.5 5v14M18 5v14M19.5 5v14','line-fill':'M4 4h7M15 4h5v16H4V4M4 4v16M8 14l4-5 4 5a4 4 0 0 1-8 0z','magic-select':'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 7l1.3 3.2L16.5 11l-3.2 1.3L12 15.5l-1.3-3.2L7.5 11l3.2-.8z',vectorize:'M4 18C4 9 9 6 18 6M4 18h.01M18 6h.01M2.5 16.5h3v3h-3zM16.5 4.5h3v3h-3zM11 9.5l1.5 1.5','sel-new':'M5 5h14v14H5z','sel-add':'M3 3h12v12H3zM18 15v6m-3-3h6','sel-sub':'M3 3h12v12H3zM15 18h6',
