@@ -4,7 +4,7 @@ export async function verifySjSnapHold(page, check) {
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const start = (more = {}, [width, height] = [600, 420]) => page.evaluate(({ more, width, height }) => {
     const { doc, state } = paintApp; doc.newDocument(width, height); doc.addLayer('Ink'); paintApp.setZoom(more.zoom ?? 1);
-    Object.assign(state, { tool: 'sj-brush', sjBrush: 'ink-pen', primary: '#000000', secondary: '#ffffff', size: 8, opacity: 1, sjStabilizer: 0, sjSymmetry: 'off', sjSnap: true, ...more }); doc.markSaved(); doc.dispatchEvent(new Event('change'));
+    Object.assign(state, { tool: 'sj-brush', sjBrush: 'ink-pen', primary: '#000000', secondary: '#ffffff', primaryTransparent: false, size: 8, opacity: 1, sjStabilizer: 0, sjSymmetry: 'off', sjSnap: true, ...more }); doc.markSaved(); doc.dispatchEvent(new Event('change'));
   }, { more, width, height }).then(frame);
   const mouse = async () => { const area = await page.locator('#overlay').boundingBox(), zoom = await page.evaluate(() => paintApp.state.zoom); return { to: (x, y) => page.mouse.move(area.x + x * zoom, area.y + y * zoom), by: (x, y, dx, dy) => page.mouse.move(area.x + x * zoom + dx, area.y + y * zoom + dy) }; };
   /** The box around the paint, how much there is, a number for all of it, and the state of the drawing. */
@@ -77,6 +77,13 @@ export async function verifySjSnapHold(page, check) {
     await draw(at, left); await snapped(); const copies = await look(); await page.mouse.up(); await frame();
     const same = await page.evaluate(() => { const d = paintApp.doc, { width, height } = d, data = d.paintCanvas.getContext('2d').getImageData(0, 0, width, height).data; let off = 0, painted = 0; for (let y = 0; y < height; y++) for (let x = 0; x < width / 2; x++) { const a = data[(y * width + x) * 4 + 3], b = data[(y * width + width - 1 - x) * 4 + 3]; if (a) painted++; if (Math.abs(a - b) > 60) off++; } return { off, painted }; });
     check('with the stabilizer and symmetry on, the shape snaps where it was drawn and so does its copy', near(copies.box, [26, 146, 573, 274], 8) && same.painted > 1000 && same.off < same.painted * .02, { copies, same });
+
+    // With Transparent as its color the brush erases. The rough stroke comes back as paint, and the clean shape is cut out instead.
+    await start({ sjBrush: 'fineliner', primaryTransparent: true }); await page.evaluate(() => { const { doc } = paintApp; doc.begin('Ink'); const c = doc.activeLayer.canvas.getContext('2d'); c.fillStyle = '#3060a0'; c.fillRect(0, 0, 600, 420); doc.commit(); }); await frame();
+    await draw(at); await snapped(); await at.to(170, 130); await frame(); await frame();
+    const cut = await page.evaluate(() => { const data = paintApp.doc.paintCanvas.getContext('2d').getImageData(0, 0, 600, 420).data, gaps = { row: 0, column: 0, all: 0 }; for (let i = 3; i < data.length; i += 4) if (data[i] < 128) { const at = i >> 2; gaps.all++; if (Math.floor(at / 600) === 210) gaps.row++; if (at % 600 === 300) gaps.column++; } return gaps; });
+    await page.mouse.up(); await frame(); await page.evaluate(() => paintApp.doc.undo()); await frame(); const whole = await look();
+    check('a brush that erases cuts out the clean shape only', near([cut.row, cut.column], [16, 16], 2) && cut.all > 5000 && cut.all < 7500 && whole.painted === 600 * 420, { cut, whole: whole.painted });
 
     // The picture turned over on the screen: the pointer and the shape still agree.
     await start({ sjBrush: 'fineliner' }); await mirror(true);

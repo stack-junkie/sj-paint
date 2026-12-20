@@ -124,6 +124,7 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 - 881 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile, with a greyed tile for a type that has no brush yet. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
 - Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
 - Sprig brushes that grow ivy, blossom, coral or a chain along the stroke.
+- Transparent as Color 1 or Color 2: the SJ brush in use erases with its own tip and texture. Blending, warping and toning brushes have no use for a color and cannot erase.
 - Stroke stabilizer and symmetry.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Gradients.
@@ -153,6 +154,7 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 - Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
 - In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
 - Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
+- **Order** sets how colors are arranged before they are saved from a picture, a list or an imported palette. **By color** puts grays first, then each color from dark to light. For your own order, drag swatches and row handles, or choose **Custom** and move the focused one with the arrow keys. To reorder a saved palette, choose **Arrange colors…** under **•••**.
 - Palette from picture extracts representative or exact colors from an image or selection. **Detect swatches** finds color blocks and keeps their rows. Review the results before saving.
 
 **Workspace**

@@ -74,21 +74,21 @@ function createInk(color, brush, sample) {
  * Paint a natural media stroke. Same contract as createSjStroke. A medium gets steps at fixed distances along the stroke,
  * so the number of pointer events changes nothing. It is { fields, spacing, directed, begin, touched, shade }:
  * `begin(surface, place)` starts one mirrored copy and returns { step, lift }, where `place` is the matrix from stroke to
- * picture pixels; `shade` works out the look of changed pixels from the surface. All of a copy's chance comes from the
- * seed, so copies match. `create` can call `map(options)` once for a texture map (texture-map.js), where the texture changes place
+ * picture pixels; `shade` works out the look of changed pixels from the surface, or with `erase` takes paint away. All of a
+ * copy's chance comes from the seed, so copies match. `create` can call `map(options)` once for a texture map (texture-map.js), where the texture changes place
  * with each pass. It gets null when the texture lies still or the brush has none. A medium that calls it also returns
  * `touched(step)`, the { reach, inner, outer } of the paint of one step, and `shade` reads the texture from the map. The map
  * follows the path and has earlier paint shaded again where a new pass changes its look. lift() must leave nothing moving, because the edit is closed right after it.
  */
 export function createMediaStroke(ctx, brush, options = {}, sample = null) {
-  const { color, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
+  const { color, erase, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
   const matrices = (options.mirrors?.length ? options.mirrors : [null]).map(mirror => mirror ? transform.multiply(mirror) : transform), copies = matrices.map(({ a, b, c, d, e, f }) => {
     const area = a * d - b * c;
     return { a, b, c, d, e, f, grow: sqrt(abs(area)) || 1, flip: sign(area) || 1 };
   });
   let texture = null;
   const map = settings => brush.grain && changesPlace(brush.texture, brush.textureLock) ? texture = createTextureMap(ctx.canvas, brush, { radius: size * brush.tipSize / 200, copies: matrices, base: transform, seed, ...settings }) : null;
-  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
+  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, erase, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
   let surface, painters, previous, heading, waiting = [], last, travel = 0, untilStep = 0, pace = 0;
 

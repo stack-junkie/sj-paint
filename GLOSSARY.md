@@ -68,6 +68,10 @@ _Avoid_: tag, subgroup
 A named batch of SJ brushes with its own page in the **Brush library**. Its brushes are also found under their **Brush family** and **Brush type**. The only set is Legacy SJ brushes: the brushes made before the library was sorted into families. Newer brushes belong to no set.
 _Avoid_: pack, collection
 
+**Transparent**:
+The **SJ Paint tool** that takes the place of a color in Color 1 or Color 2. **SJ brushes** erase with it, with their own tip, texture, size and opacity. Other tools keep using the last color.
+_Avoid_: erase mode, clear color
+
 **Custom brush**:
 An SJ brush made in the brush editor. It has no **Brush family** or **Brush type** and is listed under Custom in the **Brush library**.
 _Avoid_: user brush, saved brush

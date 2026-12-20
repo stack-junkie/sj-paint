@@ -1,6 +1,7 @@
 import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
+import { arrangeSwatches } from './palette-arrange.js';
 import { pictureColors } from './palette-picture.js';
 import { brushColorMode } from './palette-brush-mode.js';
 import {
@@ -42,7 +43,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     <div id="pal-more" hidden>
       <div class="pal-line" id="pal-filters"><input type="search" aria-label="Search palette" placeholder="Name or hex" id="pal-search"><label><input type="checkbox" id="pal-bases"> Originals only</label></div>
       <div class="pal-line" id="pal-paint"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
-      ${button('select', 'Select multiple')}${button('remove', 'Delete color')}
+      ${button('select', 'Select multiple')}${button('arrange', 'Arrange colors…')}${button('remove', 'Delete color')}
       ${button('new', 'New palette')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete palette')}
     </div>
     <div class="pal-line" id="pal-toolbar">
@@ -242,6 +243,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     find('#pal-pages span').textContent = start + 1 + ' - ' + (start + visible);
     cmd('prev').disabled = !start;
     cmd('next').disabled = start + visible >= offset;
+    cmd('arrange').disabled = size < 2;
     for (const id of ['rename', 'duplicate', 'delete', 'export']) cmd(id).disabled = !current.name;
     cmd('undo').hidden = cmd('undo').disabled = !undo;
     status();
@@ -279,7 +281,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   const nameField = name => '<label>Name<input name="title" maxlength="100" required value="' + esc(name) + '"></label>';
   const preview = rows => {
     const count = total(rows);
-    let left = 80,
+    let left = 200,
       html = '<p>' + count.toLocaleString() + ' colors</p>';
     for (const row of rows) {
       if (!left) break;
@@ -296,7 +298,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         ).join('') +
         '</div>';
     }
-    return html + (count > 80 ? '<p>Showing the first 80 colors.</p>' : '');
+    return html + (count > 200 ? '<p>Showing the first 200 colors.</p>' : '');
   };
   // The existing Paint dialog owns cancellation, keyboard focus and submission.
   async function offer(title, body, label, initial, build, append = false, metadata) {
@@ -312,13 +314,13 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         '<div class="pal-line">' +
         target +
         nameField(unique(initial)) +
-        '</div><div id="pal-preview" aria-live="polite"></div></div>',
+        '</div><div id="pal-preview"><div aria-live="polite"></div><div></div></div></div>',
       label
     );
     const form = document.querySelector('#dialog form'),
       fields = form.elements,
       submit = form.querySelector('[type=submit]'),
-      output = form.querySelector('#pal-preview');
+      [output, host] = form.querySelector('#pal-preview').children;
     if (fields.dest) {
       fields.dest.value = current.name;
       if (append) fields.operation.value = 'append';
@@ -339,15 +341,19 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       );
     }
     let rows, cancel;
+    const arrange = arrangeSwatches(host, esc, value => (rows = value));
     const update = () => {
       destination();
       submit.disabled = true;
-      const display = (value, showPreview = true) => {
-        rows = value;
-        if (showPreview) output.innerHTML = preview(rows);
+      arrange.hide();
+      // Detect swatches keeps its picture above the swatches.
+      const display = (value, { picture, ...order } = {}) => {
+        if (!picture) output.replaceChildren();
+        rows = arrange.show(value, order);
         submit.disabled = !total(rows);
       };
       const fail = e => {
+        arrange.hide();
         output.textContent = errorText(e);
         submit.disabled = true;
       };
@@ -402,7 +408,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       'Palette',
       (f, display) => {
         const input = parseList(f.codes.value);
-        if (!(+f.darker.value || +f.lighter.value)) return display([input]);
+        if (!(+f.darker.value || +f.lighter.value)) return display([input], { edited: true });
         if (input.colors.length * (1 + +f.darker.value + +f.lighter.value) > 100000)
           throw Error('Generate fewer shades at once.');
         display(
@@ -536,6 +542,21 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         imported.metadata
       );
   }
+  async function arrangeColors() {
+    const before = current;
+    const pending = dialog('Arrange colors', '<div class="pal-dialog"><div id="pal-preview"></div></div>', 'Save');
+    const submit = document.querySelector('#dialog [type=submit]');
+    let rows = current.rows;
+    const arrange = arrangeSwatches(document.querySelector('#pal-preview').appendChild(document.createElement('div')), esc, value => {
+      rows = value;
+      submit.disabled = rows === before.rows;
+    });
+    arrange.show(rows);
+    submit.disabled = true;
+    const result = await pending;
+    arrange.hide();
+    if (result) await change({ ...before, rows }, before);
+  }
   async function picture() {
     await ready;
     const { body, build } = pictureColors(doc);
@@ -610,6 +631,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     sources: () => reveal('sources', find('#pal-sources').hidden),
     add,
     picture,
+    arrange: arrangeColors,
     edit,
     shades: makeShades,
     import: () => find('#pal-file').click(),

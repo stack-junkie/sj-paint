@@ -2,6 +2,28 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.32.0] - Unreleased
+
+New SJ Paint tools:
+
+- Quick menu: a round menu at the pointer with favorite brushes, recent colors, zoom and view commands. Set its key or mouse button in Custom shortcuts, or open it from the SJ menu.
+- Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
+- Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
+- Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
+- Arrange colors… in the SJ Palette ••• menu changes the order of a saved palette in the same way. Undo palette edit brings the old order back.
+- Detect swatches shows its colors in order below the picture. Excluding or adding a swatch keeps a custom order.
+- The preview shows the first 200 colors instead of 80.
+
+Faster:
+
+- Inverting a selection, free-form selection, pasting, masks and clipping finish sooner on large pictures.
+- Gradients on very large pictures show progress and can be canceled.
+- Long strokes on large pictures have shorter pauses.
+
+Fixed:
+
+- Make shades and Add colors in SJ Palette keep shades true to the original color. Lighter shades no longer turn neon or bubblegum pink, and darker shades no longer look more vivid than the original. A wide range stops at a very dark and a very light tint of the color. Grays still reach pure black and white.
+
 ## [0.31.0] - Unreleased
 
 New SJ Paint tools:

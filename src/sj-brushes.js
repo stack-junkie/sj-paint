@@ -69,6 +69,8 @@ const PAINT_EFFECTS = { blur: sameColor, smudge: sameColor, lift: sameColor, rep
 export const changesPaint = brush => Object.hasOwn(PAINT_EFFECTS, brush.effect) || needsPaint(brush);
 
 const blends = brush => brush.effect === 'blur' || brush.effect === 'smudge';
+/** Whether a brush can erase with the color 'transparent'. One that only moves, blends or tones paint has no use for a color. */
+export const canErase = brush => !blends(brush) && !needsPaint(brush);
 /** Whether a brush builds its stroke out of sprigs. TV static paints its own cells instead, unless a palette gives it colors. */
 export const stampsSprigs = (brush, palette) => (isSprig(brush.tip) || isSprig(brush.secondTip)) && !brush.mask && !blends(brush) && !isMedia(brush.effect) && brush.effect !== 'darken' && (brush.effect !== 'static' || !!palette?.some(row => row.length));
 
@@ -307,7 +309,7 @@ function paletteSampler(rows) {
 /** How many pixels of outgrown surfaces a stroke holds until it checks and frees them. */
 const OUTGROWN_PIXELS = 16e6;
 /**
- * Paint a stroke with an SJ brush. Same contract as createStroke in brushes.js: dabs go to a
+ * Paint a stroke with an SJ brush, or erase with it when its color is 'transparent'. Same contract as createStroke in brushes.js: dabs go to a
  * separate paint layer so `opacity` applies once, and the caller calls end(). `time` is optional
  * and only used by brushes that thin when the pointer moves fast and by textures. `onPaint` gets the
  * canvas pixels { left, top, right, bottom } of every area the stroke has changed. With `batch`,
@@ -319,7 +321,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const brush = normalizeBrush(brushSettings);
   if (isMedia(brush.effect)) return createMediaStroke(ctx, brush, options, paletteSampler(options.palette));
   const tips = paths();
-  const { color, size, opacity, seed } = sjStrokeOptions(ctx, options), random = randomSource(seed);
+  const { color, erase, size, opacity, seed } = sjStrokeOptions(ctx, options), random = randomSource(seed);
   const { ownerDocument } = ctx.canvas, transform = ctx.getTransform(), mirrors = options.mirrors?.length ? options.mirrors : [null];
   const [hue, saturation, lightness] = hsl(color), vivid = brush.rainbow > 0 || brush.hueVary >= 90, tinted = vivid || brush.hueVary > 0;
   const tipRadius = size * brush.tipSize / 200, glow = size * brush.glow / 100;
@@ -526,7 +528,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     // A cloud puff is a cluster of soft lobes, different on every stamp.
     const lobes = tip === 'puff' ? Array.from({ length: 7 }, () => [random() * TAU, random() * .55, .32 + random() * .3]) : [];
     const variant=special.has(tip)?random():0;
-    const accent=sample?sample(random):options.secondaryColor||'#ffffff';
+    const accent=sample?sample(random):erase?color:options.secondaryColor||'#ffffff';
     if (sprigs && isSprig(tip)) {
       // Sprites are kept per hue, so a varied hue moves in steps.
       sprigs.add({ tip, x: cx, y: cy, at: { x, y }, radius, squash: brush.aspect / 100, rotation: rotation - (brush.turn === 'follow' ? direction : 0), follow: brush.turn === 'follow', alpha,
@@ -707,8 +709,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       else {
         kept.put(ctx, area);
         ctx.globalAlpha = opacity;
-        if (brush.effect==='lift') ctx.globalCompositeOperation='destination-out';
-        if (brush.effect==='replace' || brush.effect==='darken') ctx.globalCompositeOperation='source-atop';
+        if (erase || brush.effect==='lift') ctx.globalCompositeOperation='destination-out';
+        else if (brush.effect==='replace' || brush.effect==='darken') ctx.globalCompositeOperation='source-atop';
         if (apart) {
           const p=patch.context;
           if (details) {
