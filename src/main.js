@@ -505,7 +505,7 @@ let middlePanPointerId=null;
 document.addEventListener('pointerdown',e=>{if(e.pointerId===middlePanPointerId)middlePanPointerId=null;},true);
 document.addEventListener('pointerup',e=>{if(e.button===1&&e.pointerId===middlePanPointerId){middlePanPointerId=null;e.preventDefault();}},true);
 /** Run the steps of a command that looks through the whole picture. The pointer is let go first, since a dialog may cover the picture. */
-function search(label,steps){releasePointer();return runSearch(doc,label,steps,toast);}
+function search(label,steps,inParts){releasePointer();return runSearch(doc,label,steps,toast,inParts);}
 const beginPointer=safe(async e=>{
   if(e.button>2||activePointerId!==null||canvasResize.candidate)return;
   if(e.currentTarget===selectionRotation)e.preventDefault();
@@ -598,10 +598,12 @@ const updateHeldModifier=safe(e=>{
 document.addEventListener('keydown',updateHeldModifier);
 document.addEventListener('keyup',updateHeldModifier);
 
+// More pixels than this take long enough to fill for the window to need a turn in between.
+const OUTLINE_AT_ONCE=2**23;
 /** Fill or clear the area of an outline that was just drawn. A click without a drag, or an outline with no area, changes nothing. */
 const fillOutline=safe(({points,secondary,erase})=>{
   const name=erase?'Lasso erase':'Lasso fill',hex=secondary?state.secondary:state.primary;
-  return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]));
+  return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]),doc.width*doc.height>OUTLINE_AT_ONCE);
 });
 /** Draw a draft that covers all of the layer on it. It stays in view until then. */
 let covering=null;
