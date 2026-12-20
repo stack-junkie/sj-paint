@@ -7,6 +7,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 New SJ Paint tools:
 
 - Hide panels, in the View menu, hides the ribbon, bars, panels and status bar so only the canvas shows. Escape, a button or the same command brings them back, and Custom shortcuts can run it.
+- Mirror view, in the View menu, shows the picture turned over left to right while the file, the undo history and everything saved or copied stay as they are. Custom shortcuts can run it, and the app always starts unmirrored.
 - Reference window, in the SJ menu: a floating or docked panel that shows a picture from disk beside the drawing, with zoom, move, Fit and 100%. The color picker can take colors from it.
 - Lasso fill and Lasso erase fill or clear the area of a freehand outline when the button is released.
 - Line art from scan makes the paper of a scanned drawing transparent and puts the lines on a new layer above the scan, as one undo step. The scan is hidden unless Hide the original is cleared.
