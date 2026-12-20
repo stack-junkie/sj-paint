@@ -10,6 +10,8 @@ New SJ Paint tools:
 - Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
 - 32 new SJ brushes: webs, fur and curves that join a stroke to its earlier parts, shapes that fill or cut out what you outline, rings and fans on a grid, and cutout stamps.
 - 19 more SJ brushes: two clone brushes with a source spot you pick, and brushes that sharpen, tint, reduce colors, make a mosaic, push whole pixels, smudge with scatter or added color, and paint normal maps. Custom shortcuts can have a key for the clone source.
+- 21 more SJ brushes, 953 in all: feathered mixers, a one-sided shader, water that loosens, lifts or drips on paint, a bumpy plaster roller, pixel lines and shapes, a line with an arrowhead, a stem with a leaf, a goat and a chili pepper.
+- The brush editor has new settings, such as an end that thins out or draws a mark where the stroke stops, and a flat tip or separate drops for watercolor.
 - Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
 - With Snap shapes you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
 - Add colors > Color picker in SJ Palette adds colors by clicking the picture, until Done or Escape.
