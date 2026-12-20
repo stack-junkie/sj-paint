@@ -459,7 +459,11 @@ async function typing(page, check) {
   check('The caret is with the typed text', typed.join() === 'right,true,FRL', typed);
   await toggle(); const back = await shown();
   check('Text stays open through the command and stays readable', Math.abs(back.left - plain.left) <= 1 && apart(plain.rows, back.rows) < .02, { left: back.left, off: apart(plain.rows, back.rows) });
-  await toggle(); const again = await shown(); await apply(); const applied = await shown(again.box);
+  await toggle(); const again = await shown();
+  const refusal = await page.evaluate(() => { const { doc, actions } = paintApp; doc.commit = () => { throw new Error('refused'); }; try { actions['commit-text'](); return 'applied'; } catch (error) { return error.message; } finally { delete doc.commit; } });
+  await page.evaluate(() => { document.querySelector('.text-editor')?.focus(); paintApp.actions.grid(); paintApp.actions.grid(); }); const kept = await shown();
+  check('Text that could not be applied stays open and reads normally', refusal !== 'applied' && kept.left === again.left && apart(again.rows, kept.rows) < .02, { refusal, off: apart(again.rows, kept.rows) });
+  await apply(); const applied = await shown(again.box);
   check('Applied text takes the place it was typed on, turned over like the rest of the picture', Math.abs(applied.left - again.left) <= 3 && Math.abs(applied.right - again.right) <= 3 && apart(plain.rows, backwards(applied.rows)) < .25, { typed: [again.left, again.right], applied: [applied.left, applied.right], off: apart(plain.rows, backwards(applied.rows)) });
   await set(false);
 }

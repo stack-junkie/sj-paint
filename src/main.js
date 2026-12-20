@@ -688,8 +688,13 @@ function commitText(){
   if(!textEditor.el.value.trim()){disposeText();doc.cancel();return;}
   // A refused edit is taken back, but the text stays open.
   if(textEditor.refused){beginDraft('Text');textEditor.refused=false;}
-  const draft=openDraft({accepting:true});
-  try{acceptDraft(draft,()=>{});}catch(error){doc.cancel();textEditor.refused=true;throw error;}
+  // Text that stays open is drawn for the view again, which in a mirrored one is not how the picture takes it.
+  let placed=false;
+  try{
+    const draft=openDraft({accepting:true});
+    try{acceptDraft(draft,()=>{});}catch(error){doc.cancel();textEditor.refused=true;throw error;}
+    placed=true;
+  }finally{if(!placed)textEditor.layout=null;}
   disposeText();draftChanged();
 }
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;

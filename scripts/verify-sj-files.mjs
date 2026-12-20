@@ -96,7 +96,11 @@ export async function verifySjFiles(page, check) {
     const clean = await snapshot();
     await page.evaluate(() => { paintApp.doc.layers[2].blend = 'normal'; });
     const plain = await snapshot();
-    const exported = await exportOra();
+    // The group is not fully opaque, which other programs may show differently, so the export asks first.
+    const asking = page.waitForSelector('#dialog[open] .accent'), exporting = exportOra(); await asking;
+    const groupLoss = await page.evaluate(() => [...document.querySelectorAll('#dialog li')].map(item => item.textContent)); await page.click('#dialog .accent');
+    const exported = await exporting;
+    check('exporting a half transparent group of several layers says that it can look different elsewhere', groupLoss.length === 1 && /a group that is not fully opaque/.test(groupLoss[0]), groupLoss);
     const zipText = exported.bytes.toString('latin1');
     check('Export OpenRaster is in the SJ menu and writes the required parts first and last', exported.file.suggestedFilename() === 'Layered.ora' && exported.bytes.subarray(0, 4).toString('latin1') === 'PK\u0003\u0004' &&
       zipText.startsWith('PK\u0003\u0004') && exported.bytes.readUInt16LE(8) === 0 && exported.bytes.readUInt32LE(18) === 16 && exported.bytes.subarray(30, 46).toString('latin1') === 'mimetypeimage/op' &&
@@ -120,7 +124,7 @@ export async function verifySjFiles(page, check) {
     const dialog = await page.evaluate(() => ({ title: document.querySelector('#dialog-title').textContent, items: [...document.querySelectorAll('#dialog li')].map(item => item.textContent), buttons: [...document.querySelectorAll('#dialog footer button')].map(button => button.textContent) }));
     await page.click('#dialog-cancel'); await page.evaluate(() => window.__exported); await frame();
     const afterCancel = await page.evaluate(() => ({ revision: paintApp.doc.revision, dirty: paintApp.doc.dirty }));
-    check('exporting OpenRaster lists masks, clipping, alpha lock, Exclusion and the background color first, and Cancel saves nothing', dialog.items.length === 5 && /layer mask/.test(dialog.items[0]) && /Clipping/.test(dialog.items[1]) && /Alpha lock/.test(dialog.items[2]) && /Exclusion/.test(dialog.items[3]) && /background color/.test(dialog.items[4]) &&
+    check('exporting OpenRaster lists masks, clipping, alpha lock, Exclusion and the background color first, and Cancel saves nothing', dialog.items.length === 6 && /layer mask/.test(dialog.items[0]) && /Clipping/.test(dialog.items[1]) && /Alpha lock/.test(dialog.items[2]) && /Exclusion/.test(dialog.items[3]) && /not fully opaque/.test(dialog.items[4]) && /background color/.test(dialog.items[5]) &&
       dialog.buttons.join() === 'Cancel,Export anyway' && downloads === 0 && afterCancel.revision === listedBefore && afterCancel.dirty === false, { dialog, downloads, afterCancel });
     page.off('download', count);
     const [confirmed] = await Promise.all([page.waitForEvent('download'), (async () => { await page.evaluate(() => { window.__exported = paintApp.actions['export-ora'](); }); await page.waitForSelector('#dialog[open] #dialog-title'); await page.click('#dialog .accent'); })()]);
@@ -142,7 +146,7 @@ export async function verifySjFiles(page, check) {
       python.groups.join(';') === 'Open group|true|0.8;Folder|false|0.75' && python.base === '255,255,255,255' && python.big[0] === '0,0,255,255' && python.big[1] === '0,0,255,255' && python.big[2] === '0,0,255,255' &&
       python.top[1] === '0,0,0,0' && python.top[2] === '255,0,0,255' && python.top[3] === '0,0,0,0' && python.open === '200,100,50,255', python);
     const noticePython = await page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent);
-    check('a file that opens exactly as written shows no notice', !/Opened with changes/.test(noticePython), noticePython);
+    check('a file whose groups blend as one picture says that they now blend layer by layer', /^Opened with changes: groups that were blended/.test(noticePython), noticePython);
     const flat = await page.evaluate(async bytes => { const { readImageFile } = await import('/src/files.js'), file = () => new File([new Uint8Array(bytes)], 'x.ora');
       const withPicture = await readImageFile(file(), { picture: true }), without = await readImageFile(file());
       return [withPicture.canvas?.width, withPicture.canvas?.getContext('2d').getImageData(5, 5, 1, 1).data.join(), without.canvas === undefined, without.data.layers.length]; }, [...await fixture('ora-independent.ora')]);

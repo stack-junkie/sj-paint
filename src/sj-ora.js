@@ -239,6 +239,9 @@ export function oraLosses(layers, background = null, groups = []) {
   if (clipped) losses.push(`Clipping on ${plural(clipped, 'layer is', 'layers are')} not kept. Other programs show ${clipped === 1 ? 'it' : 'them'} unclipped.`);
   if (locked) losses.push(`Alpha lock on ${plural(locked, 'layer is', 'layers are')} not kept.`);
   if (exclusion) losses.push(`The Exclusion blend mode on ${plural(exclusion, 'layer is', 'layers are')} not in the OpenRaster specification. Other programs may show ${exclusion === 1 ? 'it' : 'them'} as Normal.`);
+  // Here the opacity of a group applies to each of its layers. An OpenRaster group that is not opaque is blended as one picture.
+  const faded = groups.filter(group => group.opacity < 1 && ((inside) => inside.length > 1 || inside.some(layer => layer.blend !== 'normal'))(layers.filter(layer => layer.group === group.id))).length;
+  if (faded) losses.push(`Other programs may blend ${faded === 1 ? 'a group that is not fully opaque' : `${faded} groups that are not fully opaque`} differently.`);
   if ([...layers, ...groups].some(row => row.tag)) losses.push('Color tags on layers and groups are not kept.');
   if (background !== null) losses.push('The background color is not a layer. Other programs open the layers over nothing; only the merged image shows it.');
   return losses;
@@ -266,7 +269,7 @@ export function writeOra({ width, height, resolution, groups = [], layers, merge
     if (layer.group == null) { lines.push(layerTag(layer, order[at], '  ')); at++; continue; }
     const group = groups.find(item => item.id === layer.group);
     if (!group) fail('A layer belongs to a group that does not exist.');
-    lines.push(`  <stack name="${xmlText(group.name)}" visibility="${group.visible ? 'visible' : 'hidden'}" opacity="${number(group.opacity)}" isolation="isolate">`);
+    lines.push(`  <stack name="${xmlText(group.name)}" visibility="${group.visible ? 'visible' : 'hidden'}" opacity="${number(group.opacity)}" isolation="auto">`);
     for (; at < order.length && layers[order[at]].group === layer.group; at++) lines.push(layerTag(layers[order[at]], order[at], '   '));
     lines.push('  </stack>');
   }
@@ -328,7 +331,7 @@ export async function readOra(bytes, { admit = () => {}, fits = () => true, maxL
   const top = image.children.find(child => child.name === 'stack');
   if (!top) fail('The OpenRaster layer list has no layers.');
 
-  const items = [], groups = [], changed = { ops: new Set(), faded: false, stackOps: false };
+  const items = [], groups = [], changed = { ops: new Set(), faded: false, isolated: false, stackOps: false };
   const walk = (stack, depth, group, folded) => {
     for (const child of [...stack.children].reverse()) {
       if (child.name === 'layer') {
@@ -352,6 +355,8 @@ export async function readOra(bytes, { admit = () => {}, fits = () => true, maxL
           walk(child, depth + 1, group, { visible: folded.visible && visible, opacity: folded.opacity * opacity });
           if (opacity < 1 && items.length - first > 1) changed.faded = true;
         }
+        // Layers here blend with everything below them, also from inside a group.
+        if (child.attributes.isolation !== 'auto' && ((depth === 0 && opacity < 1 && items.length - first > 1) || items.slice(first).some(item => item.blend !== 'normal'))) changed.isolated = true;
       }
     }
   };
@@ -362,6 +367,7 @@ export async function readOra(bytes, { admit = () => {}, fits = () => true, maxL
   if (items.length > 0 && !layered) notes.push('it has more layers than this document can hold, so it opened as one picture');
   if (layered && changed.ops.size) notes.push(`${changed.ops.size === 1 ? 'a blend mode' : `${changed.ops.size} blend modes`} this editor does not have read as Normal`);
   if (layered && changed.faded) notes.push('the opacity of nested stacks was applied to their layers one by one');
+  if (layered && changed.isolated) notes.push('groups that were blended as one picture now blend layer by layer');
   if (layered && changed.stackOps) notes.push('blend modes on stacks were dropped');
   let extracted = 0;
   const fetch = async name => {

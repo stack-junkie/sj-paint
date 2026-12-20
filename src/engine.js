@@ -1657,7 +1657,7 @@ export class PaintDocument extends EventTarget {
     }, { selection: Boolean(selected), paint: !selected });
   }
   /**
-   * Add a layer above the active one, as one edit. The active layer keeps its pixels and settings. `target` is what `captureEditTarget` gave
+   * Add a layer above the active one, as one edit. The active layer keeps its pixels and settings. Its mask and clipping also apply to the new layer, so nothing shows that they hide. `target` is what `captureEditTarget` gave
    * when the filter opened. With `hideOriginal` the active layer is hidden in the same edit. `source` is the pixels of the layer: an ImageData, or a canvas from `createCanvas` that then belongs to the document.
    */
   addLayerFromImage(target, label, source, { hideOriginal = false } = {}) {
@@ -1667,11 +1667,11 @@ export class PaintDocument extends EventTarget {
     if (!(source instanceof ImageData || typeof source?.getContext === 'function') || source.width !== this.width || source.height !== this.height)
       throw new Error('The filter returned an unexpected image size.');
     if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
-    assertDocumentBudget(this.width, this.height, this._surfaces + 1);
+    assertDocumentBudget(this.width, this.height, this._surfaces + (this.activeLayer.mask ? 2 : 1));
     return this._edit(label, () => {
       const below = this.activeLayer, canvas = source instanceof ImageData ? createCanvas(this.width, this.height) : source;
       if (source instanceof ImageData) context(canvas).putImageData(source, 0, 0);
-      const layer = { id: id(), name: `${below.name} (${label})`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, tag: null, group: below.group ?? null, mask: null, canvas };
+      const layer = { id: id(), name: `${below.name} (${label})`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: below.clip, tag: null, group: below.group ?? null, mask: below.mask ? copy(below.mask) : null, canvas };
       if (hideOriginal) below.visible = false;
       this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
       this.activeLayerId = layer.id;
@@ -2250,7 +2250,7 @@ export class PaintDocument extends EventTarget {
     const box = region.bounds();
     if (!box) return false;
     yield;
-    this._edit(label, () => drawRegion(context(this._writable(layer, onMask ? 'mask' : 'canvas', box)), region, box, onMask && color ? [0, 0, 0, color[3]] : color), { paint: !onMask });
+    this._edit(label, () => drawRegion(context(this._writable(layer, onMask ? 'mask' : 'canvas', box)), region, box, onMask && color ? [0, 0, 0, color[3]] : color), { paint: !onMask, selection: Boolean(selected) });
     return true;
   }
 

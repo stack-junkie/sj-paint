@@ -182,6 +182,17 @@ export async function verifySjEffects(page, check) {
       !art.names.includes('copyLayer') && !art.names.includes('effectMix') && art.paperPreview === 0 && art.linePreview > 200, art);
     check('Line art adds a layer above the scan with transparent paper, hides the scan by default, keeps its pixels and is one undo step, also with Hide the original cleared', art.added && art.steps === 1 && art.scanKept && art.hideDefault && art.scanHidden && art.active &&
       art.paper === 0 && art.paperLeft === 0 && art.line > 200 && art.undone && art.redone && art.offShown && art.offUndone, art);
+    const masked = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), d = new PaintDocument(20, 10); d.setBackground(null);
+      d.addLayer(); d.setLayer(d.activeLayerId, { clip: true }); d.addLayerMask(d.activeLayerId);
+      const below = d.activeLayer; d.begin('mask'); below.mask.getContext('2d').fillRect(0, 0, 10, 10); d.commit();
+      const pixels = new ImageData(20, 10); pixels.data.fill(255);
+      d.addLayerFromImage(d.captureEditTarget(), 'Lines', pixels);
+      const made = d.activeLayer, at = x => made.mask?.getContext('2d').getImageData(x, 5, 1, 1).data[3];
+      const found = { above: made !== below && made.mask !== below.mask, hidden: at(5), shown: at(15), clip: made.clip, layers: d.layers.length }; d.undo();
+      return { ...found, undone: d.layers.length };
+    });
+    check('a layer made from a masked, clipped scan keeps its mask and clipping', masked.above && masked.hidden === 255 && masked.shown === 0 && masked.clip && masked.layers === 3 && masked.undone === 2, masked);
     await page.evaluate(() => { paintApp.doc.selectRect(0, 0, 10, 10); paintApp.actions['fx-line-art'](); });
     await frame();
     check('Line art asks for the selection to be finished first', await page.locator('#dialog[open] .fx-preview').count() === 0 && await page.evaluate(() => paintApp.doc.layers.length === 1));

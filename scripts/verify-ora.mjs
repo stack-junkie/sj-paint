@@ -100,6 +100,11 @@ test('what the format cannot keep is listed', () => {
   assert.equal(losses.length, 4);
   assert.match(oraLosses([plain], '#ffffff').at(-1), /background color/);
   assert.deepEqual(oraLosses([plain], null), []);
+  const inside = { ...plain, group: 'g' }, group = opacity => [{ id: 'g', opacity }];
+  assert.match(oraLosses([inside, inside], null, group(.5)).join(), /a group that is not fully opaque/);
+  assert.match(oraLosses([{ ...inside, blend: 'multiply' }], null, group(.5)).join(), /a group that is not fully opaque/);
+  assert.deepEqual(oraLosses([inside, plain], null, group(.5)), []);
+  assert.deepEqual(oraLosses([inside, { ...inside, blend: 'multiply' }], null, group(1)), []);
   assert.match(oraLosses([{ ...plain, tag: 'red' }]).join(), /Color tags/);
   assert.match(oraLosses([plain], null, [{ tag: 'red' }]).join(), /Color tags/);
   assert.match(losses[0], /1 layer mask is/); assert.match(losses[1], /2 layers are not kept/); assert.match(losses[2], /Alpha lock/); assert.match(losses[3], /Exclusion/);
@@ -179,13 +184,19 @@ test('what opens differently from the file is reported, and a file that opens as
   const two = [{ name: 'data/a.png', data: png() }, { name: 'data/b.png', data: png() }];
   const layerB = '<layer name="B" src="data/b.png"/>';
   assert.deepEqual(await notes(layerXml), []);
-  assert.deepEqual(await readOra(fixture('ora-independent.ora'), { admit }).then(ora => ora.notes), []);
   assert.deepEqual(await notes('<layer name="A" src="data/a.png" composite-op="svg:dst-in"/>'), ['a blend mode this editor does not have read as Normal']);
   assert.deepEqual(await notes(`<layer name="A" src="data/a.png" composite-op="svg:dst-in"/><layer name="B" src="data/b.png" composite-op="vendor:x"/>`, two), ['2 blend modes this editor does not have read as Normal']);
-  assert.deepEqual(await notes(`<stack opacity="0.5"><stack opacity="0.5">${layerXml}${layerB}</stack></stack>`, two), ['the opacity of nested stacks was applied to their layers one by one']);
+  assert.deepEqual(await notes(`<stack isolation="auto" opacity="0.5"><stack opacity="0.5">${layerXml}${layerB}</stack></stack>`, two), ['the opacity of nested stacks was applied to their layers one by one']);
   assert.deepEqual(await notes(`<stack opacity="0.5"><stack opacity="0.5">${layerXml}</stack></stack>`), []);
   assert.deepEqual(await notes(`<stack composite-op="svg:multiply">${layerXml}</stack>`), ['blend modes on stacks were dropped']);
   assert.deepEqual(await notes(`<stack composite-op="svg:src-over">${layerXml}</stack>`), []);
+  // A group is blended as one picture unless its isolation is auto. Here its layers blend one by one.
+  const apart = ['groups that were blended as one picture now blend layer by layer'], blended = '<layer name="B" src="data/b.png" composite-op="svg:multiply"/>';
+  assert.deepEqual(await notes(`<stack opacity="0.5">${layerXml}${layerB}</stack>`, two), apart);
+  assert.deepEqual(await readOra(fixture('ora-independent.ora'), { admit }).then(ora => ora.notes), apart);
+  assert.deepEqual(await notes(`<stack isolation="isolate">${layerXml}${blended}</stack>`, two), apart);
+  assert.deepEqual(await notes(`<stack isolation="auto">${layerXml}${blended}</stack>`, two), []);
+  assert.deepEqual(await notes(`<stack>${layerXml}${layerB}</stack>`, two), []);
   assert.deepEqual((await readOra(oraOf(stackXml(layerXml)), { admit, maxLayers: 0 })).notes, ['it has more layers than this document can hold, so it opened as one picture']);
 });
 

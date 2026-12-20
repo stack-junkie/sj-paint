@@ -128,6 +128,12 @@ export async function verifySjLasso(page, check) {
     await choose('lasso-erase'); await outline(square(15, 15, 25, 25));
     check('on a mask Lasso erase shows them again', await maskAlpha(20, 20) === 0 && await maskAlpha(12, 12) === 255);
 
+    await page.evaluate(() => paintApp.doc.selectRect(5, 5, 20, 20)); await choose('lasso-fill');
+    const onMask = async () => [await maskAlpha(7, 12), await maskAlpha(28, 35), await page.evaluate(() => paintApp.doc.selection?.canvas.width ?? 0)];
+    await outline(square(2, 8, 35, 38)); const once = await onMask();
+    await outline(square(2, 8, 36, 39)); const twice = await onMask();
+    check('on a mask a selection limits every outline and stays', [once, twice].every(([within, beyond, width]) => within === 255 && beyond === 0 && width === 20), { once, twice });
+
     // The outline shows on light and on dark pictures.
     for (const [name, color] of [['light', '#ffffff'], ['dark', '#101010']]) {
       await fresh(`(d) => { d.begin("art"); const c = d.activeLayer.canvas.getContext("2d"); c.fillStyle = "${color}"; c.fillRect(0, 0, 60, 40); d.commit(); }`); await choose('lasso-fill');
