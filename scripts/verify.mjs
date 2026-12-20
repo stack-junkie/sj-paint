@@ -107,6 +107,7 @@ import { verifyReferenceWindow } from './verify-reference-window.mjs';
 import { verifyMirrorView } from './verify-mirror-view.mjs';
 import { verifyPickerLoupe } from './verify-picker-loupe.mjs';
 import { verifyQuickMenu } from './verify-quick-menu.mjs';
+import { verifyTransparentColor } from './verify-transparent-color.mjs';
 import { verifySjMasks } from './verify-sj-masks.mjs';
 import { verifySjGroups } from './verify-sj-groups.mjs';
 import { verifyPalettePicture } from './verify-palette-picture.mjs';
@@ -226,6 +227,7 @@ try{
  await verifyMirrorView(page,check);
  await verifyPickerLoupe(page,check);
  await verifyQuickMenu(page,check);
+ await verifyTransparentColor(page,check);
  await verifySjMasks(page,check);
  await verifySjGroups(page,check);
  await verifyPalettePicture(page,check);

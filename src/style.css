@@ -157,6 +157,10 @@ body{--sj-icon:20px}
 .sj-side .sj-sep{width:18px;height:1px;margin:5px 0}
 .sj-side .sj-empty{white-space:normal;max-width:72px;font-size:11px;text-align:center}
 .sj-side .sj-shortcuts>button{min-width:28px;min-height:26px;padding:3px}
+#transparent-color{gap:5px;margin-left:6px;padding:3px 8px;white-space:nowrap}
+#transparent-color .sj-badge{width:16px;height:16px;margin:0;background-size:18px}
+.transparent-swatch{width:17px;height:17px;border:1px solid #8886;border-radius:50%;background:repeating-conic-gradient(#bbb 0 25%,white 0 50%) 0/8px 8px}
+@media(max-width:890px){#transparent-color{padding:3px 5px}#transparent-color .transparent-name{display:none}#sj-stabilizer{width:60px}}
 body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu.menu-sj{display:flex;flex-direction:column;width:min(764px,calc(100vw - 20px));max-height:calc(100vh - 60px);overflow:hidden}
 .sj-results{overflow:auto;min-height:48px;max-height:640px;scrollbar-gutter:stable}

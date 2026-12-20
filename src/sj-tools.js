@@ -5,6 +5,7 @@ export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
   { id: 'magic-select', label: 'Magic select', group: 'Select', icon: 'magic-select', action: 'magic-select' },
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
+  { id: 'transparent-color', label: 'Transparent color', group: 'Draw', icon: 'transparent-color', action: 'transparent-color', description: 'SJ brushes erase with it, as Color 1.' },
   { id: 'selection-brush', label: 'Make brush from selection', group: 'Draw', icon: 'selection-brush', action: 'selection-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
   { id: 'lasso-fill', label: 'Lasso fill', group: 'Draw', icon: 'lasso-fill', tool: 'lasso-fill' },
