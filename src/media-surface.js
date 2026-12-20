@@ -1,8 +1,10 @@
 // The working surface of a natural media stroke: the picture as it was, and what the stroke has laid on it, in tiles.
-import { makeSurface } from './stroke-surfaces.js';
+import { isOnCard, makeSurface } from './stroke-surfaces.js';
 
 const { ceil, floor, max, min } = Math;
 export const TILE = 128;
+/** How many tiles across and down are read together from the graphics card. */
+const BLOCK = 4;
 /** Shift and mask that turn a pixel position into its tile and its place in the tile. */
 export const TILE_SHIFT = Math.log2(TILE), TILE_MASK = TILE - 1;
 
@@ -16,9 +18,21 @@ export function createMediaSurface(ctx, fields, kept) {
   const { width, height } = ctx.canvas, columns = ceil(width / TILE), rows = ceil(height / TILE), tiles = [], changed = [];
   let scratch, image;
 
+  const blocks = isOnCard(ctx.canvas) ? new Map() : null;
+  /** The picture in one tile as bytes. A block is read before any of its tiles exists, so nothing has been painted there yet. */
+  function readTile(column, row) {
+    if (!blocks) return ctx.getImageData(column * TILE, row * TILE, TILE, TILE).data;
+    const side = BLOCK * TILE, over = column % BLOCK, down = row % BLOCK, number = (row - down) * columns + column - over;
+    let block = blocks.get(number);
+    if (!block) blocks.set(number, block = { left: BLOCK * BLOCK, data: ctx.getImageData((column - over) * TILE, (row - down) * TILE, side, side).data });
+    const bytes = new Uint8ClampedArray(TILE * TILE * 4);
+    for (let y = 0, from = (down * side + over) * TILE * 4; y < TILE; y++, from += side * 4) bytes.set(block.data.subarray(from, from + TILE * 4), y * TILE * 4);
+    if (!--block.left) blocks.delete(number);
+    return bytes;
+  }
   function tileAt(column, row) {
     const index = row * columns + column;
-    return tiles[index] ??= { x: column * TILE, y: row * TILE, source: ctx.getImageData(column * TILE, row * TILE, TILE, TILE).data, data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
+    return tiles[index] ??= { x: column * TILE, y: row * TILE, source: readTile(column, row), data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
   }
   /** The tile of a pixel and the pixel's place in it. Pixels outside the picture count as the nearest one inside. */
   const tileOf = (x, y) => tileAt((x < 0 ? 0 : x >= width ? width - 1 : x) >> TILE_SHIFT, (y < 0 ? 0 : y >= height ? height - 1 : y) >> TILE_SHIFT);
@@ -79,7 +93,7 @@ export function createMediaSurface(ctx, fields, kept) {
       }
     } finally { ctx.restore(); changed.length = 0; }
   }
-  function release() { if (scratch) scratch.canvas.width = scratch.canvas.height = 0; scratch = image = undefined; tiles.length = changed.length = 0; }
+  function release() { if (scratch) scratch.canvas.width = scratch.canvas.height = 0; scratch = image = undefined; tiles.length = changed.length = 0; blocks?.clear(); }
   const surface = { width, height, each, touch, tileOf, placeIn, gather, copy, flush, release };
   return surface;
 }

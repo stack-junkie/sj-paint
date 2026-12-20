@@ -17,6 +17,8 @@ import { createSprigs, fillsGaps, isSprig, sprigBrushes, sprigTips, sprigWords, 
 const TAU = Math.PI * 2;
 /** How far behind the tip each of the points that steady a stroke's direction is dragged, in brush sizes. */
 const TOW = .35;
+/** The radius in picture pixels below which a stamp that needs several canvases is made in main memory. */
+const SMALL_STAMP = 16;
 
 export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
@@ -276,8 +278,8 @@ export function selectionTip(canvas) {
   }
   return btoa(String.fromCharCode(...pixels));
 }
-function maskedTip(encoded) {
-  const {canvas,context}=makeSurface({width:64,height:64});
+function maskedTip(encoded, options) {
+  const {canvas,context}=makeSurface({width:64,height:64}, options);
   const pixels=context.createImageData(64,64), data=atob(encoded);
   for(let i=0;i<data.length;i++) pixels.data[i*4+3]=data.charCodeAt(i);
   context.putImageData(pixels,0,0);
@@ -323,14 +325,20 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   // `marks` are the stamps that composite() still has to draw on the paint, and `dirty` is what changed, a box for every mirrored copy.
   let kept, paint, marks = [], previous, lastDab, dirty = [], ended = false, travel = 0, velocity = 0, scale = 1, distanceToDab = 0, scratch, smeared = [];
 
-  const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask);
+  // Accelerated rasterization can give reflected subpixel splatters different coverage.
+  const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
+  const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip' && !stampsSprigs(brush, options.palette);
+  // Context options of the surfaces that go on the picture, and of those that stamps are drawn on. A stamp with a texture of its
+  // own and a blended one need changes of canvas, which take the graphics card longer than main memory takes to draw a small stamp.
+  const kind = surfaceOptions(ctx.canvas), sheetKind = steadyDrops ?? kind ?? ((mobileTexture || blending) && tipRadius * deviceScale < SMALL_STAMP ? { willReadFrequently: true } : undefined);
+  const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask, sheetKind);
   let stampIndex=0, details, detailAlpha = 1, patch, replaceTarget, together = false, filler = false;
   const special=new Set(motifs.map(([id])=>id));
   // Sprigs taper at both ends, so the newest ones stay apart from the painted surface until they are fully grown.
-  const sprigs = stampsSprigs(brush, options.palette) ? createSprigs({ length: brush.taper * size, color, palette: options.palette, scale: deviceScale }) : null;
+  const sprigs = stampsSprigs(brush, options.palette) ? createSprigs({ length: brush.taper * size, color, palette: options.palette, scale: deviceScale, surface: sheetKind }) : null;
   // Stamps pick their texture with chance of their own, so a seed paints the same dabs with any texture.
   const placing = randomSource(`${seed}:stamps`);
-  const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip' && !sprigs, mapped = textured && !mobileTexture, following = mapped && brush.textureLock === 'stroke';
+  const mapped = textured && !mobileTexture, following = mapped && brush.textureLock === 'stroke';
   // How far a tip can paint from its middle, in tip radii. A pixel tip snaps to its own grid, so it can lie to one side.
   const tipReach = tip => tip === 'pixel' ? 2.9 : isSprig(tip) ? SPRIG_REACH : special.has(tip) ? 1.5 : tip === 'bristle' ? 1.2 : tip === 'round' && !brush.mask ? 1.05 : 1.45;
   // `openness` is how much more of the texture light or fast handling shows, -1 to 1. `pace` is the pointer speed in pixels per millisecond.
@@ -379,20 +387,21 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     }
     last = dab;
   }
-  // Accelerated rasterization can give reflected subpixel splatters different coverage.
-  const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
-  const kind = surfaceOptions(ctx.canvas), ownerDocument = ctx.canvas.ownerDocument;
+  const { ownerDocument } = ctx.canvas;
   let easel;
   const margin = reachPast(size, transform);
   function initialize() {
     kept = options.kept ?? createKeptPixels(ctx.canvas);
     if (blending) {
       // These work on the picture itself, so they get a copy of it to change.
-      work = createTiles(ctx.canvas, { fill: ({ context, x, y, across, down }) => kept.put(context, { left: x, top: y, right: x + across, bottom: y + down }, -x, -y) });
+      // From the graphics card to main memory it goes as bytes, because drawing would move the copy to the card.
+      work = createTiles(ctx.canvas, { options: sheetKind, fill: ({ context, x, y, across, down }) => {
+        if (sheetKind === kind) kept.put(context, { left: x, top: y, right: x + across, bottom: y + down }, -x, -y); else context.putImageData(kept.read(x, y, across, down), 0, 0);
+      } });
       return;
     }
-    if (steadyDrops && !kind) easel = makeSurface(ctx.canvas, steadyDrops);
-    paint = easel ? createSheet(easel.context, { options: steadyDrops }) : createSheet(ctx, { kept, options: steadyDrops ?? kind });
+    if (steadyDrops && !kind && !mobileTexture) easel = makeSurface(ctx.canvas, steadyDrops);
+    paint = mobileTexture ? createSheet(ctx, { options: sheetKind, apart: true }) : easel ? createSheet(easel.context, { options: steadyDrops }) : createSheet(ctx, { kept, options: sheetKind });
   }
   function markDirty(x, y, radius, mirror, tall = radius) {
     const xs = [], ys = [], matrix = mirror ? transform.multiply(mirror) : transform;
@@ -411,7 +420,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   let coverage, coverageRadius, work, around;
   function blendCoverage(radius, side, amount) {
     if (coverageRadius === radius) return coverage.canvas;
-    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument }, kind);
+    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
     const c = coverage.context, center = side / 2;
     const soft = c.createRadialGradient(center, center, 0, center, center, radius);
     soft.addColorStop(0, '#000');
@@ -427,8 +436,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   function blend(x, y) {
     const radius = Math.max(1, tipRadius * scale * deviceScale), amount = clamp(brush.flow / 100 * opacity, 0, 1);
     const blur = brush.effect === 'blur' ? Math.max(1, radius * .3) : 0, pad = Math.ceil(radius + blur * 2) + 2, side = pad * 2;
-    if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument }, kind);
-    if (blur && (!around || around.canvas.width < side)) around = makeSurface({ width: side, height: side, ownerDocument }, kind);
+    if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
+    if (blur && (!around || around.canvas.width < side)) around = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
     const patch = scratch.context, mask = blendCoverage(radius, side, amount);
     mirrors.forEach((mirror, index) => {
       const matrix = mirror ? transform.multiply(mirror) : transform;
@@ -464,6 +473,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     return { cell, cells };
   }
 
+  // Reading a DOMMatrix for every stamp is slow.
+  const { a: ta, b: tb, c: tc, d: td, e: te, f: tf } = transform;
   let single, spot;
   /** An empty surface around one stamp, for a texture that must come out of that stamp alone. It draws in stroke coordinates. */
   function loose(x, y, radius, mirror) {
@@ -471,16 +482,16 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const half = Math.ceil(radius * Math.max(Math.abs(matrix.a) + Math.abs(matrix.c), Math.abs(matrix.b) + Math.abs(matrix.d))) + 2, side = half * 2;
     if (!single || single.canvas.width < side) {
       freeSurface(single);
-      single = makeSurface({ width: side, height: side, ownerDocument }, steadyDrops ?? kind);
+      single = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
     }
     spot = { left: Math.floor(cx) - half, top: Math.floor(cy) - half, side };
-    const c = single.context; c.resetTransform(); c.clearRect(0, 0, side, side); c.setTransform(new DOMMatrix().translate(-spot.left, -spot.top).multiply(transform));
+    const c = single.context; c.resetTransform(); c.clearRect(0, 0, side, side); c.setTransform(ta, tb, tc, td, te - spot.left, tf - spot.top);
     return c;
   }
-  /** Lay that stamp over the paint. */
-  function lay(c) {
+  /** Lay that stamp over the paint, on a sheet that shows the picture from (x, y). */
+  function lay(c, x, y) {
     const { left, top, side } = spot;
-    c.save(); c.resetTransform(); c.drawImage(single.canvas, 0, 0, side, side, left, top, side, side); c.restore();
+    c.resetTransform(); c.drawImage(single.canvas, 0, 0, side, side, left - x, top - y, side, side);
   }
 
   /** The details of a stamp, which show over the paint. `draw(context)` gets a context that draws where `context` draws now, also when that is a loose stamp. */
@@ -525,7 +536,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     for (const mirror of mirrors) {
     let box = markDirty(cx, cy, reached, mirror);
     if (joined) box = unionBox(box, markDirty(before.x,before.y,reached,mirror));
-    marks.push({ box, detailed, draw(sheet) {
+    marks.push({ box, detailed, draw(sheet, left, top) {
     const context = mobileTexture ? loose(cx, cy, reached + (joined ? Math.hypot(before.x - cx, before.y - cy) : 0), mirror) : sheet;
     let over = null;
     context.save();
@@ -591,9 +602,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       try {
         if (mirror) context.transform(mirror.a, mirror.b, mirror.c, mirror.d, mirror.e, mirror.f);
         context.translate(cx, cy); context.rotate(rotation + brush.textureAngle * Math.PI / 180); context.scale(look & 1 ? -1 : 1, look & 2 ? -1 : 1); context.globalCompositeOperation = 'destination-out';
-        context.drawImage(textureTile(brush.texture, worn, side, brush.textureScale / 100, look >> 2), side / 2 - half, side / 2 - half, half * 2, half * 2, -half, -half, half * 2, half * 2);
+        context.drawImage(textureTile(brush.texture, worn, side, brush.textureScale / 100, look >> 2, sheetKind), side / 2 - half, side / 2 - half, half * 2, half * 2, -half, -half, half * 2, half * 2);
       } finally { context.restore(); }
-      lay(sheet);
+      lay(sheet, left, top);
     }
     return over;
     } });
@@ -665,17 +676,17 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     const apart = !blending && Boolean(sprigs || details || mapped || brush.effect==='replace' || stamps.some(({ detailed }) => detailed));
     kept.keep(area);
     if (!blending) {
-      const over = [], inStroke = draw => context => { context.setTransform(transform); draw(context); };
+      const over = [], inStroke = draw => (context, x, y) => { context.setTransform(transform); draw(context, x, y); };
       if (apart) {
         const across=width+(sprigs?SPARE:0), down=height+(sprigs?SPARE:0);
         if(!patch || patch.canvas.width<across || patch.canvas.height<down) {
-          patch=makeSurface({width:Math.max(across,patch?.canvas.width||0),height:Math.max(down,patch?.canvas.height||0),ownerDocument}, kind);
+          patch=makeSurface({width:Math.max(across,patch?.canvas.width||0),height:Math.max(down,patch?.canvas.height||0),ownerDocument}, sprigs ? sheetKind : kind);
         }
         resetState(patch.context); patch.context.clearRect(0,0,width,height);
       }
-      paint.paint(area, inStroke(context => { for (const { draw } of stamps) { const detail = draw(context); if (detail) over.push(detail); } }), { reach: margin,
+      paint.paint(area, inStroke((context, x, y) => { for (const { draw } of stamps) { const detail = draw(context, x, y); if (detail) over.push(detail); } }), { reach: margin,
         // The growing sprigs go over the paint at their place in the picture, so a sprig is sampled the same whichever area is redrawn.
-        done: sprigs && inStroke(sheet => { sprigs.draw(sheet, mirrors, travel); patch.context.drawImage(sheet.canvas, left, top, width, height, 0, 0, width, height); settle(patch, kind); }) });
+        done: sprigs && inStroke(sheet => { sprigs.draw(sheet, mirrors, travel); patch.context.drawImage(sheet.canvas, left, top, width, height, 0, 0, width, height); settle(patch, sheetKind); }) });
       if (apart && !sprigs) paint.put(patch.context, area, -left, -top);
       if (over.length) {
         details ??= createSheet(ctx, { kept });

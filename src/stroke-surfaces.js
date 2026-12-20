@@ -29,6 +29,8 @@ export function makeSurface(canvas, contextOptions) {
 export const reachPast = (size, { a, b, c, d }) => 8 + Math.ceil(size * Math.sqrt(Math.abs(a * d - b * c)) * .25);
 // Canvases that moveToCard() has moved. They stay there.
 const onCard = new WeakSet();
+/** Whether a picture has been moved to the graphics card, so reading its bytes takes a round trip however few they are. */
+export const isOnCard = canvas => onCard.has(canvas);
 /** Move a picture to the graphics card. It goes there with the first paint in any case, and only then is it fast to copy from it. */
 function moveToCard(canvas) {
   if (onCard.has(canvas)) return;
@@ -85,12 +87,12 @@ export function createTiles(picture, { fill = null, options = surfaceOptions(pic
   }
   return {
     each,
-    /** Take over a box of a canvas the size of the picture. */
-    take(canvas, box) {
+    /** Take over a box of a canvas that shows the picture from (left, top). */
+    take(canvas, box, left = 0, top = 0) {
       each(box, true, (tile, x, y, across, down) => {
         const { context } = tile;
         context.clearRect(x - tile.x, y - tile.y, across, down);
-        context.drawImage(canvas, x, y, across, down, x - tile.x, y - tile.y, across, down); settle(tile, options);
+        context.drawImage(canvas, x - left, y - top, across, down, x - tile.x, y - tile.y, across, down); settle(tile, options);
       });
     },
     /** Draw a box on a context, moved by `dx` and `dy`. */
@@ -163,15 +165,18 @@ export function createKeptPixels(canvas, { still = false } = {}) {
  * Paint that a stroke collects apart from the picture. Chromium smooths an edge by its exact place on a surface, so paint
  * drawn on a smaller one comes out slightly different. The paint is therefore drawn on `ctx`, a surface the size of the
  * picture, and taken off again right away. `kept` has the old pixels of that surface when it is the picture itself.
+ * With `apart` it is drawn on a surface of its own that only reaches around the box. That is for paint put down at whole pixels,
+ * which comes out the same anywhere.
  */
-export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.canvas) } = {}) {
+export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.canvas), apart = false } = {}) {
   const { canvas } = ctx, tiles = createTiles(canvas, { options });
-  // What the surface showed where paint is drawn on it.
+  // What the surface showed where paint is drawn on it, or with `apart` the surface itself.
   let under;
   return {
     /**
-     * Add to the paint around a box with `draw(ctx)`, and up to `reach` pixels past it. `done(ctx)` can then read the paint
-     * off the surface, and draw on it for that. Afterwards the surface looks as it did.
+     * Add to the paint around a box with `draw(context, x, y)`, and up to `reach` pixels past it. The context shows the picture
+     * from (x, y). `done(context, x, y)` can then read the paint off the surface, and draw on it for that. Afterwards the
+     * picture looks as it did.
      */
     paint(box, draw, { reach, done }) {
       const left = Math.max(0, box.left - reach), top = Math.max(0, box.top - reach), right = Math.min(canvas.width, box.right + reach), bottom = Math.min(canvas.height, box.bottom + reach);
@@ -180,14 +185,19 @@ export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.can
         const size = { width: Math.max(width, under?.canvas.width ?? 0), height: Math.max(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
         freeSurface(under); under = makeSurface(size, options);
       }
+      const surface = apart ? under.context : ctx, x = apart ? left : 0, y = apart ? top : 0;
+      const paintOn = () => {
+        resetState(surface); surface.beginPath(); surface.rect(left - x, top - y, width, height); surface.clip();
+        surface.clearRect(left - x, top - y, width, height); tiles.put(surface, around, -x, -y);
+        surface.save(); try { draw(surface, x, y); } finally { surface.restore(); }
+        tiles.take(surface.canvas, around, x, y); done?.(surface, x, y);
+      };
+      if (apart) { surface.save(); try { paintOn(); } finally { surface.restore(); } return; }
       kept?.keep(around);
       under.context.clearRect(0, 0, width, height); under.context.drawImage(canvas, left, top, width, height, 0, 0, width, height); settle(under, options);
       ctx.save();
       try {
-        resetState(ctx); ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
-        ctx.clearRect(left, top, width, height); tiles.put(ctx, around);
-        ctx.save(); try { draw(ctx); } finally { ctx.restore(); }
-        tiles.take(canvas, around); done?.(ctx);
+        paintOn();
         resetState(ctx); ctx.clearRect(left, top, width, height); ctx.drawImage(under.canvas, 0, 0, width, height, left, top, width, height);
       } finally { ctx.restore(); }
     },

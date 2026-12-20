@@ -28,6 +28,8 @@ async function compare({ old, only }) {
   const scenes = {
     plain: {}, large: { size: 330, opacity: .6, batch: true, room: [1200, 1000] }, faint: { opacity: .45, size: 23 }, batched: { batch: true }, lone: { path: [[512, 512]] }, beside: { path: [[-900, -900], [-870, -880], [40, 60]], batch: true },
     mirrored: { symmetry: 'kaleidoscope', batch: true, size: 18 }, steady: { stabilizer: 30 }, palette: { palette: [[0xff0000, 0x00aa44], [0x2244ff]] },
+    // Reads a picture that the stroke before it has moved to the graphics card.
+    second: { after: 'ink-pen', batch: true },
   };
   const documents = { layer: {}, mask: { mask: true }, locked: { locked: true }, 'locked mask': { mask: true, locked: true }, cancelled: { cancel: true } };
   function paint(doc, code, kind, id, scene, finish) {
@@ -56,6 +58,7 @@ async function compare({ old, only }) {
     if (mask) { doc.addLayerMask(doc.activeLayerId); doc.maskEditing = true; }
     if (locked) doc.setLayer(doc.activeLayerId, { lockAlpha: true });
     const states = [];
+    if (scene.after) paint(doc, code, 'sj', scene.after, { size: 12 }, () => doc.commit());
     paint(doc, code, kind, id, scene, () => { if (cancel) doc.cancel(); else doc.commit(); states.push(pixels(doc)); });
     if (!cancel) { doc.undo(); states.push(pixels(doc)); doc.redo(); states.push(pixels(doc)); }
     return states.flat();
