@@ -9,7 +9,7 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES, LAYER_TAGS } from './engine.js';
 import { runSearch } from './search-progress.js';
 import { createDocumentView } from './document-view.js';
 import { isLarge } from './stroke-surfaces.js';
@@ -235,6 +235,18 @@ function renderThumbnail(c,l){
   if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
   if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
 }
+function tagTitle(tag){return LAYER_TAGS.find(([id])=>id===tag)?.[1]||'';}
+// The row's menu: the color tag of a layer or group. It reuses the main menu element.
+function showTagMenu(row,x,y){
+  const group=row.dataset.key?.startsWith('group:')?doc.group(row.dataset.key.slice(6)):null,layer=group?null:doc.layers.find(l=>l.id===row.dataset.layer),item=group||layer;if(!item)return;
+  commitText();closeSubmenu();if(menuAnchor)menuAnchor.setAttribute('aria-expanded','false');
+  const m=$('#menu'),anchor=row.querySelector('.layer-select,.group-name');menuAnchor=anchor;
+  m.classList.remove('brush-lib','menu-outline','menu-sj');m.dataset.tagTarget=group?`group:${group.id}`:`layer:${layer.id}`;
+  m.setAttribute('role','menu');m.setAttribute('aria-label',`Color tag for ${item.name}`);
+  m.innerHTML=`<div class="menu-heading" role="presentation">Color tag</div>`+[['','None'],...LAYER_TAGS].map(([id,title])=>`<button type="button" role="menuitemradio" data-layer-tag="${id}" aria-checked="${(item.tag||'')===id}"><span><span class="tag-check">${(item.tag||'')===id?icon('check',14):''}</span>${id?`<span class="tag-swatch" data-tag="${id}" aria-hidden="true"></span>`:''}${esc(title)}</span></button>`).join('');
+  m.hidden=false;m.style.left=Math.max(10,Math.min(x,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-m.offsetHeight-10))+'px';
+  (m.querySelector('[aria-checked="true"]')||m.querySelector('button'))?.focus({preventScroll:true});
+}
 function renderLayers(){
   const list=$('#layer-list'),focused=list.contains(document.activeElement)?document.activeElement:null;
   // Rows from the top down, with a header row above the first layer of each group.
@@ -256,6 +268,7 @@ function renderLayers(){
       eye.dataset.groupVisible=g.id;eye.title=`${g.visible?'Hide':'Show'} group`;eye.setAttribute('aria-label',`${eye.title} ${g.name}`);eye.setAttribute('aria-pressed',String(g.visible));
       if(eye.dataset.visibleState!==String(g.visible)){eye.innerHTML=icon(g.visible?'eye':'hidden',17);eye.dataset.visibleState=String(g.visible);}
       name.dataset.groupRename=g.id;name.textContent=g.name;name.title='Rename group';
+      const gTag=tagTitle(g.tag);row.dataset.tag=g.tag||'';if(gTag){name.setAttribute('aria-label',`${g.name}, tag ${gTag}`);name.title=`Rename group. Tag: ${gTag}`;}else name.removeAttribute('aria-label');
       opacity.dataset.groupOpacity=g.id;opacity.setAttribute('aria-label',`Opacity of ${g.name}`);if(document.activeElement!==opacity)opacity.value=Math.round(g.opacity*100);
       row.querySelector('.group-remove').dataset.groupRemove=g.id;
       continue;
@@ -266,6 +279,7 @@ function renderLayers(){
     eye.dataset.visible=l.id;eye.title=`${l.visible?'Hide':'Show'} layer`;eye.setAttribute('aria-label',`${eye.title} ${l.name}`);eye.setAttribute('aria-pressed',String(l.visible));
     if(eye.dataset.visibleState!==String(l.visible)){eye.innerHTML=icon(l.visible?'eye':'hidden',17);eye.dataset.visibleState=String(l.visible);}
     select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('span').textContent=l.name;
+    const lTag=tagTitle(l.tag);row.dataset.tag=l.tag||'';if(lTag){select.setAttribute('aria-label',`Select layer ${l.name}, tag ${lTag}`);select.title=`Select layer. Press F2 to rename. Tag: ${lTag}`;}
     c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
   if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true});
@@ -688,6 +702,7 @@ addEventListener('pointercancel',e=>{if(layerDrag&&e.pointerId===layerDrag.point
 addEventListener('keydown',e=>{if(e.key==='Escape'&&layerDrag)endLayerDrag();},true);
 $('#history-list').addEventListener('click',safe(e=>{const row=e.target.closest('[data-history]');if(row)actions['history-step'](e,Number(row.dataset.history));}));
 $('#layer-list').addEventListener('change',safe(e=>{const id=e.target.dataset?.groupOpacity;if(!id)return;if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.setGroup(id,{opacity:Math.max(0,Math.min(100,Number(e.target.value)||0))/100});}));
+$('#layer-list').addEventListener('contextmenu',e=>{const row=e.target.closest('.layer,.layer-group');if(!row)return;e.preventDefault();const r=row.getBoundingClientRect(),fromKeyboard=e.button!==2;showTagMenu(row,fromKeyboard?r.left+24:e.clientX,fromKeyboard?r.bottom:e.clientY);});
 $('#layer-list').addEventListener('dblclick',safe(async e=>{const row=e.target.closest('[data-layer]');if(row)await renameLayer(row.dataset.layer);}));
 
 let activeDialog=null;
@@ -849,7 +864,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   if (flattens || losesSettings) {
     const choice = await dialog(
       flattens ? 'Save as flattened image?' : 'Save without SJ layer settings?',
-      `<p>${flattens ? 'The image combines visible layers.' : 'This Paint file cannot keep blend modes, alpha lock, clipping, masks or groups.'} Save a .sjpaint project to keep all layer settings. Otherwise the drawing stays open with unsaved changes.</p>`,
+      `<p>${flattens ? 'The image combines visible layers.' : 'This Paint file cannot keep blend modes, alpha lock, clipping, masks, groups or color tags.'} Save a .sjpaint project to keep all layer settings. Otherwise the drawing stays open with unsaved changes.</p>`,
       flattens ? 'Save image' : 'Save anyway', 'Save .sjpaint');
     if (!choice) return false;
     if (!doc.matchesEditTarget(target)) { toast('Save canceled because the drawing changed.'); return false; }
@@ -1438,6 +1453,12 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.submenu){openSubmenu({focus:true});return;}
   if(t.dataset.recentFile){const id=t.dataset.recentFile;closeMenu();await withFileOperation(()=>openDocument(()=>openRecentFile(id)));return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
+  if(t.dataset.layerTag!==undefined){
+    const [kind,id]=$('#menu').dataset.tagTarget.split(':'),tag=t.dataset.layerTag||null;closeMenu();
+    if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();
+    if(kind==='group')doc.setGroup(id,{tag});else doc.setLayer(id,{tag});
+    return;
+  }
   if(t.dataset.command){const cmd=t.dataset.command;closeMenu();if(cmd.startsWith('tool:')||cmd.startsWith('sjbrush:'))chooseTarget(cmd);else if(cmd.startsWith('outline:')||cmd.startsWith('fillStyle:')){const kind=cmd.slice(0,cmd.indexOf(':')),value=cmd.slice(kind.length+1);state[kind]=value;updateToolState();updatePendingStyle();}else await executeAction(cmd,e);return;}
   if(t.dataset.textAlign){const focus=takeTextFocus(t);state.align=t.dataset.textAlign;updateToolState();styleText();restoreTextFocus(focus);return;}
   if(t.dataset.color||t.dataset.recent){const focus=takeTextFocus(t),color=t.dataset.color||t.dataset.recent;state[e.shiftKey?'secondary':'primary']=color;preferences.remember(color);updateToolState();styleText();updatePendingStyle();restoreTextFocus(focus);return;}
