@@ -21,6 +21,9 @@ New SJ Paint tools:
 
 Faster:
 
+- Zoom blur and Spin blur are several times faster.
+- A large lasso fill or erase shows progress and can be canceled.
+- Polygons finish sooner on large pictures, and copying one holds up the window for less time.
 - Inverting a selection, free-form selection, pasting, masks and clipping finish sooner on large pictures.
 - Gradients on very large pictures show progress and can be canceled.
 - Long strokes on large pictures have shorter pauses.
