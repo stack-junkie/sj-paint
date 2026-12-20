@@ -122,6 +122,10 @@
   flex: none;
   padding: 4px 8px;
 }
+#sj-palette #pal-picking button {
+  flex: none;
+  padding: 4px 14px;
+}
 #pal-count {
   margin-left: auto;
   color: var(--muted);
@@ -501,7 +505,7 @@
   padding: 6px;
   gap: 4px;
 }
-#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources) {
+#sj-palette[data-side] :is(#pal-toolbar, #pal-selection, [data-pal='done'], [data-pal='more'], #pal-more, #pal-sources, #pal-picking) {
   display: none;
 }
 #sj-palette[data-side] #pal-footer {

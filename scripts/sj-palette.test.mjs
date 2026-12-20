@@ -2,7 +2,7 @@ import { nearEdge, splitSizes } from '../src/panel-layout.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches } from '../src/palette.js';
+import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches, addColor } from '../src/palette.js';
 import { sortByColor, keepOrder } from '../src/palette-order.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
@@ -297,4 +297,22 @@ test('a custom order survives removed and added swatches', () => {
   assert.deepEqual(fewer.map(row => [...row.colors]), ['0000FF FF0000', 'FFFFFF'].map(listed));
   assert.equal(fewer[1].base, -1);
   assert.deepEqual(keepOrder([], [loose([5])]).map(row => [...row.colors]), [[5]]);
+});
+
+test('a picked color goes to the end of the loose colors, and one the palette has is not added again', () => {
+  const rows = [loose(listed('0000FF FF0000'), ['Sea', 'Rose'])];
+  const first = addColor(rows, 0x00ff00);
+  assert.deepEqual([first.rows.length, ...first.rows[0].colors], [1, ...listed('0000FF FF0000 00FF00')]);
+  assert.deepEqual([first.focus, first.rows[0].labels.slice(0, 2)], [[0, 2], ['Sea', 'Rose']]);
+  assert.deepEqual([...rows[0].colors], listed('0000FF FF0000'));
+  assert.equal(addColor(first.rows, 0xff0000), null);
+  assert.deepEqual(addColor([], 5).focus, [0, 0]);
+});
+
+test('a picked color never joins a shade family, a kept row or a named group', () => {
+  for (const row of [{ ...loose([1, 2]), base: 0 }, { ...loose([1, 2]), keepRow: true }, loose([1, 2], [], 'Moss')]) {
+    const { rows, focus } = addColor([row], 3);
+    assert.equal(rows[0], row);
+    assert.deepEqual([[...rows[1].colors], focus], [[3], [1, 0]]);
+  }
 });

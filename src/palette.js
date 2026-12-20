@@ -155,6 +155,17 @@ export function removeSwatches(rows, positions) {
   });
 }
 
+// Add a picked color after the others, or give null when the palette has it. A very long row is not copied for one pick.
+export function addColor(rows, value) {
+  if (rows.some(row => row.colors.includes(value))) return null;
+  const result = rows.slice(),
+    last = rows.at(-1);
+  if (last && last.base < 0 && !last.keepRow && !last.name && last.colors.length < 1000)
+    result[result.length - 1] = insertSwatch(last, last.colors.length, value);
+  else result.push(loose([value]));
+  return { rows: result, focus: [result.length - 1, result.at(-1).colors.length - 1] };
+}
+
 // Make shade previews against the full palette, including swatches on other
 // pages. The packed bitset uses 2 MiB even for all 16 million RGB values.
 export function shadePreview(rows, positions) {
@@ -230,6 +241,19 @@ export function insertShades(rows, positions, families) {
   return { rows: result, focus };
 }
 
+function insertSwatch(row, k, value, label = '') {
+  const colors = new Uint32Array(row.colors.length + 1);
+  colors.set(row.colors.subarray(0, k));
+  colors[k] = value;
+  colors.set(row.colors.subarray(k), k + 1);
+  const labels = row.labels?.slice() || [];
+  if (label || labels.length) {
+    if (labels.length < k) labels.length = k;
+    labels.splice(k, 0, label);
+  }
+  return { ...row, colors, labels, base: row.base >= k ? row.base + 1 : row.base };
+}
+
 // Remove one swatch, or move it to the destination slot. Never mutate the
 // previous snapshot, which still belongs to Undo palette edit.
 export function moveSwatch(rows, [i, j], destination) {
@@ -246,18 +270,9 @@ export function moveSwatch(rows, [i, j], destination) {
   result[i] = removed;
   if (destination) {
     const [r, k] = destination,
-      target = result[r],
-      colors = new Uint32Array(target.colors.length + 1);
-    colors.set(target.colors.subarray(0, k));
-    colors[k] = value;
-    colors.set(target.colors.subarray(k), k + 1);
-    const labels = target.labels?.slice() || [];
-    if (label || labels.length) {
-      if (labels.length < k) labels.length = k;
-      labels.splice(k, 0, label);
-    }
-    const base = source.base === j && (r === i || target.base < 0) ? k : target.base >= k ? target.base + 1 : target.base;
-    result[r] = { ...target, colors, labels, base };
+      target = result[r];
+    result[r] = insertSwatch(target, k, value, label);
+    if (source.base === j && (r === i || target.base < 0)) result[r].base = k;
   }
   if (!result[i].colors.length) result.splice(i, 1);
   return result;

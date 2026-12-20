@@ -1048,13 +1048,17 @@ export class PaintDocument extends EventTarget {
   }
   /** The color the picture shows at a pixel, as a #rrggbb string. */
   colorAt(x, y) { return this.colorReader()(x, y); }
-  /** `colorAt` for many pixels one after the other. What it has to draw first, which can be the whole picture, is drawn again only after an edit. */
-  colorReader() {
+  /**
+   * `colorAt` for many pixels one after the other. What it has to draw first, which can be the whole picture, is drawn again only after an edit.
+   * With `clear` a fully transparent pixel gives that instead of a color.
+   */
+  colorReader({ clear } = {}) {
     let drawn = null, pixels = null;
     return (x, y) => {
       if (!this.matchesEditTarget(drawn)) { drawn = this.captureEditTarget(); pixels = this.searchPixels(); }
       let word = 0;
       pixels.read(y, 1, words => { word = words[x]; });
+      if (clear && !(word >>> 24)) return clear;
       return `#${[0, 8, 16].map(shift => (word >>> shift & 255).toString(16).padStart(2, '0')).join('')}`;
     };
   }

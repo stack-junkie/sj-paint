@@ -17,18 +17,23 @@ import {
   removeSwatches,
   shadePreview,
   insertShades,
+  addColor,
 } from './palette.js';
 import { importPalette, serializePalette } from './palette-import.js';
 import { paletteStore } from './palette-store.js';
+import { PANELS_EVENT } from './hidden-panels.js';
 
 const pageSize = 120;
+// How many swatches the undo steps of a palette hold in all. The last step is always kept.
+const undoSwatches = 4e6;
 const empty = () => ({ name: '', rows: [] });
 const button = (id, label) => '<button type="button" data-pal="' + id + '">' + label + '</button>';
 const number = (key, label, value, max = 128) =>
   '<label>' + label + '<input type="number" name="' + key + '" min="0" max="' + max + '" value="' + value + '" required></label>';
+const skippedText = n => 'Skipped ' + n + ' duplicate color' + (n === 1 ? '.' : 's.');
 const errorText = e => e?.message || 'Could not save this palette.';
 
-export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, render, safe }) {
+export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, render, safe, settleDraft }) {
   const panel = document.createElement('aside');
   panel.id = 'sj-palette';
   panel.hidden = true;
@@ -51,7 +56,8 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       <span id="pal-count" role="status"></span>
       <button type="button" aria-label="Undo palette edit" title="Undo palette edit" data-pal="undo">${icon('undo', 16)}</button>
     </div>
-    <div id="pal-sources" hidden>${button('add', 'Enter or paste colors…')}${button('import', 'Import palette…')}${button('picture', 'From picture…')}</div>
+    <div id="pal-sources" hidden>${button('add', 'Enter or paste colors…')}${button('import', 'Import palette…')}${button('picture', 'From picture…')}${button('pick', 'Color picker')}</div>
+    <div class="pal-line" id="pal-picking" hidden><span>Click the picture to add colors</span>${button('pick-done', 'Done')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
     <button type="button" data-pal="unfilter" hidden>Clear filter</button>
     <div class="pal-line" id="pal-selection" hidden><span></span>${button('clear', 'Cancel')}</div>
@@ -79,8 +85,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     current = empty(),
     selection,
     start = 0,
-    undo,
+    undo = [],
     selecting = false,
+    picking = false,
+    picks = Promise.resolve(),
     busy = false,
     failed;
   const ready = paletteStore()
@@ -100,6 +108,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     });
   function show(value = true) {
     panel.hidden = !value;
+    if (!value) stopPicking();
     layout.visibility();
     render();
   }
@@ -245,7 +254,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     cmd('next').disabled = start + visible >= offset;
     cmd('arrange').disabled = size < 2;
     for (const id of ['rename', 'duplicate', 'delete', 'export']) cmd(id).disabled = !current.name;
-    cmd('undo').hidden = cmd('undo').disabled = !undo;
+    cmd('undo').hidden = cmd('undo').disabled = !undo.length;
     status();
   }
   async function change(next, previous, restoring = false, focus) {
@@ -256,11 +265,14 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     busy = true;
     try {
       await db.write(next, previous?.name);
-      undo = restoring ? null : { next: previous, previous: next };
+      if (restoring) undo.pop();
+      else undo.push({ next: previous, previous: next });
+      while (undo.length > 1 && undo.reduce((n, step) => n + total(step.next?.rows || []), 0) > undoSwatches) undo.shift();
       names = await db.names();
       current = next || (names.length ? await db.read(names[0]) : empty());
       failed = null;
       find('#pal-error').replaceChildren();
+      if (!current.name) stopPicking();
       reset(focus);
       show();
       if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -389,7 +401,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         : { name: previous?.name || result.title.trim(), rows, metadata };
     const skipped = previous && !replace ? total(rows) + total(previous.rows) - total(next.rows) : 0;
     await change(next, previous);
-    if (skipped) toast('Skipped ' + skipped + ' duplicate colors.');
+    if (skipped) toast(skippedText(skipped));
   }
 
   function add() {
@@ -562,6 +574,37 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     const { body, build } = pictureColors(doc);
     await offer('Palette from picture', body, 'Save colors', state.name.replace(/\.\w+$/, ''), build);
   }
+  // Picking colors from the picture, one click at a time, until Done, Escape or the choice of a tool.
+  async function startPicking() {
+    if (!current.name) await manage('new');
+    if (!current.name) return;
+    settleDraft();
+    picking = true;
+    find('#pal-picking').hidden = false;
+    cmd('pick-done').focus();
+    render();
+  }
+  function stopPicking() {
+    if (!picking) return;
+    picking = false;
+    const line = find('#pal-picking'),
+      focused = line.contains(document.activeElement);
+    line.hidden = true;
+    if (focused) cmd('sources').focus();
+    render();
+  }
+  // Quick clicks wait for each other, because each one saves the palette.
+  const pick = safe(value => (picks = picks.catch(() => {}).then(() => addPicked(value))));
+  async function addPicked(value) {
+    if (!current.name) return;
+    if (value === 'transparent') return toast('That part of the picture is transparent.');
+    const added = addColor(current.rows, color(value));
+    if (!added) return toast(skippedText(1));
+    await change({ ...current, rows: added.rows }, current, false, added.focus);
+  }
+  document.addEventListener(PANELS_EVENT, e => {
+    if (e.detail.hidden) stopPicking();
+  });
   async function manage(id) {
     if (id === 'delete') {
       if (await dialog('Delete palette?', '<p>' + esc(current.name) + '</p>', 'Delete')) await change(null, current);
@@ -595,6 +638,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   });
   const actions = {
     done: () => {
+      stopPicking();
       stopSelecting();
       search.value = '';
       bases.checked = false;
@@ -631,6 +675,8 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     sources: () => reveal('sources', find('#pal-sources').hidden),
     add,
     picture,
+    pick: startPicking,
+    'pick-done': stopPicking,
     arrange: arrangeColors,
     edit,
     shades: makeShades,
@@ -640,7 +686,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       if (!window.paintDesktop?.exportPalette) throw Error('Export requires the desktop app.');
       await window.paintDesktop.exportPalette({ text, suggestedName: current.name + '.json' });
     },
-    undo: () => change(undo.next, undo.previous, true),
+    undo: () => change(undo.at(-1).next, undo.at(-1).previous, true),
     retry: () => failed?.(),
     select: () => {
       selecting = true;
@@ -687,7 +733,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   list.onchange = safe(async () => {
     if (busy) return;
     current = await db.read(list.value);
-    undo = null;
+    undo = [];
     closeOptions();
     reset();
   });
@@ -776,6 +822,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey }));
       return;
     }
+    if (e.key === 'Escape' && picking) return;
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (step) {
       e.preventDefault();
@@ -799,6 +846,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       show(panel.hidden);
     },
     picture,
+    picking: () => picking,
+    stopPicking,
+    pick,
     brushColors: () => brush.colors(current.rows, selection),
     panelsChanged: layout.visibility,
     resetPanels: layout.reset,
