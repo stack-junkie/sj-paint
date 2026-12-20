@@ -120,6 +120,19 @@ export function writePixel(bytes, at, r, g, b, a) {
   bytes[at] = r * scale; bytes[at + 1] = g * scale; bytes[at + 2] = b * scale; bytes[at + 3] = a * 255;
 }
 
+/** Read the old picture between pixels into `mixed`, premultiplied and from 0 to 1. Outside it there is nothing. */
+export function readBetween(surface, x, y, mixed) {
+  x -= .5; y -= .5;
+  const ix = floor(x), iy = floor(y), tx = x - ix, ty = y - iy;
+  mixed.fill(0);
+  for (let i = 0; i < 4; i++) {
+    const px = ix + (i & 1), py = iy + (i >> 1);
+    if (px < 0 || py < 0 || px >= surface.width || py >= surface.height) continue;
+    const { source } = surface.tileOf(px, py), at = surface.placeIn(px, py) * 4, alpha = (i & 1 ? tx : 1 - tx) * (i > 1 ? ty : 1 - ty) * source[at + 3] / 255;
+    mixed[0] += source[at] / 255 * alpha; mixed[1] += source[at + 1] / 255 * alpha; mixed[2] += source[at + 2] / 255 * alpha; mixed[3] += alpha;
+  }
+}
+
 /** The look of a surface with four fields, premultiplied color and cover, laid over the picture or taken out of it with `erase`. */
 export const shadeCover = ({ opacity, erase }) => function shade(tile, left, top, right, bottom, bytes) {
   const { data, source } = tile;

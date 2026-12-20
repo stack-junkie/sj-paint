@@ -48,6 +48,10 @@ _Avoid_: bump brush, tangent brush
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. Sprig brushes build a stroke out of them.
 _Avoid_: stamp, motif
 
+**End mark**:
+A tip that an SJ brush draws once, where the stroke stops, such as an arrowhead or a leaf. It points the way the stroke ends and follows the pointer while the stroke is being drawn.
+_Avoid_: cap, stroke ending
+
 **Pass**:
 One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. A texture lies in a new place on each pass, so a gap stays only where every pass left it. A texture set to Fixed on picture stays where it is.
 _Avoid_: layer, coat

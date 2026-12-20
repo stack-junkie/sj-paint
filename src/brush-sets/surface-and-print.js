@@ -13,6 +13,9 @@ export default [
   ['Pixel brush', 'pixel-grunge', 'Pixel grunge', { tip: 'pixel', tipSize: 10, spacing: 5, count: 5, scatter: 105, pressure: 0 }],
   ['Pixel brush', 'pixel-rough-pencil', 'Rough pixel pencil', { tip: 'pixel', tipSize: 15, spacing: 8, count: 2, scatter: 30, pressure: 0 }],
   ['Pixel brush', 'pixel-square-nib', 'Square block nib', { tip: 'square', spacing: 3, pressure: 0 }],
+  ['Pixel brush', 'pixel-hard-line', 'Hard pixel line', { effect: 'pixels', pixel: 1, pressure: 100 }],
+  ['Pixel brush', 'pixel-block-pen', 'Block pixel pen', { effect: 'pixels', tipSize: 60, pixel: 4, pressure: 100 }],
+  ['Pixel brush', 'pixel-block-shape', 'Block pixel shape', { effect: 'shape', shape: 'solid', pixel: 4, pressure: 0 }],
 
   ['Halftone', 'halftone-bold-dots', 'Bold comic dots', { texture: 'halftone', textureScale: 230, textureAngle: 45, textureLock: 'picture', grain: 52, spacing: 5, pressure: 60 }],
   ['Halftone', 'halftone-soft-edge', 'Soft edge halftone', { hardness: 0, texture: 'halftone', textureScale: 115, textureAngle: 30, textureLock: 'picture', grain: 52, spacing: 5, pressure: 0 }],
@@ -61,6 +64,7 @@ export default [
 
   ['Noise', 'noise-curly', 'Curly noise', { tip: 'moon', turn: 'random', tipSize: 38, spacing: 6, count: 2, scatter: 65, sizeVary: 60, flow: 32, flowVary: 60, texture: 'cloud', textureScale: 30, textureLock: 'tip', grain: 28, pressure: 0 }],
   ['Noise', 'noise-random', 'Random noise', { tip: 'splat', turn: 'random', spacing: 18, scatter: 45, flow: 60, flowVary: 50, texture: 'tooth', textureScale: 70, textureLock: 'tip', grain: 72, pressure: 0 }],
+  ['Noise', 'noise-dirty-specks', 'Dirty specks', { effect: 'smudge', takes: 'beside', tipSize: 6, hardness: 80, spacing: 8, count: 8, scatter: 100, sizeVary: 70, added: 45, flow: 90, pressure: 20 }],
 
   ['Pattern fill', 'pattern-large-checker', 'Checkerboard fill', { tip: 'square', turn: 'follow', texture: 'checker', textureScale: 600, textureLock: 'picture', grain: 50, spacing: 5, pressure: 0 }],
   ['Pattern fill', 'pattern-reptile-skin', 'Reptile skin', { hardness: 60, texture: 'crackle', textureScale: 22, grain: 60, spacing: 5, pressure: 0 }],
@@ -92,4 +96,6 @@ export default [
   ['Texture', 'texture-scratch-shader', 'Scratch shader', { hardness: 30, angle: 30, angleVary: 10, spacing: 16, flow: 60, texture: 'fiber', textureScale: 40, textureLock: 'tip', grain: 60, pressure: 40 }],
   ['Texture', 'texture-grunge-fill', 'Grunge fill', { tip: 'square', turn: 'follow', spacing: 10, flow: 30, texture: 'plaster', textureScale: 70, textureLock: 'tip', grain: 55, pressure: 0 }],
   ['Texture', 'texture-scratched-fill', 'Scratched fill', { tip: 'square', turn: 'follow', spacing: 5, texture: 'fiber', textureScale: 45, textureAngle: 30, grain: 30, pressure: 0 }],
+  ['Texture', 'texture-dissolving', 'Dissolving paint', { effect: 'smudge', takes: 'beside', tipSize: 14, hardness: 60, spacing: 8, count: 6, scatter: 110, sizeVary: 50, flow: 95, pressure: 20 }],
+  ['Texture', 'texture-sliver-grain', 'Slivers of grain', { effect: 'smudge', takes: 'beside', tipSize: 30, aspect: 12, turn: 'follow', angleVary: 20, hardness: 60, spacing: 8, count: 5, scatter: 95, sizeVary: 60, flow: 85, pressure: 20 }],
 ];

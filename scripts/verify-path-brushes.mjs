@@ -159,7 +159,7 @@ async function cutouts(page, check) {
 async function everyBrush(page, check) {
   const found = await page.evaluate(async () => {
     const { surface, along, stroke } = window.pathBrushTools, { SJ_BRUSHES, normalizeBrush, symmetryMatrices } = await import('/src/sj-brushes.js');
-    const brushes = SJ_BRUSHES.filter(({ effect, tip }) => ['path', 'grid', 'shape'].includes(effect) || ['machine', 'rounded', 'spiked'].includes(tip));
+    const brushes = SJ_BRUSHES.filter(({ effect, tip, pixel }) => ['path', 'grid', 'shape'].includes(effect) && !pixel || ['machine', 'rounded', 'spiked'].includes(tip));
     const corners = [[40, 50], [250, 90], [90, 150], [60, 60], [200, 160], [230, 40]], wrong = { events: [], batch: [], round: [], erase: [], kept: [], mirror: [], tap: [], far: [] };
     const paper = () => { const c = surface(); c.fillStyle = '#3070b0'; c.fillRect(20, 10, 260, 180); return c; }, bytes = c => c.getImageData(0, 0, 300, 200).data, apart = (a, b) => {
       // A nearly empty pixel can only hold a coarse color, so colors count by how much paint there is.

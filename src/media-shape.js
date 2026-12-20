@@ -1,6 +1,7 @@
 // Shape builder: the outline the hand has drawn so far, filled, with a straight side from the newest point back to the first.
 import { createBoxes } from './media-boxes.js';
 import { lineWeight, touchLine, walkLine } from './media-lines.js';
+import { createCells, walkCells } from './media-pixels.js';
 import { TILE, TILE_MASK, TILE_SHIFT, erasePixel, writePixel } from './media-surface.js';
 
 const { abs, ceil, floor, hypot, max, min } = Math;
@@ -90,14 +91,26 @@ export function createShape(medium) {
   // Nodes lie this far apart along the path. The outline runs through the middles between them, so it turns its corners in a curve.
   const apart = size * brush.smoothing / 50, filled = FILLS[brush.shape] ?? FILLS.solid, takes = erase || brush.shape === 'cut', copies = [], live = new Float32Array(TILE * TILE);
 
+  // In whole pixels, a change anywhere in a square of the grid changes all of it, and each square on the path is filled too.
+  const side = brush.pixel;
+  let cells;
+  const snapped = surface => ({ ...surface, touch(left, top, right, bottom) {
+    const [x0, y0] = cells.box(cells.column(left), cells.row(top)), [, , x1, y1] = cells.box(cells.column(right), cells.row(bottom)); surface.touch(x0, y0, x1, y1);
+  } });
+
   function begin(surface, place) {
-    const field = copies.length + 1, add = createWinding(surface), middle = ([ax, ay], [bx, by]) => [(ax + bx) / 2, (ay + by) / 2];
+    if (side) cells ??= createCells(surface, side);
+    const field = copies.length + 1, add = createWinding(side ? snapped(surface) : surface), middle = ([ax, ay], [bx, by]) => [(ax + bx) / 2, (ay + by) / 2];
     // `pieces` are outlines to add for good. `shown` is the one from the last middle to the pointer, which goes again with the next.
     let start, node, from, along = 0, tail = [], pieces = [], shown = [], half = 0, share = 1;
     const copy = { lines: [] }; copies.push(copy);
     /** Draw a part of the outline that stays. */
     function keep(points) {
-      if (path) for (let i = 1; i < points.length; i++) {
+      if (side) for (let i = 1; i < points.length; i++) walkCells(cells.at(points[i - 1]), cells.at(points[i]), (column, row) => {
+        const box = cells.box(column, row);
+        surface.each(...box, (tile, left, top, right, bottom) => { const line = surface.extra(tile, 0); for (let y = top; y < bottom; y++) line.fill(1, y * TILE + left, y * TILE + right); }); surface.touch(...box);
+      });
+      else if (path) for (let i = 1; i < points.length; i++) {
         const [ax, ay] = points[i - 1], [bx, by] = points[i];
         walkLine(ax, ay, bx, by, half, true, 0, 0, surface.width, surface.height, (x, y, cover) => {
           const line = surface.extra(surface.tileOf(x, y), 0), at = (y & TILE_MASK) << TILE_SHIFT | x & TILE_MASK;
@@ -119,7 +132,7 @@ export function createShape(medium) {
       if (apart) { add([...pieces, shown.toReversed(), next], field); shown = next; }
       else if (next.length) { add([next], field); tail = tail.slice(-1); }
       pieces = [];
-      if (!path) return;
+      if (!path || side) return;
       for (const line of copy.lines) touchLine(surface, ...line);
       // With smoothing the last bit of the outline can still change, so it is only shown.
       const ends = apart ? [...tail, start] : [tail.at(-1), start];
@@ -128,7 +141,7 @@ export function createShape(medium) {
     }
     return {
       step({ x, y, scale, moved }) {
-        const point = [place.a * x + place.c * y + place.e, place.b * x + place.d * y + place.f];
+        const point = side ? cells.point(place, x, y) : [place.a * x + place.c * y + place.e, place.b * x + place.d * y + place.f];
         ({ half, share } = lineWeight(width * scale * place.grow));
         if (!start) { start = node = from = point; tail = [point]; keep([point, point]); return; }
         if (!apart) keep([tail.at(-1), point]);
@@ -137,7 +150,7 @@ export function createShape(medium) {
         if (apart && along >= apart - 1e-6) { along = 0; turn(point); }
       },
       show,
-      lift() { if (apart) keep(tail); keep([tail.at(-1), start]); show(); for (const line of copy.lines) touchLine(surface, ...line); copy.lines = []; },
+      lift() { if (apart) keep(tail); if (!side) keep([tail.at(-1), start]); show(); for (const line of copy.lines) touchLine(surface, ...line); copy.lines = []; },
     };
   }
 
@@ -168,5 +181,21 @@ export function createShape(medium) {
       writePixel(bytes, at, red * a + source[at] * rest, green * a + source[at + 1] * rest, blue * a + source[at + 2] * rest, a + rest * 255);
     }
   }
-  return { fields: 0, spacing: max(1, min(3, size * .08)), directed: false, begin, shade };
+  /** The same in whole squares. A square is filled when its middle is. */
+  function shadeCells(tile, left, top, right, bottom, bytes, surface) {
+    const [red, green, blue] = color, line = tile.extras?.[0], middle = side / 2, odd = side % 2, held = (field, x, y) => surface.tileOf(x, y).extras?.[field]?.[surface.placeIn(x, y)] ?? 0;
+    for (let row = cells.row(tile.y + top); row <= cells.row(tile.y + bottom - 1); row++) for (let column = cells.column(tile.x + left); column <= cells.column(tile.x + right - 1); column++) {
+      const [x0, y0, x1, y1] = cells.box(column, row), fromX = max(left, x0 - tile.x), fromY = max(top, y0 - tile.y), toX = min(right, x1 - tile.x), toY = min(bottom, y1 - tile.y), x = floor(x0 + middle), y = floor(y0 + middle);
+      let a = line?.[fromY * TILE + fromX] ? 1 : 0;
+      for (let n = 1; n <= copies.length && !a; n++) if (filled(odd ? held(n, x, y) : (held(n, x, y) + held(n, x - 1, y) + held(n, x, y - 1) + held(n, x - 1, y - 1)) / 4) >= .5) a = 1;
+      a *= flow * opacity;
+      if (!a) continue;
+      for (let py = fromY; py < toY; py++) for (let at = (py * TILE + fromX) * 4, end = (py * TILE + toX) * 4; at < end; at += 4) {
+        if (takes) { erasePixel(bytes, at, a); continue; }
+        const rest = (1 - a) * tile.source[at + 3] / 65025;
+        writePixel(bytes, at, red * a + tile.source[at] * rest, green * a + tile.source[at + 1] * rest, blue * a + tile.source[at + 2] * rest, a + rest * 255);
+      }
+    }
+  }
+  return { fields: 0, spacing: max(1, min(3, size * .08)), directed: false, begin, shade: side ? shadeCells : shade };
 }

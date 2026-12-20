@@ -22,7 +22,7 @@ async function everyBrush(page, check) {
     const bytes = c => c.getImageData(0, 0, WIDTH, HEIGHT).data, before = bytes(picture());
     // These depend on what lies under the stroke, so they are painted on the picture. They can also lay down the color that was there.
     // Any other paint on an empty layer shows how much of each pixel the stroke covers.
-    const needsPicture = ({ effect, pickup, shape }) => ['replace', 'darken', 'lift'].includes(effect) || effect === 'shape' && shape === 'cut' || ['thick', 'bristles'].includes(effect) && pickup > 0;
+    const needsPicture = ({ effect, pickup, shape }) => ['replace', 'darken', 'lift'].includes(effect) || effect === 'shape' && shape === 'cut' || ['thick', 'bristles', 'feathered'].includes(effect) && pickup > 0;
     function paint(brush, color, empty) {
       const c = picture(empty), stroke = createSjStroke(c, brush, { color, secondaryColor: '#ffffff', size: 26, opacity: .8, seed: `erase:${brush.id}` }); let time = 0;
       for (const [x, y] of path) stroke.move(x, y, .6, time += 60);
@@ -46,7 +46,7 @@ async function everyBrush(page, check) {
     return { brushes: SJ_BRUSHES.length, erased, refused: refused.length, kinds: [...new Set(refused.map(([, effect]) => effect))].sort(), wrong: wrong.slice(0, 12), count: wrong.length };
   });
   check('Every library brush erases with transparent where and as much as it paints with a color, or is known not to erase', result.count === 0 && result.erased + result.refused === result.brushes && result.erased > 800, result);
-  check('Only brushes that have no use for a color cannot erase', result.kinds.every(kind => ['blur', 'smudge', 'warp', 'dodge', 'burn', 'thick', 'bristles', 'tint', 'posterize', 'sharpen', 'water', 'clone', 'pixelize'].includes(kind)), result);
+  check('Only brushes that have no use for a color cannot erase', result.kinds.every(kind => ['blur', 'smudge', 'warp', 'dodge', 'burn', 'thick', 'bristles', 'tint', 'posterize', 'sharpen', 'water', 'clone', 'pixelize', 'wetlift', 'splash'].includes(kind)), result);
 }
 
 /** Strokes on documents: undo, layers, masks, a large picture and the number of pointer events. */

@@ -76,6 +76,24 @@ export function createSharpen(options) {
   } }, options);
 }
 
+/**
+ * Lift paint: water softens it and the brush takes it up, so it goes toward the color of the paper, which is the other color in
+ * use. Where that is transparent the layer itself gets thinner. A stain always stays.
+ */
+export function createLift(options) {
+  const { brush, size, second } = options, softened = createSoftener(clamp(size * brush.tipSize / 200 * .16, 1, 24)), paper = second?.map(value => value * 255);
+  return createCover({ row(tile, y, left, right, powers, bytes, surface) {
+    const { source } = tile, soft = softened(surface, tile);
+    for (let x = left, at = (y * TILE + left) * 4; x < right; x++, at += 4) {
+      const power = powers[x - left], alpha = source[at + 3];
+      if (!power || !alpha) continue;
+      const lifted = power * .9, wet = soft[at + 3] < 1 ? 0 : smooth(0, .5, power), full = 255 / max(1, soft[at + 3]);
+      for (let n = at; n < at + 3; n++) { const color = source[n] + (soft[n] * full - source[n]) * wet; bytes[n] = paper ? color + (paper[n - at] - color) * lifted : color; }
+      if (!paper) bytes[at + 3] = alpha * (1 - lifted);
+    }
+  } }, options);
+}
+
 /** Clear water: loosen the paint, so it softens and thins inside the stroke, and carry the pigment to the rim, where it dries darker. */
 export function createWater(options) {
   const { brush, size, opacity } = options, radius = max(.6, size * brush.tipSize / 200), softened = createSoftener(clamp(radius * .24, 1, 32)), flow = brush.flow / 100 * opacity, pooling = brush.pooling / 100, bleed = brush.bleed / 100;

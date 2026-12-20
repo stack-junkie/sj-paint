@@ -1,23 +1,10 @@
 // Brushes that read the picture at another place than where they paint: clone, and pixelize, which averages the cells of a grid.
 import { createCover } from './media-cover.js';
-import { TILE, TILE_MASK, TILE_SHIFT, writePixel } from './media-surface.js';
+import { TILE, TILE_MASK, TILE_SHIFT, readBetween, writePixel } from './media-surface.js';
 
 const { abs, floor, max, min, round } = Math;
 
 const mixed = new Float64Array(4);
-/** Read the old picture between pixels, premultiplied and from 0 to 1. Outside it there is nothing. */
-function readBetween(surface, x, y) {
-  x -= .5; y -= .5;
-  const ix = floor(x), iy = floor(y), tx = x - ix, ty = y - iy;
-  mixed.fill(0);
-  for (let i = 0; i < 4; i++) {
-    const px = ix + (i & 1), py = iy + (i >> 1);
-    if (px < 0 || py < 0 || px >= surface.width || py >= surface.height) continue;
-    const { source } = surface.tileOf(px, py), at = surface.placeIn(px, py) * 4, alpha = (i & 1 ? tx : 1 - tx) * (i > 1 ? ty : 1 - ty) * source[at + 3] / 255;
-    mixed[0] += source[at] / 255 * alpha; mixed[1] += source[at + 1] / 255 * alpha; mixed[2] += source[at + 2] / 255 * alpha; mixed[3] += alpha;
-  }
-}
-
 /**
  * Clone: copy the picture from a place `from` ({ dx, dy }) away, as it was when the stroke began. It moves by whole pixels, so a
  * copy is as sharp as what it was made from. Every mirrored copy of the stroke copies the same source, turned the way the copy is.
@@ -49,7 +36,7 @@ export function createClone(options) {
         if (alpha === 1) { bytes[at] = near[n]; bytes[at + 1] = near[n + 1]; bytes[at + 2] = near[n + 2]; bytes[at + 3] = 255; continue; }
         r = near[n] / 255 * alpha; g = near[n + 1] / 255 * alpha; b = near[n + 2] / 255 * alpha;
       } else {
-        readBetween(surface, fromX, fromY);
+        readBetween(surface, fromX, fromY, mixed);
         if (!mixed[3]) continue;
         alpha = mixed[3] * power; r = mixed[0] * power; g = mixed[1] * power; b = mixed[2] * power;
       }

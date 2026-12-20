@@ -207,7 +207,7 @@ async function smudge(page, check) {
 async function everyBrush(page, check) {
   const found = await page.evaluate(async () => {
     const { surface, along, stroke } = window.pathBrushTools, { SJ_BRUSHES, canErase, normalizeBrush, symmetryMatrices } = await import('/src/sj-brushes.js');
-    const brushes = SJ_BRUSHES.filter(b => ['tint', 'posterize', 'sharpen', 'water', 'clone', 'pixelize', 'normal'].includes(b.effect) || b.moves === 'whole' || b.effect === 'smudge' && (b.added || b.scatter || b.sizeVary));
+    const brushes = SJ_BRUSHES.filter(b => ['tint', 'posterize', 'sharpen', 'water', 'clone', 'pixelize', 'normal'].includes(b.effect) || b.moves === 'whole' || b.effect === 'smudge' && b.takes === 'before' && (b.added || b.scatter || b.sizeVary));
     const corners = [[40, 50], [250, 90], [90, 150], [60, 60], [200, 160], [230, 40]], wrong = { events: [], batch: [], round: [], erase: [], mirror: [], tap: [], far: [] };
     // The same on both sides of the middle, so mirrored strokes have mirrored paint under them.
     const paper = () => {
