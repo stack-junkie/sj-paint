@@ -208,6 +208,14 @@ async function run(page, check) {
   await page.evaluate(() => paintApp.actions.layers()); await frame(); await frame();
   check('The reference window takes the whole dock again when Layers closes', whole(await filled()), await filled());
   await page.screenshot({ path: 'output/reference-window-docked.png' });
+  // The desktop lists a file in Recent only when it was opened as the drawing.
+  const asked = await page.evaluate(async () => {
+    const requests = [];
+    Object.defineProperty(window, 'paintDesktop', { configurable: true, value: { setTitle() {}, openImage: async request => { requests.push(request); return null; } } });
+    try { await paintApp.reference.choose(); await paintApp.actions.open(); } finally { delete window.paintDesktop; }
+    return requests;
+  });
+  check('A reference picture is not asked to be remembered in Recent, and an opened drawing is', asked.length === 2 && asked[0].remember === false && asked[1].remember === true, asked);
   const final = await drawing();
   check('Nothing the reference window did touched the drawing', JSON.stringify(final) === JSON.stringify(reloaded), null);
 }

@@ -934,7 +934,7 @@ const actions={
   'ai-setup':showAiSetupUi,
   ...Object.fromEntries(Object.entries(releaseCapabilities.generation).map(([mode, value]) => [value.action, () => generateImage(doc, mode)])),
   new:async()=>{if(await canDiscard()){doc.newDocument();state.name='Untitled';state.project=false;state.format='png';fit();}},
-  open:()=>withFileOperation(()=>openDocument(()=>openImageFile({allowProjects:true}))),
+  open:()=>withFileOperation(()=>openDocument(()=>openImageFile({allowProjects:true,remember:true}))),
   'open-project':()=>withFileOperation(()=>openDocument(openProjectFile)),
   save:()=>withFileOperation(saveCurrent),
   'save-as':()=>withFileOperation(saveAs),'save-project':()=>withFileOperation(()=>saveDocument(PROJECT.extension,state.name,{saveAs:true})),

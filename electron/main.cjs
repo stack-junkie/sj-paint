@@ -143,7 +143,7 @@ function registerHandlers() {
   handle('local-ai-release', () => localAi.releaseOwned());
   handle('open-image', (request) => withDialog(async () => {
     const owner = mainWindow;
-    if (request !== undefined && (!request || typeof request.allowProjects !== 'boolean')) throw new Error('Invalid open request.');
+    if (request !== undefined && (!request || typeof request.allowProjects !== 'boolean' || typeof request.remember !== 'boolean')) throw new Error('Invalid open request.');
     const extensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd'];
     if (request?.allowProjects) extensions.push('paint', ...PROJECT.readableExtensions);
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -151,8 +151,8 @@ function registerHandlers() {
       filters: [{ name: request?.allowProjects ? 'Images and layered projects' : 'Images', extensions }],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    // Import to canvas uses this dialog without projects and stays out of Recent.
-    return openedFile(result.filePaths[0], owner, { remember: Boolean(request?.allowProjects) });
+    // Recent lists what was opened as the drawing. An imported picture and a reference picture stay out of it.
+    return openedFile(result.filePaths[0], owner, { remember: Boolean(request?.remember) });
   }));
   handle('save-image', (request) => withDialog(async () => {
     if (!request || !['png', 'jpeg', 'webp', 'bmp', 'gif', 'tiff'].includes(request.format) ||
