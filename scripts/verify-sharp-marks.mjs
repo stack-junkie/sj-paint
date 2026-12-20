@@ -87,8 +87,10 @@ async function sharpAt(page, check, zooms) {
     await fresh('select', zoom); await page.evaluate(() => paintApp.doc.selectRect(270, 170, 60, 50)); await take();
     const sides = { left: await line(270, 190, true, reach, reach * 2), right: await line(330, 190, true, reach, reach * 2), top: await line(290, 170, false, reach, reach * 2), bottom: await line(290, 220, false, reach, reach * 2) };
     check(`The selection frame is one screen pixel wide ${name}`, Object.values(sides).every(side => thin(side)), Object.fromEntries(Object.entries(sides).map(([key, side]) => [key, alpha(side).join()])));
+    // Without a graphics card the ends of the dashes are rounded, which is up to 3 shades off.
+    const near = shade => pixel => pixel.split(',').every((value, channel) => Math.abs(value - (channel < 3 ? shade : 255)) <= 4);
     const dashes = new Set((await line(270, 177, false, 0, Math.min(60, Math.floor(11 * zoom * dpr)), alpha(sides.left).findIndex(Boolean) - reach)).map(pixel => pixel.join()));
-    check(`The dashes of the selection frame are white and dark without grey between them ${name}`, [...dashes].sort().join(' ') === '255,255,255,255 51,51,51,255', [...dashes]);
+    check(`The dashes of the selection frame are white and dark without grey between them ${name}`, [255, 51].every(shade => [...dashes].some(near(shade))) && [...dashes].every(pixel => near(255)(pixel) || near(51)(pixel)), [...dashes]);
     // Beside the frame line, the rows above its middle belong to the handle alone.
     const handle = await line(300, 170 - 2 / zoom, true, reach * 3, reach * 6), size = runs(handle);
     const border = handle.filter(pixel => pixel[3] > 12).map(pixel => pixel[0]);
