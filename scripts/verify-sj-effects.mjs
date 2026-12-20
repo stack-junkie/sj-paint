@@ -193,6 +193,21 @@ export async function verifySjEffects(page, check) {
       return { ...found, undone: d.layers.length };
     });
     check('a layer made from a masked, clipped scan keeps its mask and clipping', masked.above && masked.hidden === 255 && masked.shown === 0 && masked.clip && masked.layers === 3 && masked.undone === 2, masked);
+    // A picture large enough for the blurs of many passes to be shared over several workers.
+    const shared = await page.evaluate(async () => {
+      const { EFFECTS } = await import('/src/sj-effects.js'), { bitmapSurface } = await import('/src/surface-diff.js'), width = 2100, height = 1000, canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      for (let i = 0; i < 300; i++) { ctx.fillStyle = `hsl(${i * 47} 80% ${20 + i % 60}% / ${i % 3 ? 1 : .4})`; ctx.fillRect(i * 331 % width, i * 173 % height, 90, 60); }
+      const result = [];
+      for (const id of ['zoom-blur', 'spin-blur']) {
+        const effect = EFFECTS.find(item => item.id === id), values = Object.fromEntries(effect.params.map(param => [param.name, param.value]));
+        const source = bitmapSurface(await createImageBitmap(canvas)).read(0, 0, width, height), expected = new ImageData(source.data.slice(), width, height); effect.apply(expected, values);
+        const worker = new Worker('/src/effect-worker.js', { type: 'module' }), bitmap = await createImageBitmap(canvas);
+        const { image, error } = await new Promise((resolve, reject) => { worker.onmessage = ({ data }) => resolve(data); worker.onerror = ({ message }) => reject(new Error(message)); worker.postMessage({ id, bitmap, settings: { values, mix: 100 } }, [bitmap]); });
+        worker.terminate(); result.push({ id, error, same: !error && expected.data.every((value, index) => value === image.data[index]), changed: expected.data.some((value, index) => value !== source.data[index]) });
+      }
+      return result;
+    });
+    check('zoom and spin blur of a large picture on several workers give the same bytes as on one', shared.every(item => item.same && item.changed), shared);
     await page.evaluate(() => { paintApp.doc.selectRect(0, 0, 10, 10); paintApp.actions['fx-line-art'](); });
     await frame();
     check('Line art asks for the selection to be finished first', await page.locator('#dialog[open] .fx-preview').count() === 0 && await page.evaluate(() => paintApp.doc.layers.length === 1));

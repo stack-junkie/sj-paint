@@ -250,7 +250,12 @@ function installSweep(config) {
   add('wand-global', 'fill', 'tap', { tool: 'wand', tolerance: 10 }, async () => { paint().state.wandContiguous = false; return tap(...center()); });
   add('wand-all-layers', 'fill', 'tap', { tool: 'wand' }, async () => { paint().state.wandAllLayers = true; return tap(...center()); });
   add('wand-add', 'fill', 'tap', { tool: 'wand', prep: async () => { await tap(...center()); } }, async () => { paint().state.wandMode = 'add'; const b = visibleBox(); return tap(b.x + b.w * .2, b.y + b.h * .2); });
+  // An outline around most of the picture.
+  const around = () => { const b = visibleBox(), at = (u, v) => [b.x + b.w * u, b.y + b.h * v], ends = [at(.05, .05), at(.95, .08), at(.92, .95), at(.07, .9), at(.05, .05)]; return ends.slice(1).flatMap((end, i) => line(ends[i], end, 8).slice(1)); };
+  for (const tool of ['lasso-fill', 'lasso-erase']) add(tool, 'fill', 'drag', { tool }, async () => drag(around()));
+  add('lasso-fill (mask)', 'fill', 'drag', { tool: 'lasso-fill' }, async () => { act('mask-add'); await settle(); return drag(around()); });
   add('picker', 'fill', 'tap', { tool: 'picker' }, async () => tap(...center()));
+  add('picker (turned selection)', 'fill', 'drag', { tool: 'picker', prep: async () => { await liftPrep(); paint().doc.rotate(20); await settle(); } }, async () => drag(route(20)));
   add('magnifier-click', 'view', 'tap', { tool: 'zoom' }, async () => tap(...center()));
 
   // ---- Selection ------------------------------------------------------------------------------------------------

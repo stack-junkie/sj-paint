@@ -3,7 +3,7 @@ import { assertCanvasMemory } from './canvas-memory.js';
 import { normalizeResolution } from './image-metadata.js';
 import { createKeptPixels, freeSurface, isLarge, resetState } from './stroke-surfaces.js';
 import { BAND, Region, canvasPixels, divide, drawRegion, findRegion, finish, isSimple, paintRegion, polygonRegion, regionOf, wouldChange } from './pixel-region.js';
-import { contains, differingRect, readSurface, union } from './surface-diff.js';
+import { contains, differingRect, differingSteps, readSurface, union } from './surface-diff.js';
 import { redrawSurface } from './redraw.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
@@ -85,7 +85,7 @@ const drawReduced = (ctx, canvas, width, height) => {
 };
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
 /** Chromium draws a canvas on another one only when that is used. Until then, the next write to the first one copies all of it. */
-const drawNow = canvas => context(canvas).getImageData(0, 0, 1, 1);
+export const drawNow = canvas => context(canvas).getImageData(0, 0, 1, 1);
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
   const result = createDisplayCanvas(canvas.width, canvas.height);
@@ -414,6 +414,17 @@ function cropMask(mask, stride, { x, y, width, height }) {
 }
 /** Parts of a height as [top, rows]. Bytes of a whole large picture take longer to get than to look at. */
 function* bands(width, height) { const most = Math.max(1, Math.floor(2 ** 20 / width)); for (let top = 0; top < height; top += most) yield [top, Math.min(most, height - top)]; }
+/** An edit of an area with more pixels than this, or of most of the picture, is made on a copy of the picture first, in steps. */
+const DRAWN_AT_ONCE = 2 ** 22;
+/** Steps that copy a picture onto an empty canvas of its size. Each is carried out at once, so that the window can respond in between. */
+function* copyInto(ctx, source) {
+  const { width, height } = source, rows = Math.max(1, Math.floor(2 ** 23 / width));
+  for (let y = 0; y < height; y += rows) {
+    const down = Math.min(rows, height - y);
+    ctx.drawImage(source, 0, y, width, down, 0, y, width, down); drawNow(ctx.canvas);
+    yield;
+  }
+}
 /** The lowest and highest x of the sides of a polygon between two heights, or null when none is there. */
 function sidesBetween(points, top, bottom) {
   let low = Infinity, high = -Infinity;
@@ -1634,21 +1645,44 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * Give a layer a surface made ahead of the open edit, which differs from the pixels of the layer only inside `rect`. `exact` says that the
-   * edit changes something in there. Code outside the engine may hold the layer's own surface, which then stays and takes the pixels.
+   * edit changes something in there, and `pixels` are the old ones inside it. Code outside the engine may hold the layer's own surface, which then stays and takes the pixels.
    */
-  _replaceSurface(layer, next, rect, { exact = false } = {}) {
+  _replaceSurface(layer, next, rect, { exact = false, pixels, key = 'canvas' } = {}) {
     if (this._transaction.outside) {
-      const { x, y, width, height } = rect, ctx = context(this._writable(layer, 'canvas', rect, { exact }));
+      const { x, y, width, height } = rect, ctx = context(this._writable(layer, key, rect, { exact, pixels }));
       ctx.save();
       try { resetState(ctx); ctx.clearRect(x, y, width, height); ctx.drawImage(next, x, y, width, height, x, y, width, height); } finally { ctx.restore(); }
       return;
     }
-    const current = layer.canvas, states = this._heldStates(), later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
-    layer.canvas = next;
+    const current = layer[key], states = this._heldStates(), later = states.map(state => [...state.near].filter(([, known]) => known.to === current)), painted = this._maskBoxes.get(current);
+    layer[key] = next;
+    if (painted !== undefined) this._maskBoxes.set(next, union(painted, rect));
     for (const [index, state] of states.entries()) {
       for (const [surface, known] of later[index]) state.near.set(surface, { to: next, rect: union(known.rect, rect), exact: false });
-      if (refersTo(state, current)) state.near.set(current, { to: next, rect, exact });
+      if (refersTo(state, current)) state.near.set(current, { to: next, rect, exact, pixels });
     }
+  }
+  /**
+   * Steps that draw on a copy of `source`, inside `box`, so that the document stays as it is until they are done. `paint` draws on the context it
+   * gets and is called for each part of the box. `lock` keeps the transparency. Returns { next, changed, pixels }: the copy, the area in which it differs,
+   * null when it does not, and the old pixels of that area for the history, unless it is all of the picture.
+   */
+  *_drawAhead(source, box, paint, { lock = false } = {}) {
+    const next = createDisplayCanvas(source.width, source.height), ctx = context(next);
+    yield* copyInto(ctx, source);
+    for (const [top, rows] of bands(box.width, box.height)) {
+      const { x, width } = box, y = box.y + top;
+      paint(ctx, { x, y, width, height: rows });
+      if (lock) { const image = ctx.getImageData(x, y, width, rows); keepAlpha(readSurface(source, x, y, width, rows).data, image.data); ctx.putImageData(image, x, y); }
+      drawNow(next);
+      yield;
+    }
+    assertCanvasMemory(next);
+    const changed = yield* differingSteps(source, next, box);
+    if (!changed || changed.width === source.width && changed.height === source.height) return { next, changed };
+    const { x, width, height } = changed, pixels = new ImageData(width, height);
+    for (const [top, rows] of bands(width, height)) { pixels.data.set(readSurface(source, x, changed.y + top, width, rows).data, top * width * 4); yield; }
+    return { next, changed, pixels };
   }
   /**
    * Steps that set the pixels of a region of the active layer to one color, as RGBA bytes, in one edit. A floating selection is put down first.
@@ -2349,10 +2383,8 @@ export class PaintDocument extends EventTarget {
       const box = region.bounds();
       if (!box) return false;
       yield;
-      const canvas = copy(source), ctx = context(canvas), owner = this.layers.find(item => item.id === selected.layerId);
-      const kept = owner?.lockAlpha ? ctx.getImageData(box.x, box.y, box.width, box.height) : null;
-      drawRegion(ctx, region, box, color);
-      if (kept) { const image = ctx.getImageData(box.x, box.y, box.width, box.height); keepAlpha(kept.data, image.data); ctx.putImageData(image, box.x, box.y); }
+      const owner = this.layers.find(item => item.id === selected.layerId);
+      const { next: canvas } = yield* this._drawAhead(source, box, (ctx, part) => drawRegion(ctx, region, part, color), { lock: owner?.lockAlpha });
       this._edit(label, () => { this.selection = makeSelection({ ...selected, canvas }); }, { selection: true });
       return true;
     }
@@ -2361,7 +2393,15 @@ export class PaintDocument extends EventTarget {
     const box = region.bounds();
     if (!box) return false;
     yield;
-    this._edit(label, () => drawRegion(context(this._writable(layer, onMask ? 'mask' : 'canvas', box)), region, box, onMask && color ? [0, 0, 0, color[3]] : color), { paint: !onMask, selection: Boolean(selected) });
+    const key = onMask ? 'mask' : 'canvas', ink = onMask && color ? [0, 0, 0, color[3]] : color;
+    const area = box.width * box.height;
+    if (area <= DRAWN_AT_ONCE && area * 2 <= this.width * this.height) {
+      this._edit(label, () => drawRegion(context(this._writable(layer, key, box)), region, box, ink), { paint: !onMask, selection: Boolean(selected) });
+      return true;
+    }
+    const { next, changed, pixels } = yield* this._drawAhead(layer[key], box, (ctx, part) => drawRegion(ctx, region, part, ink), { lock: !onMask && layer.lockAlpha });
+    // The transparency is kept already, so this is no paint edit.
+    this._edit(label, () => { if (changed) this._replaceSurface(layer, next, changed, { key, exact: true, pixels }); }, { selection: Boolean(selected) });
     return true;
   }
 

@@ -1,6 +1,7 @@
 // Finds where two surfaces of the same size differ. A surface is a canvas, or an object with its size and a `read` that gives
 // the pixels of an area like getImageData. Areas are { x, y, width, height }.
 import { assertCanvasMemory } from './canvas-memory.js';
+import { finish } from './pixel-region.js';
 
 export function union(a, b) {
   if (!a || !b) return a ?? b;
@@ -37,14 +38,18 @@ const words = (surface, ...area) => { const { data } = readSurface(surface, ...a
  * A `b` of null stands for an empty canvas. The search comes in from each side of the area and stops where it meets a
  * difference, so it reads all pixels only when the canvases are the same.
  */
-export function differingRect(a, b, within = null) {
+export const differingRect = (a, b, within = null) => finish(differingSteps(a, b, within));
+/** `differingRect` in steps, one for each block that is read. */
+export function* differingSteps(a, b, within = null) {
   if (a === b) return null;
   if (a.areas && a.canvas === b && !within) {
     const { areas } = a, size = area => area.width * area.height, box = areas.reduce(union, null);
     if (!box) return null;
     // Every read waits for the graphics card, so areas that fill most of the box around them are read in one go.
-    if (size(box) <= 2 * areas.reduce((sum, area) => sum + size(area), 0)) return differingRect(a, b, box);
-    return areas.reduce((found, area) => union(found, differingRect(a, b, area)), null);
+    if (size(box) <= 2 * areas.reduce((sum, area) => sum + size(area), 0)) return yield* differingSteps(a, b, box);
+    let found = null;
+    for (const area of areas) found = union(found, yield* differingSteps(a, b, area));
+    return found;
   }
   const { x: left, y: top, width, height } = within ?? { x: 0, y: 0, width: a.width, height: a.height };
   if (!width || !height) return null;
@@ -68,13 +73,13 @@ export function differingRect(a, b, within = null) {
     return first < 0 ? null : [first, last];
   };
   let y = 0, rows = null;
-  while (y < height && !rows) { const h = Math.min(take(width), height - y); rows = search(0, y, width, h); y += h; }
+  while (y < height && !rows) { const h = Math.min(take(width), height - y); rows = search(0, y, width, h); y += h; yield; }
   if (!rows) return null;
   const [y0] = rows; let [, y1] = rows, end = height;
-  for (let below = null; end > y && !below;) { const h = Math.min(take(width), end - y); below = search(0, end -= h, width, h); if (below) [, y1] = below; }
+  for (let below = null; end > y && !below;) { const h = Math.min(take(width), end - y); below = search(0, end -= h, width, h); if (below) [, y1] = below; yield; }
   // The rows between those two blocks can only add differences further left or right.
   const between = end - y;
-  for (let x = 0; between > 0 && x < x0;) { const w = Math.min(take(between), x0 - x); search(x, y, w, between); x += w; }
-  for (let x = width - 1; between > 0 && x > x1;) { const w = Math.min(take(between), x - x1); search(x - w + 1, y, w, between); x -= w; }
+  for (let x = 0; between > 0 && x < x0;) { const w = Math.min(take(between), x0 - x); search(x, y, w, between); x += w; yield; }
+  for (let x = width - 1; between > 0 && x > x1;) { const w = Math.min(take(between), x - x1); search(x - w + 1, y, w, between); x -= w; yield; }
   return { x: left + x0, y: top + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }

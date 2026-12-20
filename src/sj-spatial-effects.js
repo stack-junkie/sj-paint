@@ -1,5 +1,6 @@
 // Spatial effects read from the original pixels, including when the target is a selection.
 import { slider, choice } from './effect-params.js';
+import { radialBlur, radialPasses } from './radial-blur.js';
 const tau = Math.PI * 2;
 const radians = degrees => degrees * Math.PI / 180;
 const wrap = (x, n) => x < 0 ? (x % n + n) % n : x % n;
@@ -9,10 +10,9 @@ const axis = () => choice('axis', 'Direction', [['x', 'Horizontal'], ['y', 'Vert
 const rotation = (value = 0) => slider('angle', 'Angle', -180, 180, value, '°');
 const boundary = () => choice('edge', 'Outside edges', [['clear', 'Transparent'], ['extend', 'Extend'], ['wrap', 'Wrap']]);
 
-// Accumulate bilinear samples in premultiplied space. Blur passes include
-// the original pixel plus one or two transformed copies.
-function remap({ data, width, height }, project, edge = 'extend', samples = 1, source = new Uint8ClampedArray(data)) {
-  const wrapX = edge === 'wrap' || edge === 'wrap-x', wrapY = edge === 'wrap';
+// Accumulate bilinear samples in premultiplied space.
+function remap({ data, width, height }, project, edge = 'extend') {
+  const source = new Uint8ClampedArray(data), wrapX = edge === 'wrap' || edge === 'wrap-x', wrapY = edge === 'wrap';
   let red, green, blue, alpha;
   function sample(x, y) {
     let weight = 1;
@@ -36,15 +36,9 @@ function remap({ data, width, height }, project, edge = 'extend', samples = 1, s
   }
   for (let y = 0, i = 0; y < height; y++) {
     for (let x = 0; x < width; x++, i += 4) {
-      if (samples === 1) red = green = blue = alpha = 0;
-      else {
-        alpha = source[i + 3];
-        red = source[i] * alpha;
-        green = source[i + 1] * alpha;
-        blue = source[i + 2] * alpha;
-      }
+      red = green = blue = alpha = 0;
       project(x, y, sample);
-      data[i + 3] = alpha / samples;
+      data[i + 3] = alpha;
       const factor = data[i + 3] ? 1 / alpha : 0;
       data[i] = red * factor;
       data[i + 1] = green * factor;
@@ -53,9 +47,9 @@ function remap({ data, width, height }, project, edge = 'extend', samples = 1, s
   }
 }
 
-function around(image, { cx, cy }, project, edge, samples, source) {
+function around(image, { cx, cy }, project, edge) {
   const ox = (image.width - 1) * cx / 100, oy = (image.height - 1) * cy / 100;
-  remap(image, (x, y, sample) => project(x - ox, y - oy, ox, oy, sample), edge, samples, source);
+  remap(image, (x, y, sample) => project(x - ox, y - oy, ox, oy, sample), edge);
 }
 
 const distort = [
@@ -313,47 +307,26 @@ function falloff(distance, p) {
   return t * t * (3 - 2 * t);
 }
 
-// Each pass extends the existing streak by blending adjacent copies of it.
-// Three spin passes, for example, cover 27 angles with six interpolations.
-function radialBlur(image, p, copies, distance, transform) {
-  const source = new Uint8ClampedArray(image.data.length);
-  const span = Math.max(image.width, image.height) * distance;
-  let count = copies;
-  while (count < span && count < 512) count *= copies;
-  for (let step = 1; step < count; step *= copies) {
-    source.set(image.data);
-    around(image, p, transform(step / (count - 1)), 'extend', copies, source);
-  }
-}
-
 const blur = [
   {
     id: 'zoom-blur', label: 'Zoom blur', path: 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M3 3l5 5m8 8 5 5M3 21l5-5m8-8 5-5M12 2v4m0 12v4M2 12h4m12 0h4',
     description: 'Draw radial streaks outward from the focus point.',
     params: [slider('amount', 'Strength', 0, 75, 12, '%'), ...center()],
-    apply(image, p) {
-      if (!p.amount) return;
-      radialBlur(image, p, 2, p.amount / 100, step => {
-        const factor = (1 - p.amount / 100) ** step;
-        return (x, y, ox, oy, sample) => sample(ox + factor * x, oy + factor * y);
-      });
-    },
+    passes: (size, { amount }) => amount ? radialPasses(size, amount / 100, 2, step => {
+      const factor = (1 - amount / 100) ** step;
+      return [[factor, 0, 0, factor]];
+    }) : [],
+    apply(image, p) { radialBlur(image, p, this.passes(image, p)); },
   },
   {
     id: 'spin-blur', label: 'Spin blur', path: 'M3 12a9 9 0 0 1 12-8M21 12a9 9 0 0 1-12 8M7 13a5 5 0 0 1 7-6m3 4a5 5 0 0 1-7 6M12 12h.1',
     description: 'Blur along circular arcs like a spinning wheel.',
     params: [slider('angle', 'Sweep', 0, 45, 8, '°'), ...center()],
-    apply(image, p) {
-      if (!p.angle) return;
-      const angle = radians(p.angle);
-      radialBlur(image, p, 3, angle, step => {
-        const c = Math.cos(angle * step), s = Math.sin(angle * step);
-        return (x, y, ox, oy, sample) => {
-          sample(ox + x * c - y * s, oy + x * s + y * c);
-          sample(ox + x * c + y * s, oy - x * s + y * c);
-        };
-      });
-    },
+    passes: (size, p) => p.angle ? radialPasses(size, radians(p.angle), 3, step => {
+      const angle = radians(p.angle) * step, c = Math.cos(angle), s = Math.sin(angle);
+      return [[c, -s, s, c], [c, s, -s, c]];
+    }) : [],
+    apply(image, p) { radialBlur(image, p, this.passes(image, p)); },
   },
   {
     id: 'tilt-shift', label: 'Tilt shift', path: 'M3 5h5m3 0h3m3 0h4M3 9h18M3 15h18M3 19h3m3 0h3m3 0h5M9 12h6',

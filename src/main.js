@@ -9,7 +9,7 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, BLEND_MODES, LAYER_TAGS } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, drawNow, BLEND_MODES, LAYER_TAGS } from './engine.js';
 import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
 import { runSearch } from './search-progress.js';
 import { createDocumentView } from './document-view.js';
@@ -505,7 +505,7 @@ let middlePanPointerId=null;
 document.addEventListener('pointerdown',e=>{if(e.pointerId===middlePanPointerId)middlePanPointerId=null;},true);
 document.addEventListener('pointerup',e=>{if(e.button===1&&e.pointerId===middlePanPointerId){middlePanPointerId=null;e.preventDefault();}},true);
 /** Run the steps of a command that looks through the whole picture. The pointer is let go first, since a dialog may cover the picture. */
-function search(label,steps){releasePointer();return runSearch(doc,label,steps,toast);}
+function search(label,steps,inParts){releasePointer();return runSearch(doc,label,steps,toast,inParts);}
 const beginPointer=safe(async e=>{
   if(e.button>2||activePointerId!==null||canvasResize.candidate)return;
   if(e.currentTarget===selectionRotation)e.preventDefault();
@@ -537,11 +537,13 @@ const beginPointer=safe(async e=>{
   if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
   if(drawsOutline()){drag={kind:'outline',secondary,erase:state.tool==='lasso-erase',points:[p]};draftChanged();return;}
   if(state.tool==='picker'){drag={kind:'pick'};orCancel(()=>colorPick.start(e,secondary,pictureColors()));return;}
+  // Another corner changes nothing in the document, whose edit has been open since the first one.
+  if(state.tool==='polygon'&&polygon.length){polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
   // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
   orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
 });
 function pressCanvas(e,p,secondary){
-  if(state.tool==='polygon'){if(!polygon.length){doc.deselect();beginDraft('Polygon');}polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
+  if(state.tool==='polygon'){doc.deselect();beginDraft('Polygon');polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
   if(['select','lasso'].includes(state.tool)){
@@ -596,10 +598,12 @@ const updateHeldModifier=safe(e=>{
 document.addEventListener('keydown',updateHeldModifier);
 document.addEventListener('keyup',updateHeldModifier);
 
+// More pixels than this take long enough to fill for the window to need a turn in between.
+const OUTLINE_AT_ONCE=2**23;
 /** Fill or clear the area of an outline that was just drawn. A click without a drag, or an outline with no area, changes nothing. */
 const fillOutline=safe(({points,secondary,erase})=>{
   const name=erase?'Lasso erase':'Lasso fill',hex=secondary?state.secondary:state.primary;
-  return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]));
+  return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]),doc.width*doc.height>OUTLINE_AT_ONCE);
 });
 /** Draw a draft that covers all of the layer on it. It stays in view until then. */
 let covering=null;
@@ -881,11 +885,20 @@ async function canDiscard({fileOperationOwned=false}={}){
 // transparent. Pasting that same image back here restores its transparency.
 let copied=null;
 async function copyShown(source){
-  let shown=source;
-  if(doc.background!==null){shown=createCanvas(source.width,source.height);const c=shown.getContext('2d');c.fillStyle=doc.background;c.fillRect(0,0,shown.width,shown.height);c.drawImage(source,0,0);}
-  await copyCanvas(shown);
-  copied=shown===source?null:{shown,source};
+  const {background}=doc;
+  // Each part of a large picture takes a while, so the window gets a turn in between. The copy is asked for at once, while the key or click still counts.
+  const prepare=async()=>{
+    if(background===null)return source;
+    await nextTurn();
+    const shown=createCanvas(source.width,source.height);
+    await nextTurn();
+    const c=shown.getContext('2d');c.fillStyle=background;c.fillRect(0,0,shown.width,shown.height);c.drawImage(source,0,0);drawNow(shown);
+    await nextTurn();return shown;
+  };
+  const picture=prepare();await copyCanvas(picture);
+  const shown=await picture;copied=shown===source?null:{shown,source};
 }
+const nextTurn=()=>new Promise(resolve=>setTimeout(resolve));
 // Compares in strips of about a million pixels, so two full copies of a large picture are never held at once.
 function samePixels(a,b){
   const w=a.width,rows=Math.max(1,Math.floor(2**20/w)),ca=a.getContext('2d'),cb=b.getContext('2d');

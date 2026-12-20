@@ -223,6 +223,16 @@ try {
     } finally { clearTimeout(timer); worker.terminate(); }
   }, workerFile);
   check('packaged filter worker processes a transferred picture', filtered.join() === '245,235,225,255', filtered);
+  const blurred = await page.evaluate(file => new Promise(resolve => {
+    // A blur of a picture this large shares its work with more workers, which the first one starts.
+    const worker = new Worker(new URL('./assets/' + file, location.href), { type: 'module' }), done = result => { clearTimeout(timer); worker.terminate(); resolve(result); };
+    const timer = setTimeout(() => done({ error: 'Filter worker timed out' }), 60000), source = new ImageData(2100, 1000);
+    for (let at = 0; at < source.data.length; at += 4) source.data.set([at % 251, 20, 30, 255], at);
+    worker.onerror = event => done({ error: event.message || 'Failed to load the filter worker' });
+    worker.onmessage = ({ data }) => done({ error: data.error, size: data.image && [data.image.width, data.image.height], changed: Boolean(data.changed) });
+    createImageBitmap(source).then(bitmap => worker.postMessage({ id: 'zoom-blur', bitmap, settings: { values: { amount: 20, cx: 50, cy: 50 }, mix: 100 } }, [bitmap]), error => done({ error: error.message }));
+  }), workerFile);
+  check('packaged filter worker shares a large blur with more workers', !blurred.error && blurred.changed && blurred.size.join() === '2100,1000', blurred);
   await verifyAiReleaseBoundaryDesktop(page, check);
   if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow) && process.env.SJ_PAINT_TEST_LOCAL_AI === '1') await verifyLocalAiDesktop(page, check);
   else if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow)) {

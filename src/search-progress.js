@@ -5,10 +5,10 @@ import { isLarge } from './stroke-surfaces.js';
 
 /**
  * Run steps that change the document only in their last one, see pixel-region.js. Cancel, Escape or any change to the document ends them
- * before that, and `report` gets a message that says so. Returns their result, or undefined when they were ended.
+ * before that, and `report` gets a message that says so. `inParts` says whether the picture is large enough for this. Returns their result, or undefined when they were ended.
  */
-export async function runSearch(doc, label, steps, report) {
-  if (!isLarge(doc)) return finish(steps);
+export async function runSearch(doc, label, steps, report, inParts = isLarge(doc)) {
+  if (!inParts) return finish(steps);
   const target = doc.captureEditTarget(), panel = document.createElement('dialog'), focused = document.activeElement;
   panel.className = 'search-progress';
   panel.setAttribute('aria-labelledby', 'search-progress-title');

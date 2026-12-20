@@ -1,11 +1,20 @@
 import { EFFECTS } from './sj-effects.js';
-import { renderEffect, BAND_PIXELS } from './effect-render.js';
+import { renderEffect, renderEffectShared, BAND_PIXELS } from './effect-render.js';
+import { blendPart } from './radial-blur.js';
 import { bitmapSurface, differingRect, imageSurface } from './surface-diff.js';
 
-self.onmessage = ({ data: { id, bitmap, settings } }) => {
+// A blur of many passes over a picture with more pixels than this is shared with other workers, up to half of what the computer runs at once.
+const SHARED_FROM = 1 << 21, MOST_WORKERS = 8;
+/** Workers of this same file, which each do a part of the rows. They end with this one. */
+const helpers = () => Array.from({ length: Math.min(MOST_WORKERS, navigator.hardwareConcurrency >> 1) }, () => new Worker(self.location.href, { type: 'module' }));
+
+self.onmessage = async ({ data: { id, bitmap, settings, part } }) => {
   try {
+    if (part) { const rows = blendPart(part); self.postMessage({ rows }, [rows.buffer]); return; }
     const effect = EFFECTS.find(f => f.id === id), before = bitmapSurface(bitmap);
-    const image = renderEffect(effect, before.read(0, 0, bitmap.width, bitmap.height), settings, 1, { consume: true });
+    const source = before.read(0, 0, bitmap.width, bitmap.height), workers = effect.passes && bitmap.width * bitmap.height > SHARED_FROM ? helpers() : [];
+    const image = workers.length > 1 ? await renderEffectShared(effect, source, settings, workers) : renderEffect(effect, source, settings, 1, { consume: true });
+    for (const worker of workers) worker.terminate();
     if (effect.newLayer) {
       // The result is a layer of its own, so nothing is compared with the scan. It goes in bands, so that the window
       // takes one small message at a time and never a whole large picture at once.
