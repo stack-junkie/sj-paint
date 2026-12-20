@@ -216,7 +216,7 @@ function installSweep(config) {
   add('gradient-locked', 'draw', 'drag', { tool: 'gradient' }, async () => { const { doc } = paint(); doc.setLayer(doc.activeLayerId, { lockAlpha: true }); await settle(); return drag(route(30)); });
   add('stabilizer', 'draw', 'drag', { tool: 'pencil' }, async () => { paint().state.sjStabilizer = 60; return drag(route(30)); });
   add('mask-paint', 'draw', 'drag', { tool: 'brush', panels: true }, async () => { act('mask-add'); await settle(); return drag(route(30)); });
-  add('snap-shapes on', 'draw', 'drag', { tool: 'pencil' }, async () => { act('sj-snap'); return drag(route(30)); });
+  add('snap-shapes on', 'draw', 'drag', { tool: 'sj-brush' }, async () => { act('sj-snap'); return drag(route(30)); });
 
   // ---- Shapes ---------------------------------------------------------------------------------------------------
   const shapes = ['line', 'oval', 'rectangle', 'rounded-rectangle', 'triangle', 'right-triangle', 'diamond', 'pentagon', 'hexagon', 'right-arrow', 'left-arrow', 'up-arrow', 'down-arrow', 'star4', 'star5', 'star6', 'rect-callout', 'oval-callout', 'cloud-callout', 'heart', 'lightning'];

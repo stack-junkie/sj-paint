@@ -280,6 +280,7 @@ export async function verifyPaintTransaction(page, check) {
       flush: () => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'), draw = c.drawImage; let calls = 0; c.drawImage = function (...args) { if (++calls === 2) throw new Error('Injected failure'); return draw.apply(this, args); }; window.__repair = () => { delete c.drawImage; }; },
     };
     for (const tool of ['sj-brush', 'pencil', 'watercolor']) for (const stage of ['start', 'move', 'flush', 'end', 'snap']) {
+      if (stage === 'snap' && tool !== 'sj-brush') continue; // Only SJ brushes snap.
       await page.evaluate(tool => { paintApp.state.tool = tool; }, tool); await frame();
       const before = await now(), arm = () => page.evaluate(faults[['flush', 'end'].includes(stage) ? 'flush' : 'move']); await page.evaluate(() => { window.__toasts.length = 0; });
       if (stage === 'start') await arm(); await hold(); const painted = await now(); if (stage !== 'start') await arm();

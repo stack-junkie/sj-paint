@@ -10,7 +10,7 @@ export const SJ_TOOLS = [
   { id: 'lasso-fill', label: 'Lasso fill', group: 'Draw', icon: 'lasso-fill', tool: 'lasso-fill' },
   { id: 'lasso-erase', label: 'Lasso erase', group: 'Draw', icon: 'lasso-erase', tool: 'lasso-erase' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
-  { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
+  { id: 'snap', label: 'Snap shapes (hold still at the end of an SJ brush stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   { id: 'sj-palette', label: 'SJ Palette', group: 'Palettes', icon: 'swatches', action: 'sj-palette' },
   { id: 'palette-from-picture', label: 'Palette from picture', group: 'Palettes', icon: 'picture-colors', action: 'palette-from-picture' },
   { id: 'swap-color', label: 'Swap with the previous color', group: 'Palettes', icon: 'swap-color', action: 'swap-color' },

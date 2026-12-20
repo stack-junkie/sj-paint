@@ -92,6 +92,10 @@ _Avoid_: alpha mask, stencil
 A named run of neighbouring layers with its own visibility and opacity. Groups do not contain other groups.
 _Avoid_: folder, layer set
 
+**Snap shapes**:
+The **SJ Paint tool** that replaces an **SJ brushes** stroke with the clean line, arc, ellipse, triangle or rectangle it resembles when the pointer is held still at its end. Moving while still holding resizes and turns the shape.
+_Avoid_: draw and hold, quick shape, shape recognition
+
 **Picker loupe**:
 The **SJ Paint tool** that shows the color under the pointer beside the color in use while the Color picker's button is held. Letting go takes the color. Escape keeps the old one.
 _Avoid_: magnifier, eyedropper preview

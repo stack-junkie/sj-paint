@@ -99,6 +99,7 @@ import { verifyPaintTransaction } from './verify-paint-transaction.mjs';
 import { verifySjPaste } from './verify-sj-paste.mjs';
 import { verifySjLayerDrag } from './verify-sj-layer-drag.mjs';
 import { verifySjSnap } from './verify-sj-snap.mjs';
+import { verifySjSnapHold } from './verify-sj-snap-hold.mjs';
 import { verifySjFiles } from './verify-sj-files.mjs';
 import { verifySjPixel } from './verify-sj-pixel.mjs';
 import { verifyPanelDocks } from './verify-panel-docks.mjs';
@@ -218,6 +219,7 @@ try{
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);
  await verifySjSnap(page,check);
+ await verifySjSnapHold(page,check);
  await verifySjFiles(page,check);
  await verifySjPixel(page,check);
  await verifyPanelDocks(page,check);
