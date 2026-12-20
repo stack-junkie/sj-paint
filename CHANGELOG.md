@@ -9,6 +9,7 @@ New SJ Paint tools:
 - Quick menu: a round menu at the pointer with favorite brushes, recent colors, zoom and view commands. Set its key or mouse button in Custom shortcuts, or open it from the SJ menu.
 - Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
 - Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
+- Snap shapes can also make an arc, and you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
 - Add colors > Color picker in SJ Palette adds colors by clicking the picture, until Done or Escape.
 - Add colors > Matching colors suggests complementary, analogous and triadic colors for Color 1. Empty slots can separate groups of swatches.
 - Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
