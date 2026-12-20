@@ -1,5 +1,5 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
-import { randomSource, makeSurface, strokeSurface, sjStrokeOptions } from './brushes.js';
+import { randomSource, makeSurface, strokeSurface, finishSurfaces, pixelsBefore, sjStrokeOptions } from './brushes.js';
 import { approach, clamp, unionBox } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
@@ -306,7 +306,8 @@ function paletteSampler(rows) {
  * separate paint layer so `opacity` applies once, and the caller calls end(). `time` is optional
  * and only used by brushes that thin when the pointer moves fast and by textures. `onPaint` gets the
  * canvas pixels { left, top, right, bottom } of every area the stroke has changed. With `batch`,
- * move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
+ * move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame. A stroke that
+ * is not for the drawing is marked `display`. Any other throws in end() when there was no memory for one of its surfaces.
  */
 export function createSjStroke(ctx, brushSettings, options = {}) {
   const brush = normalizeBrush(brushSettings);
@@ -319,6 +320,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   const hairs = Array.from({ length: 16 }, () => { const a = random() * TAU, d = Math.sqrt(random()); return [Math.cos(a) * d, Math.sin(a) * d, .07 + random() * .11]; });
   const blending = blends(brush), deviceScale = Math.sqrt(Math.abs(transform.a * transform.d - transform.b * transform.c)) || 1;
   let base, paint, previous, lastDab, dirty, ended = false, travel = 0, velocity = 0, scale = 1, distanceToDab = 0, scratch, smeared = [];
+  /** Replace a small surface by a larger one. What it drew is on the canvas already. */
+  const renew = (old, width, height, contextOptions) => { finishSurfaces([old], options); return makeSurface({ width, height, ownerDocument: ctx.canvas.ownerDocument }, contextOptions); };
 
   const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask);
   let stampIndex=0, details, grown, patch, replaceTarget, filler = false;
@@ -379,9 +382,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   // Accelerated rasterization can give reflected subpixel splatters different coverage.
   const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
   function initialize() {
-    base = strokeSurface(ctx.canvas);
+    base = pixelsBefore(ctx.canvas, options);
     paint = strokeSurface(ctx.canvas, steadyDrops);
-    base.context.drawImage(ctx.canvas, 0, 0); paint.context.setTransform(transform);
+    paint.context.setTransform(transform);
   }
   function markDirty(x, y, radius, mirror, tall = radius) {
     const xs = [], ys = [], matrix = mirror ? transform.multiply(mirror) : transform;
@@ -400,7 +403,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   let coverage, coverageRadius;
   function blendCoverage(radius, side, amount) {
     if (coverageRadius === radius) return coverage.canvas;
-    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument });
+    if (!coverage || coverage.canvas.width < side) coverage = renew(coverage, side, side);
     const c = coverage.context, center = side / 2;
     const soft = c.createRadialGradient(center, center, 0, center, center, radius);
     soft.addColorStop(0, '#000');
@@ -416,7 +419,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   function blend(x, y) {
     const radius = Math.max(1, tipRadius * scale * deviceScale), amount = clamp(brush.flow / 100 * opacity, 0, 1);
     const blur = brush.effect === 'blur' ? Math.max(1, radius * .3) : 0, pad = Math.ceil(radius + blur * 2) + 2, side = pad * 2;
-    if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument });
+    if (!scratch || scratch.canvas.width < side) scratch = renew(scratch, side, side);
     const patch = scratch.context, target = base.context, mask = blendCoverage(radius, side, amount);
     mirrors.forEach((mirror, index) => {
       const matrix = mirror ? transform.multiply(mirror) : transform;
@@ -450,10 +453,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   function loose(x, y, radius, mirror) {
     const matrix = mirror ? transform.multiply(mirror) : transform, cx = matrix.a * x + matrix.c * y + matrix.e, cy = matrix.b * x + matrix.d * y + matrix.f;
     const half = Math.ceil(radius * Math.max(Math.abs(matrix.a) + Math.abs(matrix.c), Math.abs(matrix.b) + Math.abs(matrix.d))) + 2, side = half * 2;
-    if (!single || single.canvas.width < side) {
-      if (single) single.canvas.width = single.canvas.height = 0;
-      single = makeSurface({ width: side, height: side, ownerDocument: ctx.canvas.ownerDocument }, steadyDrops);
-    }
+    if (!single || single.canvas.width < side) single = renew(single, side, side, steadyDrops);
     spot = { left: Math.floor(cx) - half, top: Math.floor(cy) - half, side };
     const c = single.context; c.resetTransform(); c.clearRect(0, 0, side, side); c.setTransform(new DOMMatrix().translate(-spot.left, -spot.top).multiply(transform));
     return c;
@@ -636,7 +636,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       // The texture comes out of a copy, so the painted surface stays whole and compositing twice changes nothing.
       if (details || mapped || brush.effect==='replace') {
         if(!patch || patch.canvas.width<width || patch.canvas.height<height) {
-          patch=makeSurface({width:Math.max(width,patch?.canvas.width||0),height:Math.max(height,patch?.canvas.height||0),ownerDocument:ctx.canvas.ownerDocument});
+          // Grow by half, because the painted area grows with every frame and each new surface takes time.
+          const side=(needed,now,most)=>needed<=now?now:Math.min(most,Math.ceil(needed*1.5));
+          patch=renew(patch,side(width,patch?.canvas.width||0,ctx.canvas.width),side(height,patch?.canvas.height||0,ctx.canvas.height));
         }
         const p=patch.context;
         p.resetTransform();
@@ -701,13 +703,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     if (waiting.length) { coverWaiting(); waiting = []; }
     removal?.finish(); updateTexture();
     composite();
-    if (base) base.canvas.width = base.canvas.height = 0;
-    if (paint) paint.canvas.width = paint.canvas.height = 0;
-    if (scratch) scratch.canvas.width = scratch.canvas.height = 0;
-    if (coverage) coverage.canvas.width = coverage.canvas.height = 0;
-    for (const surface of [details,grown,patch,single]) if(surface)surface.canvas.width=surface.canvas.height=0;
-    removal?.release();
+    const surfaces = [base, paint, scratch, coverage, details, grown, patch, single, removal?.release()];
     base = paint = scratch = coverage = details = grown = patch = single = undefined;
+    finishSurfaces(surfaces, options);
   }
   return { move, end, flush: composite };
 }
@@ -750,7 +748,7 @@ export function drawBrushSample(context, brush, { color = '#000000', size = 10 }
   if (changesPaint(brush)) { context.save(); context.fillStyle = (PAINT_EFFECTS[brush.effect] ?? sameColor)(brush, color); for (let x = size; x < width - size; x += size * 1.6) context.fillRect(x, height * .2, size * .7, height * .6); context.restore(); }
   // A sample is only a few brush sizes long, so its sprigs grow sooner than they do on a picture.
   if (stampsSprigs(brush)) brush = { ...brush, taper: Math.ceil(brush.taper * .4) };
-  const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}` });
+  const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}`, display: true });
   for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();
 }

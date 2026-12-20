@@ -1,4 +1,4 @@
-import { createCanvas } from './engine.js';
+import { createDisplayCanvas } from './engine.js';
 import { LARGE_PIXELS } from './brushes.js';
 
 // Up to this size the screen canvases hold the whole picture. A larger picture gets only the part near the screen.
@@ -72,7 +72,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
         Object.assign(target.style, { left: `${part.x * unit}px`, top: `${part.y * unit}px`, width: `${part.width * unit}px`, height: `${part.height * unit}px` });
       }
       if (!visible) surface = null;
-      else if (surface?.width !== part.width || surface?.height !== part.height) surface = createCanvas(part.width, part.height);
+      else if (surface?.width !== part.width || surface?.height !== part.height) surface = createDisplayCanvas(part.width, part.height);
       return true;
     },
     /** Draw the picture. `region` limits the work to that { left, top, right, bottom } box of the document. */

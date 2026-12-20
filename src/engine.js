@@ -1,7 +1,9 @@
 import PROJECT from './project-format.json' with { type: 'json' };
+import { assertCanvasMemory } from './canvas-memory.js';
 import { normalizeResolution } from './image-metadata.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
+export { assertCanvasMemory };
 // Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
 // from 1 to 8 GiB, and an eighth of that for undo history. Chromium reports at most 32 GB. Without a report, assume 8.
 const MEMORY_GIB = Math.min(32, Math.max(4, globalThis.navigator?.deviceMemory ?? 8));
@@ -47,7 +49,8 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
   return [w, h];
 }
 
-export function createCanvas(width, height) {
+/** A canvas for something that is only shown on screen. It stays blank when there is no memory for it. */
+export function createDisplayCanvas(width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -56,6 +59,8 @@ export function createCanvas(width, height) {
   canvas.getContext('2d', { willReadFrequently: true });
   return canvas;
 }
+/** A canvas for pixels that count: those of the document, a file or the clipboard. Throws when there is no memory for it. */
+export const createCanvas = (width, height) => assertCanvasMemory(createDisplayCanvas(width, height));
 
 // Chromium (seen in 159) skips pixels when it draws a canvas with a side from 16384 to 32767 at less than full size, so thin
 // lines turn jagged. The less common blend modes mix neighbouring pixels. On an empty surface this one gives the plain picture.
@@ -66,10 +71,21 @@ const drawReduced = (ctx, canvas, width, height) => {
 const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
 const id = () => globalThis.crypto?.randomUUID?.() ?? `layer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const copy = canvas => {
-  const result = createCanvas(canvas.width, canvas.height);
+  const result = createDisplayCanvas(canvas.width, canvas.height);
   context(result).drawImage(canvas, 0, 0);
-  return result;
+  return assertCanvasMemory(result);
 };
+/** Take a picture that code outside the engine drew. A canvas among them may have had no memory, and then it is blank. */
+const assertPicture = image => { if (typeof image.getContext === 'function') assertCanvasMemory(image); };
+const copyPicture = canvas => { const result = copy(canvas); assertPicture(canvas); return result; };
+// Chromium draws 'destination-in' through a hidden surface of the same size, and skips the draw without an error when there
+// is no memory for that. Make sure there is, with everything else on the canvas done, and then have it drawn at once.
+function keepInside(canvas, draw) {
+  assertCanvasMemory(canvas);
+  const room = createCanvas(canvas.width, canvas.height);
+  room.width = room.height = 0;
+  draw(); assertCanvasMemory(canvas);
+}
 export function maskedCanvas(source, mask, matte) {
   if (!(mask instanceof Uint8Array) || mask.length !== source.width * source.height) {
     throw new Error('The background mask does not match this layer.');
@@ -246,7 +262,7 @@ function sameWithSelections(a, b, reach) {
     // The last strip ends where the picture does: a turned selection gets other edge pixels on a canvas of another height.
     const stripHeight = Math.min(32, height - y);
     const [left, right] = [a, b].map(([source, selection], index) => {
-      if (strips[index].height !== stripHeight) strips[index].height = stripHeight;
+      if (strips[index].height !== stripHeight) { strips[index].height = stripHeight; assertCanvasMemory(strips[index]); }
       const ctx = context(strips[index]);
       ctx.clearRect(0, 0, width, stripHeight);
       ctx.drawImage(source, 0, -y);
@@ -473,7 +489,11 @@ export class PaintDocument extends EventTarget {
     return Boolean(target) && Object.keys(current).every(key => current[key] === target[key]);
   }
 
-  _changed() { this.dispatchEvent(new Event('change')); }
+  _changed() {
+    // Nobody hears of a change that may still be put back.
+    if (this._settlement) this._settlement.announce = true;
+    else this.dispatchEvent(new Event('change'));
+  }
   /** The document as it is now. It refers to the surfaces, so taking one costs next to nothing. */
   _snapshot() {
     return { ...this._current(), revision: this._revision, near: new Map(),
@@ -481,17 +501,20 @@ export class PaintDocument extends EventTarget {
   }
   /** Every snapshot that a cancel or a failure could still bring back. */
   _heldStates() {
-    const settlement = this._settlement;
-    return [...new Set([this._transaction, this._selectionSession, settlement, settlement?.session, settlement?.transaction].map(owner => owner?.before).filter(Boolean))];
+    const owners = [this._transaction, this._selectionSession];
+    for (let held = this._settlement; held; held = held.outer) owners.push(held, held.session, held.transaction);
+    return [...new Set(owners.map(owner => owner?.before).filter(Boolean))];
   }
   /**
    * The surface an engine edit writes to. When something else refers to the layer's surface, the layer gets a copy of
    * its own and the original stays as it is. `area` holds every pixel the edit may change, null for all of them.
    * Pass `keep: false` when the edit replaces them all. What the surface holds is then not defined.
+   * Throws before anything changes when there is no memory, also when a bitmap still shares the pixels of the surface.
    */
   _writable(layer, key, area = null, { keep = true, exact = false } = {}) {
     const current = layer[key], states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
     if (this.selection?.canvas === current || states.some(state => refersTo(state, current))) layer[key] = keep ? copy(current) : createCanvas(current.width, current.height);
+    else assertCanvasMemory(current);
     const next = layer[key], later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
     if (next === current) this._forget(current);
     this._touch(next);
@@ -503,21 +526,24 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * Let code outside the engine write to the surfaces of these layers until the open edit ends. That code may already
-   * hold them, so the layers keep them and everything else that refers to one gets a copy.
+   * hold them, so the layers keep them and everything else that refers to one gets a copy. All copies are made first.
    */
   _handOver(layers) {
-    const states = this._heldStates();
+    const states = this._heldStates(), copies = new Map();
     for (const layer of layers) for (const key of SURFACES) {
       const surface = layer[key];
       if (!surface) continue;
+      copies.set(surface, this.selection?.canvas === surface || states.some(state => refersTo(state, surface)) ? copy(surface) : null);
+      assertCanvasMemory(surface);
+    }
+    for (const [surface, kept] of copies) {
       this._touch(surface);
       (this._transaction.handed ??= new Set()).add(surface);
-      let original = null;
-      const kept = () => original ??= copy(surface), replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept() }) : selection;
+      const replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept }) : selection;
       this.selection = replaced(this.selection);
       for (const state of states) {
         state.selection = replaced(state.selection);
-        for (const held of state.layers) for (const name of SURFACES) if (held[name] === surface) held[name] = kept();
+        for (const held of state.layers) for (const name of SURFACES) if (held[name] === surface) held[name] = kept;
       }
       this._forget(surface);
     }
@@ -574,45 +600,51 @@ export class PaintDocument extends EventTarget {
   }
   _trimHistory() {
     // An enclosing command may still fail, so keep its original history available.
-    if (this._settlement) return;
+    if (this._settlement) { this._settlement.trim = true; return; }
     let total = this._retainedSnapshotBytes().history;
     // The latest edit stays whatever its size. Undo and redo move steps across and drop none, so every undo can be redone.
     while (total > HISTORY_LIMIT && this._undo.length > 1) total -= packedBytes(this._undo.shift());
   }
-  _settleSelection(callback) {
-    this._handOverAll();
-    const settlement = { before: this._snapshot(), session: this._selectionSession,
-      changed: this._selectionSession.changed, settled: this._selectionSession.settled, transaction: this._transaction,
-      undo: this._undo.slice(), redo: this._redo.slice() };
-    this._settlement = settlement;
+  /**
+   * Run document methods that belong together. If one fails, for example because there is no memory for a copy, all of it is
+   * put back. That takes no memory: every surface the document has now is kept, and changes are made to copies. When code
+   * outside the engine paints in an edit that is already open, call `_handOverAll` first, so that its canvases come back too.
+   */
+  attempt(callback) {
+    const outer = this._settlement ?? null, session = this._selectionSession, transaction = this._transaction;
+    const held = this._settlement = { outer, before: this._snapshot(), session, changed: session?.changed, settled: session?.settled, label: session?.label,
+      transaction, stage: { ...transaction }, undo: this._undo.slice(), redo: this._redo.slice(), maskEditing: this._maskEditing };
+    let done = false;
     try {
-      this.commitSelection();
       const result = callback();
-      this._settlement = null;
-      this._trimHistory();
+      done = true;
       return result;
-    } catch (error) {
-      this._restore(settlement.before);
-      this._selectionSession = settlement.session;
-      this._selectionSession.changed = settlement.changed;
-      this._selectionSession.settled = settlement.settled;
-      this._transaction = settlement.transaction;
-      this._undo = settlement.undo;
-      this._redo = settlement.redo;
-      this._settlement = null;
-      this._editEpoch++;
-      this._changed();
-      throw error;
+    } finally {
+      this._settlement = outer;
+      if (!done) {
+        this._restore(held.before);
+        this._selectionSession = session;
+        if (session) Object.assign(session, { changed: held.changed, settled: held.settled, label: held.label });
+        this._transaction = transaction;
+        if (transaction) Object.assign(transaction, held.stage);
+        this._undo = held.undo; this._redo = held.redo; this._maskEditing = held.maskEditing;
+        this._letGo();
+        this._editEpoch++;
+      } else if (held.trim) this._trimHistory();
+      if (held.announce || !done) this._changed();
     }
   }
+  /** Let go of the surfaces of an edit that was taken back. */
+  _letGo() {
+    const current = this._current();
+    for (const { near } of this._heldStates()) for (const [surface, known] of near) if (!refersTo(current, known.to)) near.delete(surface);
+  }
   _edit(label, callback, { selection = false, finishSelection = false, paint = false } = {}) {
-    if (!selection && this._selectionSession) {
-      return this._settleSelection(() => this._edit(label, callback, { paint }));
-    }
-    const ownTransaction = !this._transaction;
-    if (ownTransaction) this._open(label, { paint });
-    else this._handOverAll();
-    try {
+    this._handOverAll();
+    return this.attempt(() => {
+      if (!selection && this._selectionSession) this.commitSelection();
+      const ownTransaction = !this._transaction;
+      if (ownTransaction) this._open(label, { paint });
       const value = callback();
       this._editEpoch++;
       if (ownTransaction) this.commit();
@@ -622,10 +654,7 @@ export class PaintDocument extends EventTarget {
       }
       if (selection && this._selectionSession && (finishSelection || !this.selection)) this.commitSelection();
       return value;
-    } catch (error) {
-      if (ownTransaction) this.cancel();
-      throw error;
-    }
+    });
   }
   /**
    * Begin an edit in which code outside the engine writes to canvases itself. `paint` marks an edit that draws on the
@@ -633,23 +662,26 @@ export class PaintDocument extends EventTarget {
    * pixels or mask. Document methods may change anything.
    */
   begin(label = 'Edit', { paint = false } = {}) {
-    if (!this._transaction) this._open(label, { paint });
     // Whoever joins an open edit cannot know what it has painted so far.
-    else this._transaction.strokeOnly = false;
-    if (this._transaction.outside) return;
-    this._transaction.outside = true;
-    this._handOver(this._transaction.paint ? [this.activeLayer] : this.layers);
+    if (this._transaction) this._transaction.strokeOnly = false;
+    if (this._transaction?.outside) return;
+    this.attempt(() => {
+      if (!this._transaction) this._open(label, { paint });
+      this._handOver(this._transaction.paint ? [this.activeLayer] : this.layers);
+      this._transaction.outside = true;
+    });
   }
   _open(label, { paint = false } = {}) {
     assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
-    this._transaction = { label, before: this._snapshot(), paint: Boolean(paint), strokeOnly: Boolean(paint), outside: false };
+    this._transaction = { label, before: this._snapshot(), paint: Boolean(paint), strokeOnly: Boolean(paint), outside: false,
+      selectionUpdated: false, changed: this._selectionSession?.changed };
     this._editEpoch++;
   }
   /** Call before a document method changes anything. In an edit that outside code began, that code may then write to any layer. */
   _handOverAll() {
     if (!this._transaction?.outside) return;
-    this._transaction.strokeOnly = false;
     this._handOver(this.layers);
+    this._transaction.strokeOnly = false;
   }
   _refreshSelectionRevision(before) {
     const session = this._selectionSession;
@@ -667,10 +699,14 @@ export class PaintDocument extends EventTarget {
   /**
    * `painted` is a { left, top, right, bottom } box around everything a stroke wrote to `paintCanvas` since a paint edit
    * began. Comparing only that box makes the end of a stroke fast. Leave it out when the writes are not all known. An edit
-   * that `begin` was called on again, or that a document method ran in, compares everything.
+   * that `begin` was called on again, or that a document method ran in, compares everything. An edit that cannot be committed is cancelled.
    */
-  commit({ painted = null } = {}) {
+  commit(options) {
     if (!this._transaction) return;
+    try { this._commit(options); }
+    catch (error) { this.cancel(); throw error; }
+  }
+  _commit({ painted = null } = {}) {
     const { before, strokeOnly, outside } = this._transaction;
     // What was found while outside code could still write may no longer hold.
     if (outside) {
@@ -678,9 +714,7 @@ export class PaintDocument extends EventTarget {
       // Outside code wrote to these until now.
       for (const surface of this._transaction.handed ?? []) this._touch(surface);
     }
-    try {
-      assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
-    } catch (error) { this.cancel(); throw error; }
+    assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     const differing = surfaceDiffs(before);
     if (painted && strokeOnly) {
       const held = before.layers.find(layer => layer.id === before.activeLayerId), live = this.activeLayer;
@@ -734,27 +768,24 @@ export class PaintDocument extends EventTarget {
     for (let index = this.layers.indexOf(layer) - 1; index >= 0; index--) if (!this.layers[index].clip) return this.layers[index];
     return null;
   }
+  /** Take the open edit back. This is also the way out when there is no memory, so it must not need any. */
   cancel() {
     if (!this._transaction) return;
-    this._restore(this._transaction.before);
+    const { before, changed } = this._transaction;
+    this._restore(before);
     this._transaction = null;
-    const session = this._selectionSession;
-    if (session) {
-      // Let go of the surfaces this edit made.
-      const { near } = session.before, current = this._current();
-      for (const [surface, known] of near) if (!refersTo(current, known.to)) near.delete(surface);
-      session.changed = !this._sameSaved(session.before);
-    }
+    if (this._selectionSession) { this._letGo(); this._selectionSession.changed = changed; }
     this._editEpoch++;
     this._changed();
   }
   _startSelection(label, callback) {
-    if (this._selectionSession) return this._settleSelection(() => this._startSelection(label, callback));
-    this.commitSelection();
-    if (this._transaction) this.commit();
-    this._selectionSession = { before: this._snapshot(), changed: false, settled: [] };
-    try { return this._edit(label, callback, { selection: true }); }
-    catch (error) { this.cancelSelection(); throw error; }
+    this._handOverAll();
+    return this.attempt(() => {
+      this.commitSelection();
+      if (this._transaction) this.commit();
+      this._selectionSession = { before: this._snapshot(), changed: false, settled: [] };
+      return this._edit(label, callback, { selection: true });
+    });
   }
   commitSelection() {
     const session = this._selectionSession;
@@ -762,20 +793,21 @@ export class PaintDocument extends EventTarget {
       if (this.selection) this._edit('Deselect', () => this._stampSelection());
       return false;
     }
-    if (this._transaction) this.commit();
-    this._open('Commit selection');
-    try { this._stampSelection(); this.commit(); }
-    catch (error) { this.cancel(); throw error; }
-    this._selectionSession = null;
-    if (session.changed) {
-      session.before.label = session.label ?? 'Selection';
-      this._undo.push(packState(session.before, this._current(), surfaceDiffs(session.before)));
-      this._redo = [];
-      this._trimHistory();
-    }
-    this._editEpoch++;
-    this._changed();
-    return session.changed;
+    return this.attempt(() => {
+      if (this._transaction) this.commit();
+      this._open('Commit selection');
+      this._stampSelection(); this.commit();
+      this._selectionSession = null;
+      if (session.changed) {
+        session.before.label = session.label ?? 'Selection';
+        this._undo.push(packState(session.before, this._current(), surfaceDiffs(session.before)));
+        this._redo = [];
+        this._trimHistory();
+      }
+      this._editEpoch++;
+      this._changed();
+      return session.changed;
+    });
   }
   cancelSelection() {
     if (!this._selectionSession) return false;
@@ -789,37 +821,49 @@ export class PaintDocument extends EventTarget {
   }
   undo() {
     if (this._transaction) this.cancel();
-    if (this._selectionSession?.changed) this.commitSelection();
-    else if (this._selectionSession) { this.cancelSelection(); return; }
-    if (!this.canUndo) return;
-    this._redo.push(this._swapHistory(this._undo.pop()));
-    this._editEpoch++;
-    this._changed();
+    if (this._selectionSession && !this._selectionSession.changed) { this.cancelSelection(); return; }
+    this._step('_undo', '_redo');
   }
   redo() {
     if (this._transaction) this.cancel();
-    if (this._selectionSession?.changed) this.commitSelection();
-    else if (this._selectionSession) this.cancelSelection();
-    if (!this.canRedo) return;
-    this._undo.push(this._swapHistory(this._redo.pop()));
+    this._step('_redo', '_undo');
+  }
+  /** Commit a changed selection, or drop one that changed nothing, and move the newest entry of one history stack to the other. */
+  _step(from, to) {
+    const swap = this.attempt(() => {
+      if (this._selectionSession?.changed) this.commitSelection();
+      else this.cancelSelection();
+      return this[from].length ? this._readSwap(this[from].at(-1)) : null;
+    });
+    if (!swap) return;
+    // From here on nothing needs memory.
+    this[from].pop();
+    this[to].push(swap.inverse);
+    this._applySwap(swap);
     this._editEpoch++;
     this._changed();
   }
-  /** Make the document the state a history entry holds. Returns the entry that reverses the step. */
-  _swapHistory(entry) {
+  /** Everything it takes to make the document the state a history entry holds, with `inverse` the entry that reverses the step. */
+  _readSwap(entry) {
     const invert = (surface, live) => !live ? null
       : surface?.data ? { x: surface.x, y: surface.y, data: context(live).getImageData(surface.x, surface.y, surface.data.width, surface.data.height) }
       : surface?.same ? { same: true } : { canvas: live };
+    const targets = new Map();
     const inverse = { ...this._current(), label: entry.label, revision: this._revision, layers: this.layers.map(layer => {
       const held = entry.layers.find(item => item.id === layer.id);
+      for (const key of SURFACES) if (held?.[key]?.data) targets.set(layer[key], this.selection?.canvas === layer[key] ? copy(layer[key]) : assertCanvasMemory(layer[key]));
       return { ...layer, canvas: invert(held?.canvas, layer.canvas), mask: invert(held?.mask, layer.mask) };
     }) };
+    return { entry, inverse, targets };
+  }
+  _applySwap({ entry, targets }) {
     // Unchanged and partly changed surfaces stay the document's own canvases. Whole surfaces move out of the entry.
     const resolve = (surface, layer, key) => {
       if (!surface) return null;
       if (surface.canvas) return surface.canvas;
       if (surface.data) {
         const { x, y, data } = surface;
+        layer[key] = targets.get(layer[key]);
         context(this._writable(layer, key, { x, y, width: data.width, height: data.height })).putImageData(data, x, y);
       }
       return layer[key];
@@ -829,7 +873,6 @@ export class PaintDocument extends EventTarget {
       const live = lives.get(held.id);
       return { ...held, canvas: resolve(held.canvas, live, 'canvas'), mask: resolve(held.mask, live, 'mask') };
     }) });
-    return inverse;
   }
   /** Labels of the edits in history, oldest first, and how many of them are applied. */
   get history() {
@@ -849,10 +892,11 @@ export class PaintDocument extends EventTarget {
   }
 
   newDocument(width = DEFAULT_DOCUMENT_SIZE.width, height = DEFAULT_DOCUMENT_SIZE.height) {
-    [this.width, this.height] = assertDocumentBudget(width, height, 1);
+    const size = assertDocumentBudget(width, height, 1), canvas = createCanvas(...size);
+    [this.width, this.height] = size;
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
-    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: createCanvas(this.width, this.height) }];
+    this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas }];
     this.activeLayerId = this.layers[0].id;
     this.groups = [];
     this.selection = null;
@@ -873,10 +917,12 @@ export class PaintDocument extends EventTarget {
 
   composite({ includeSelection = true, onlyActive = false } = {}) {
     const canvas = createCanvas(this.width, this.height), held = this._compositeScratch;
-    try { this.renderTo(context(canvas), { includeSelection, onlyActive }); }
+    // The scratch surface of the display may have had no memory. This copy uses its own, which has the size of the document, so free it.
+    this._compositeScratch = null;
+    try { this.renderTo(context(canvas), { includeSelection, onlyActive, exact: true }); }
     finally {
-      // Keep the scratch surface of the display. One made for this copy has the size of the document, so free it.
-      if (this._compositeScratch !== held) { this._compositeScratch.width = this._compositeScratch.height = 0; this._compositeScratch = held; }
+      if (this._compositeScratch) this._compositeScratch.width = this._compositeScratch.height = 0;
+      this._compositeScratch = held;
     }
     return canvas;
   }
@@ -885,9 +931,11 @@ export class PaintDocument extends EventTarget {
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
+   * Without `exact` the result is only good to look at: what there is no memory for stays blank. With it this throws instead.
    * Returns the canvas pixels drawn as { x, y, width, height }, or null when the region is out of sight.
    */
-  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null } = {}) {
+  renderTo(ctx, { includeSelection = true, onlyActive = false, layerPreview = null, region = null, part = null, exact = false } = {}) {
+    const surfaceFor = exact ? createCanvas : createDisplayCanvas;
     if (layerPreview && typeof layerPreview.paint !== 'function') throw new TypeError('A layer preview requires a paint callback.');
     const { x, y, width, height, scale } = part ?? { x: 0, y: 0, width: this.width, height: this.height, scale: 1 };
     let drawn = { x: 0, y: 0, width, height };
@@ -906,7 +954,7 @@ export class PaintDocument extends EventTarget {
     const paintReduced = (target, surface, draw) => {
       place(target);
       if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
-      const canvas = createCanvas(drawn.width, drawn.height), reduced = context(canvas);
+      const canvas = surfaceFor(drawn.width, drawn.height), reduced = context(canvas);
       reduced.setTransform(scale, 0, 0, scale, -x - drawn.x, -y - drawn.y); reduced.globalCompositeOperation = SMOOTH_REDUCTION; draw(reduced);
       target.resetTransform(); target.drawImage(canvas, drawn.x, drawn.y);
       canvas.width = canvas.height = 0;
@@ -941,7 +989,7 @@ export class PaintDocument extends EventTarget {
           // even at opacity 1, exactly as it is when the selection is committed.
           // Share one scratch surface between selections and pending shape previews.
           if (!this._compositeScratch || this._compositeScratch.width !== width || this._compositeScratch.height !== height) {
-            this._compositeScratch = createCanvas(width, height);
+            this._compositeScratch = surfaceFor(width, height);
           }
           const combined = this._compositeScratch;
           const scratch = context(combined);
@@ -961,8 +1009,10 @@ export class PaintDocument extends EventTarget {
             place(scratch);
             if (preview) preview.paint(scratch);
             scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-in';
-            if (lockBase) paintSurface(scratch, lockBase);
-            if (clipBase) paintSurface(scratch, clipBase.canvas);
+            for (const inside of [lockBase, clipBase?.canvas]) if (inside) {
+              if (exact) keepInside(combined, () => paintSurface(scratch, inside));
+              else paintSurface(scratch, inside);
+            }
             scratch.globalCompositeOperation = 'destination-out';
             if (layer.mask) paintSurface(scratch, layer.mask);
             if (clipBase?.mask) paintSurface(scratch, clipBase.mask);
@@ -986,7 +1036,7 @@ export class PaintDocument extends EventTarget {
     const copies = new Map(), made = (id, make) => copies.get(id) ?? copies.set(id, make()).get(id);
     return gesture.still = { key, epoch: this._editEpoch,
       shown: surface => made(surface, () => {
-        const canvas = createCanvas(width, height);
+        const canvas = createDisplayCanvas(width, height);
         place(context(canvas)); drawReduced(context(canvas), surface, surface.width, surface.height);
         return canvas;
       }),
@@ -995,7 +1045,7 @@ export class PaintDocument extends EventTarget {
         const { canvas, transform: [a, b, c, d] } = selection, size = Math.max(Math.hypot(a, b), Math.hypot(c, d)) * shownScale;
         if (size > .25) return selection;
         const factor = 2 ** Math.ceil(Math.log2(size)), w = Math.ceil(canvas.width * factor), h = Math.ceil(canvas.height * factor);
-        const small = made(factor, () => { const result = createCanvas(w, h); drawReduced(context(result), canvas, w, h); return result; });
+        const small = made(factor, () => { const result = createDisplayCanvas(w, h); drawReduced(context(result), canvas, w, h); return result; });
         return { canvas: small, transform: multiply(selection.transform, matrix([canvas.width / small.width, 0, 0, canvas.height / small.height, 0, 0])) };
       } };
   }
@@ -1200,7 +1250,7 @@ export class PaintDocument extends EventTarget {
       this.layers = this.layers.map((layer, index) => {
         let mask = null;
         if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, 0, 0, nextWidth, nextHeight); }
-        return { ...layer, canvas: copy(canvases[index]), mask };
+        return { ...layer, canvas: copyPicture(canvases[index]), mask };
       });
       this.width = nextWidth; this.height = nextHeight;
     });
@@ -1231,7 +1281,7 @@ export class PaintDocument extends EventTarget {
   generatedLayer(target, image, { selectionOnly = false } = {}) {
     if (!this.matchesEditTarget(target) || this._transaction) throw new Error('The drawing changed while AI was working.');
     const canvas = createCanvas(this.width, this.height), ctx = context(canvas);
-    ctx.drawImage(image, 0, 0, this.width, this.height);
+    ctx.drawImage(image, 0, 0, this.width, this.height); assertPicture(image);
     if (selectionOnly) {
       const mask = this.selectionMask(), original = context(this.activeLayerImage()).getImageData(0, 0, this.width, this.height);
       const generated = ctx.getImageData(0, 0, this.width, this.height);
@@ -1244,7 +1294,7 @@ export class PaintDocument extends EventTarget {
   applyGeneratedLayer(target, canvas, label = 'AI edit') {
     if (!this.matchesEditTarget(target) || this._transaction) throw new Error('The drawing changed while AI was working.');
     if (canvas.width !== this.width || canvas.height !== this.height) throw new Error('The generated layer does not match the drawing.');
-    const owned = copy(canvas);
+    const owned = copyPicture(canvas);
     this._edit(label, () => { this.activeLayer.canvas = owned; this.selection = null; }, { selection: true, finishSelection: true });
   }
   insertGeneratedImage(target, image, name) {
@@ -1253,7 +1303,7 @@ export class PaintDocument extends EventTarget {
     const canvas = createCanvas(this.width, this.height), ctx = context(canvas);
     const scale = Math.min(1, this.width / image.width, this.height / image.height);
     const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
-    ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height);
+    ctx.drawImage(image, Math.floor((this.width - width) / 2), Math.floor((this.height - height) / 2), width, height); assertPicture(image);
     this._edit(name, () => {
       this._stampSelection();
       const layer = { id: id(), name, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: this.activeLayer?.group ?? null, mask: null, canvas };
@@ -1368,7 +1418,7 @@ export class PaintDocument extends EventTarget {
       if (above.clip && !below.clip) {
         // Merging a clipped layer into its base keeps only what the clip showed.
         const clipped = copy(above.canvas), clippedContext = context(clipped);
-        clippedContext.globalCompositeOperation = 'destination-in'; clippedContext.drawImage(below.canvas, 0, 0);
+        clippedContext.globalCompositeOperation = 'destination-in'; keepInside(clipped, () => clippedContext.drawImage(below.canvas, 0, 0));
         above.canvas = clipped;
       }
       for (const layer of [below, above]) if (layer.visible) {
@@ -1545,8 +1595,8 @@ export class PaintDocument extends EventTarget {
   selectLayer(layerId) {
     if (!this.layers.some(layer => layer.id === layerId) || this.activeLayerId === layerId) return;
     this._handOverAll();
-    this._maskEditing = false;
     if (this.selection) this.deselect();
+    this._maskEditing = false;
     this.activeLayerId = layerId;
     this._editEpoch++;
     this._changed();
@@ -1778,7 +1828,7 @@ export class PaintDocument extends EventTarget {
     this._startSelection('Paste', () => {
       this._stampSelection();
       if (width !== this.width || height !== this.height) this._replaceCanvasSurfaces(width, height);
-      this.selection = makeSelection({ canvas: copy(canvas), transform: translation(x, y),
+      this.selection = makeSelection({ canvas: copyPicture(canvas), transform: translation(x, y),
         mask: new Uint8Array(canvas.width * canvas.height).fill(1), layerId: this.activeLayerId });
     });
   }
@@ -1823,14 +1873,15 @@ export class PaintDocument extends EventTarget {
     const keep = cache && !this._transaction?.outside, sources = [];
     const live = new Set(this.layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean));
     for (const surface of this._encoded.keys()) if (!live.has(surface)) this._encoded.delete(surface);
-    const project = this._projectData(canvas => {
-      const known = keep && this._encoded.get(canvas), version = this._surfaceVersions.get(canvas) ?? 0;
-      sources.push(known && known.version === version ? { blob: known.blob }
-        : { bitmap: createImageBitmap(canvas), surface: keep && live.has(canvas) ? canvas : null, version });
-      return sources.length - 1;
-    });
-    const worker = new Worker(new URL('./recovery-worker.js', import.meta.url), { type: 'module' });
+    let worker;
     try {
+      const project = this._projectData(canvas => {
+        const known = keep && this._encoded.get(canvas), version = this._surfaceVersions.get(canvas) ?? 0;
+        sources.push(known && known.version === version ? { blob: known.blob }
+          : { bitmap: createImageBitmap(canvas), surface: keep && live.has(canvas) ? canvas : null, version });
+        return sources.length - 1;
+      });
+      worker = new Worker(new URL('./recovery-worker.js', import.meta.url), { type: 'module' });
       const items = await Promise.all(sources.map(async ({ blob, bitmap }) => blob ? { blob } : { bitmap: await bitmap }));
       const { text, blobs } = await new Promise((resolve, reject) => {
         worker.onerror = () => reject(new Error('Could not encode this drawing.'));
@@ -1844,7 +1895,11 @@ export class PaintDocument extends EventTarget {
         if (surface && blobs[index] && stillLive.has(surface) && (this._surfaceVersions.get(surface) ?? 0) === version) this._encoded.set(surface, { version, blob: blobs[index] });
       });
       return text;
-    } finally { worker.terminate(); }
+    } finally {
+      worker?.terminate();
+      // A bitmap that did not reach the worker shares the pixels of its layer, and the next edit of that layer would have to copy them.
+      for (const { bitmap } of sources) bitmap?.then(image => image.close(), () => {});
+    }
   }
   _projectData(encode) {
     return { format: PROJECT.format, version: PROJECT.schemaVersion, width: this.width, height: this.height,
@@ -1901,7 +1956,7 @@ export class PaintDocument extends EventTarget {
     const [width, height] = dimensions(canvas.width, canvas.height);
     assertDocumentBudget(width, height, 1);
     if (target !== undefined && !this.matchesEditTarget(target)) throw new Error('Open canceled because the drawing changed while the picture was decoding.');
-    const surface = context(canvas).getContextAttributes?.().willReadFrequently === true ? canvas : copy(canvas);
+    const surface = context(canvas).getContextAttributes?.().willReadFrequently === true ? assertCanvasMemory(canvas) : copyPicture(canvas);
     this._publishLoaded({ width, height, background: null, resolution: normalizeResolution(resolution), activeLayerId: 'imported',
       layers: [{ id: 'imported', name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: null, mask: null, canvas: surface }] });
   }

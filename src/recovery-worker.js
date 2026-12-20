@@ -1,3 +1,5 @@
+import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
+
 // Builds the text of a project file. `project` holds an index into `items` where each layer's PNG belongs.
 // An item is a bitmap to encode, or the PNG of an earlier encoding. Returns the new PNGs too, so they can be reused.
 self.onmessage = async ({ data: { project, items, limit, message } }) => {
@@ -9,7 +11,7 @@ self.onmessage = async ({ data: { project, items, limit, message } }) => {
       if (!png) {
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         canvas.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0);
-        bitmap.close();
+        assertCanvasMemory(canvas); bitmap.close();
         png = await canvas.convertToBlob({ type: 'image/png' });
       }
       blobs.push(blob ? null : png);
@@ -22,5 +24,5 @@ self.onmessage = async ({ data: { project, items, limit, message } }) => {
       if (layer.mask !== undefined) layer.mask = images[layer.mask];
     }
     self.postMessage({ text: JSON.stringify(project), blobs });
-  } catch (error) { self.postMessage({ error: error.message || 'Could not encode this drawing.' }); }
+  } catch (error) { self.postMessage({ error: errorMessage(error) || 'Could not encode this drawing.' }); }
 };

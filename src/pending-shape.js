@@ -53,7 +53,7 @@ export function createPendingShape(type, start, end, options = {}) {
 }
 
 /** Paint into the caller's context; controls use constant CSS-pixel dimensions. */
-export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1 } = {}) {
+export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1, display = false } = {}) {
   const box = bounds(shape), [cx, cy] = box.center;
   const scale = zoomFactor(zoom);
   ctx.save();
@@ -61,7 +61,7 @@ export function paintPendingShape(ctx, shape, { handles = false, pixels = true, 
     ctx.translate(cx, cy);
     ctx.rotate(shape.angle);
     ctx.translate(-cx, -cy);
-    if(pixels)drawShape(ctx, shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false });
+    if(pixels)drawShape(ctx, shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false, display });
     if (!handles) return;
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';

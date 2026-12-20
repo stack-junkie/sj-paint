@@ -1,4 +1,5 @@
 import { clamp } from './math.js';
+import { assertCanvasMemory } from './canvas-memory.js';
 
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
@@ -44,7 +45,19 @@ export function makeSurface(canvas, contextOptions) {
   surface.height = canvas.height;
   const context = surface.getContext('2d', contextOptions);
   if (!context) throw new Error('A 2D canvas context is required to paint.');
+  // In main memory this takes no extra time. A surface on the graphics card is checked by finishSurfaces().
+  if (contextOptions?.willReadFrequently) assertCanvasMemory(surface);
   return { canvas: surface, context };
+}
+/**
+ * Free the surfaces of a stroke at once. Throws when one had no memory, because the picture is missing pixels then and the
+ * edit must be cancelled. Waiting for the graphics card takes milliseconds, so this is done at the end of a stroke, and not
+ * at all for one that is only shown on screen (`display`).
+ */
+export function finishSurfaces(surfaces, { display = false } = {}) {
+  const used = surfaces.filter(Boolean);
+  try { if (!display) for (const { canvas } of used) assertCanvasMemory(canvas); }
+  finally { for (const { canvas } of used) canvas.width = canvas.height = 0; }
 }
 
 /** A picture with more pixels than this is large: too much to send to the graphics card whole. */
@@ -54,6 +67,17 @@ export const LARGE_PIXELS = 32 * 1024 * 1024;
 /** A scratch surface the size of `canvas` for one stroke on it. */
 export function strokeSurface(canvas, contextOptions) {
   return makeSurface(canvas, canvas.width * canvas.height > LARGE_PIXELS ? { ...contextOptions, willReadFrequently: true } : contextOptions);
+}
+
+/**
+ * A copy of `canvas` as it is before a stroke. Throws when the first write after this would be lost: until the copy is made,
+ * that write needs memory for a second one. On a large picture the copy is made now, otherwise the canvas gets its own pixels.
+ */
+export function pixelsBefore(canvas, { display = false } = {}) {
+  const surface = strokeSurface(canvas);
+  surface.context.drawImage(canvas, 0, 0);
+  if (!display) assertCanvasMemory(canvas.width * canvas.height > LARGE_PIXELS ? surface.canvas : canvas);
+  return surface;
 }
 
 function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
@@ -91,9 +115,8 @@ export function createStroke(ctx, tool, options = {}) {
   let ended = false;
 
   function initialize() {
-    base = strokeSurface(ctx.canvas);
+    base = pixelsBefore(ctx.canvas, options);
     paint = strokeSurface(ctx.canvas);
-    base.context.drawImage(ctx.canvas, 0, 0);
     paint.context.setTransform(transform);
   }
 
@@ -259,10 +282,9 @@ export function createStroke(ctx, tool, options = {}) {
     }
     composite();
     // Release full-size backing stores as soon as the pointer is released.
-    if (base) base.canvas.width = base.canvas.height = 0;
-    if (paint) paint.canvas.width = paint.canvas.height = 0;
-    base = undefined;
-    paint = undefined;
+    const surfaces = [base, paint];
+    base = paint = undefined;
+    finishSurfaces(surfaces, options);
   }
 
   return { move, end, flush: composite };

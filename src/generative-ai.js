@@ -1,13 +1,14 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import { aiValue, ensureAiReady, withAiUi } from './ai-setup.js';
 import { copyCanvas, saveImageFile } from './files.js';
+import { assertCanvasMemory } from './engine.js';
 
 const titles = Object.fromEntries(Object.entries(releaseCapabilities.generation).map(([mode, value]) => [mode, value.title]));
 const progressLabels = { loading: 'Loading local AI', 'torch-import': 'Loading local AI',
   'pipeline-import': 'Loading local AI', 'cuda-check': 'Checking graphics support',
   'model-load': 'Loading the image model', 'cuda-offload': 'Preparing graphics memory',
   denoise: 'Generating image', blend: 'Blending selection', encode: 'Preparing the preview' };
-const makeCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+const makeCanvas = (width, height) => assertCanvasMemory(Object.assign(document.createElement('canvas'), { width, height }));
 const encode = canvas => new Promise((resolve, reject) => canvas.toBlob(async blob => {
   if (!blob || blob.size > 8 * 1024 ** 2) { reject(new Error('The AI input must fit within 8 MiB.')); return; }
   try { resolve(new Uint8Array(await blob.arrayBuffer())); } catch (error) { reject(error); }

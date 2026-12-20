@@ -64,6 +64,7 @@ import { verifyToolRail } from './verify-tool-rail.mjs';
 import { verifyTextFrame } from './verify-text-frame.mjs';
 import { verifySmallPaint } from './verify-small-paint.mjs';
 import { verifyLargeView } from './verify-large-view.mjs';
+import { verifyFailedAllocation } from './verify-failed-allocation.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
@@ -186,6 +187,7 @@ try{
  await verifySjFill(page,check);
  await verifySjHistory(page,check);
  await verifyLargeEdits(page,check);
+ await verifyFailedAllocation(page,check);
  await verifyPaintTransaction(page,check);
  await verifySjPaste(page,check);
  await verifySjLayerDrag(page,check);

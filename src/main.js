@@ -9,7 +9,8 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, assertCanvasMemory, BLEND_MODES } from './engine.js';
+import { errorMessage } from './canvas-memory.js';
 import { createDocumentView } from './document-view.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
@@ -136,8 +137,10 @@ function applyTheme(){document.documentElement.dataset.theme=state.theme==='syst
 systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-function report(error){console.error(error);toast(error.message||String(error));}
+function report(error){console.error(error);toast(errorMessage(error));}
 function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
+// Text and shapes are also finished by listeners that are not wrapped in safe(). A limit that refuses them there is shown too.
+window.addEventListener('error',({error})=>{if(error instanceof RangeError)toast(errorMessage(error));});
 // A held stroke that reports its regions repaints only those. Anything else that changes repaints everything.
 let stale=false,painted=null,strokeBox=null,shownTitle=null;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
@@ -169,7 +172,9 @@ function render(){
 function drawView(){
   painted=null;
   const hasDraft=shapePreview||pendingShape||curve||polygon.length||textEditor?.el.value.trim();
-  documentView.draw({layerPreview:hasDraft?{layerId:doc.activeLayerId,paint:paintDrawingDraft}:null});
+  // A draft there is no memory for must not keep the picture from being drawn.
+  const paint=c=>{try{paintDrawingDraft(c);}catch(error){console.error(error);}};
+  documentView.draw({layerPreview:hasDraft?{layerId:doc.activeLayerId,paint}:null});
   documentView.drawOverlay(paintOverlay);
 }
 // A ruler number can reach into view from a mark a little outside it.
@@ -221,7 +226,7 @@ function renderThumbnail(c,l){
   if(documentView.partial&&thumbnailEdits.has(c)&&(activePointerId!==null||thumbnailEdits.get(c)===edit))return;
   thumbnailEdits.set(c,edit);
   // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card.
-  const reduced=documentView.partial?createCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
+  const reduced=documentView.partial?createDisplayCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
   cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,...box);
   if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
   if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
@@ -400,6 +405,10 @@ const beginPointer=safe(e=>{
   if(textEditor){commitText();return;}
   if(!doc.activeLayer.visible&&!['select','lasso','zoom','picker'].includes(state.tool)){toast('Show the active layer before drawing.');return;}
   if(curve){curve.controls.push(p);if(curve.controls.length===2)finishPending();else changed();return;}
+  // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
+  orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
+});
+function pressCanvas(e,p,secondary){
   if(state.tool==='polygon'){if(!polygon.length){doc.deselect();doc.begin('Polygon',{paint:true});}polygon.push(p);drag={kind:'polygon',hover:p};changed();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
@@ -424,10 +433,10 @@ const beginPointer=safe(e=>{
   else{
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
-    orCancel(()=>{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);});drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
   }
   changed();
-});
+}
 overlay.addEventListener('pointerdown',beginPointer);
 selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
@@ -468,11 +477,13 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});});}
+  orCancel(()=>{
+  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));stroke.end();stroke=null;doc.commit({painted:strokeBox});}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
   if(d.kind==='selection-transform')doc.commit();
+  });
   drag=null;changed();
 }));
 for(const type of ['pointercancel','lostpointercapture'])overlay.addEventListener(type,e=>{
@@ -485,21 +496,21 @@ window.addEventListener('blur',()=>{if(activePointerId!==null)cancelPointerInter
 overlay.addEventListener('dblclick',()=>{if(state.tool==='polygon')finishPending();});
 function paintDrawingDraft(c){
   if(shapePreview){
-    if(state.tool==='curve')paintCurveDraft(c,createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:shapeOptions().constrain}),shapeOptions());
-    else drawShape(c,state.tool,...shapePreview,shapeOptions());
+    if(state.tool==='curve')paintCurveDraft(c,createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:shapeOptions().constrain}),{...shapeOptions(),display:true});
+    else drawShape(c,state.tool,...shapePreview,{...shapeOptions(),display:true});
   }
-  if(pendingShape)paintPendingShape(c,pendingShape);
-  if(curve)paintCurve(c);
+  if(pendingShape)paintPendingShape(c,pendingShape,{display:true});
+  if(curve)paintCurve(c,true);
   if(polygon.length)paintPolygon(c,true);
   if(textEditor?.el.value.trim())paintTextDraft(c);
 }
-function paintCurve(c){
-  paintCurveDraft(c,curve,shapeOptions());
+function paintCurve(c,display=false){
+  paintCurveDraft(c,curve,{...shapeOptions(),display});
 }
 function paintPolygon(c,preview=false){
   const points=preview&&drag?.hover?[...polygon,drag.hover]:polygon;
   if(points.length<2)return;
-  drawShape(c,points.length<3?'line':'polygon',...points[0],...points.at(-1),{...shapeOptions(),constrain:false,points:points.map(([x,y])=>({x,y}))});
+  drawShape(c,points.length<3?'line':'polygon',...points[0],...points.at(-1),{...shapeOptions(),display:preview,constrain:false,points:points.map(([x,y])=>({x,y}))});
 }
 function finishPending(){
   if(pendingShape||curve||polygon.length){drag=null;releasePointer();}
@@ -583,8 +594,11 @@ document.addEventListener('pointercancel',()=>{textPointerFocus=null;},true);
 function commitText(){
   if(!textEditor)return;
   if(!textEditor.el.value.trim()){disposeText();doc.cancel();return;}
+  // A refused commit takes the edit back, but the text stays open.
+  if(textEditor.refused){doc.begin('Text',{paint:true});textEditor.refused=false;}
   paintTextDraft(doc.activeLayer.canvas.getContext('2d'));
-  disposeText();doc.commit();changed();
+  try{doc.commit();}catch(error){textEditor.refused=true;throw error;}
+  disposeText();changed();
 }
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
@@ -742,6 +756,7 @@ async function placeCanvas(image){
   if(!scale){toast('This picture has no room left for a pasted image.');return;}
   if(scale<1){
     const width=Math.max(1,Math.floor(image.width*scale)),height=Math.max(1,Math.floor(image.height*scale)),target=doc.captureEditTarget();
+    if(typeof image.getContext==='function')assertCanvasMemory(image);
     const answer=await dialog('Paste',`<p>This image is ${image.width} × ${image.height} pixels, which is more than this picture can hold.</p><p>Paste it at ${width} × ${height} pixels instead?</p>`,'Paste smaller');
     if(!answer)return;
     if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}
@@ -1291,7 +1306,7 @@ function showMenu(name,anchor){
   if(name==='sj-brushes')brushLibrary.open();
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
     const tool=preview.parentElement.dataset.command.slice(5),context=preview.getContext('2d');
-    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
+    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`,display:true});
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
   if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('button:not(.sj-outline) .shape-style-preview')){
@@ -1524,9 +1539,9 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
       allow=doc.matchesEditTarget(approved)&&!pendingDrawing();
       if(allow)leaveAuthorization=approved;
     }else allow=false;
-  } catch(error){toast(error.message||String(error));}
+  } catch(error){toast(errorMessage(error));}
   try {await window.paintDesktop.finishClose({requestId,allow});}
-  catch(error){leaveAuthorization=null;toast(error.message||String(error));}
+  catch(error){leaveAuthorization=null;toast(errorMessage(error));}
 });
 viewport.addEventListener('dragover',e=>{
   e.preventDefault();
@@ -1536,12 +1551,12 @@ viewport.addEventListener('dragover',e=>{
 });
 viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
-const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
+const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(errorMessage(error))});
 const renderDimensions=bindDimensions({
   doc,element:$('#dimensions'),applyIcon:icon('check',14),
   canStart:()=>activePointerId===null&&!canvasResize.candidate,
   prepare:()=>{commitText();finishPending();},
-  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(error.message),
+  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(errorMessage(error)),
 });
 $('#pixel-perfect').addEventListener('change',e=>{state.pixelPerfect=e.target.checked;});
 $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.target.value)||0;});$('#sj-symmetry').addEventListener('change',e=>{state.sjSymmetry=e.target.value;changed();});$('#fill-gap').addEventListener('change',e=>{state.fillGap=Math.max(0,Math.min(40,Math.round(Number(e.target.value)||0)));e.target.value=state.fillGap;});$('#fill-expand').addEventListener('change',e=>{state.fillExpand=Math.max(0,Math.min(20,Math.round(Number(e.target.value)||0)));e.target.value=state.fillExpand;});$('#fill-all-layers').addEventListener('change',e=>{state.fillAllLayers=e.target.checked;});$('#gradient-type').addEventListener('change',e=>{state.gradientType=e.target.value;});$('#gradient-fade').addEventListener('change',e=>{state.gradientFade=e.target.checked;});$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});

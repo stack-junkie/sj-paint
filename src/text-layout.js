@@ -1,4 +1,4 @@
-import { createCanvas } from './engine.js';
+import { createCanvas, assertCanvasMemory } from './engine.js';
 
 // The browser owns text wrapping for both the live textarea and its raster output.
 // Range probes only read the mirror after its single layout; line boundaries use
@@ -165,7 +165,8 @@ export function rasterizeTextLayout(layout, style, { width, height }) {
   left = Math.max(0, Math.floor(left) - 1); top = Math.max(0, Math.floor(top) - 1);
   right = Math.min(width, Math.ceil(right) + 1); bottom = Math.min(height, Math.ceil(bottom) + 1);
   if (right <= left || bottom <= top) return null;
-  canvas.width = right - left; canvas.height = bottom - top;
+  // A new size means new memory.
+  canvas.width = right - left; canvas.height = bottom - top; assertCanvasMemory(canvas);
   paintTextLayout(ctx, layout, { ...style, x: style.x - left, y: style.y - top });
   return { canvas, x: left, y: top };
 }

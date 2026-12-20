@@ -1,5 +1,5 @@
 // Gradient: drag from the first color to the second across the active layer.
-import { makeSurface } from './brushes.js';
+import { pixelsBefore, finishSurfaces } from './brushes.js';
 
 export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mirror', 'Reflected']];
 
@@ -12,7 +12,7 @@ export function createGradientStroke(ctx, { from = '#000000', to = '#ffffff', ty
   const alpha = Math.max(0, Math.min(1, opacity)), target = fade ? `${from}00` : to;
   function move(x, y) {
     if (ended || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (!start) { start = [x, y]; base = makeSurface(ctx.canvas); base.context.drawImage(ctx.canvas, 0, 0); return; }
+    if (!start) { start = [x, y]; base = pixelsBefore(ctx.canvas); return; }
     const { width, height } = ctx.canvas, [sx, sy] = start, length = Math.hypot(x - sx, y - sy);
     ctx.save();
     try {
@@ -25,6 +25,6 @@ export function createGradientStroke(ctx, { from = '#000000', to = '#ffffff', ty
       ctx.globalAlpha = alpha; ctx.fillStyle = paint; ctx.fillRect(0, 0, width, height);
     } finally { ctx.restore(); }
   }
-  function end() { ended = true; if (base) base.canvas.width = base.canvas.height = 0; base = undefined; }
+  function end() { ended = true; const used = base; base = undefined; finishSurfaces([used]); }
   return { move, end };
 }
