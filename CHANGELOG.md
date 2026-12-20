@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.29.2] - Unreleased
+
+- The default canvas size in Image properties appears at once on Windows. Reading the screen size took several seconds the first time.
+
 ## [0.29.1] - Unreleased
 
 - A docked panel fills the dock again when the panel beside it floats or closes. After the divider between them had been dragged, Layers could stay at part of the height with empty space below it.
