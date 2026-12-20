@@ -2161,15 +2161,20 @@ export class PaintDocument extends EventTarget {
     validateLoadedLayers(data);
     assertDocumentBudget(width, height, data.layers.length);
     const expectedBytes = width * height * 4;
-    // Validate every source buffer before allocating canvases or replacing the current document.
+    // Validate every source buffer before allocating canvases or replacing the current document. A layer holds its pixels as
+    // `rgba` bytes, or as a document sized `canvas` of the caller's that the document takes over.
     for (const layer of data.layers) {
-      if (!(layer.rgba instanceof Uint8Array) || layer.rgba.byteLength !== expectedBytes) throw new Error('Raster layer pixel length does not match the document.');
+      if (layer.canvas !== undefined) { if (typeof layer.canvas.getContext !== 'function' || layer.canvas.width !== width || layer.canvas.height !== height) throw new Error('Raster layer canvas size does not match the document.'); }
+      else if (!(layer.rgba instanceof Uint8Array) || layer.rgba.byteLength !== expectedBytes) throw new Error('Raster layer pixel length does not match the document.');
     }
     const layers = data.layers.map(layer => {
-      const canvas = createCanvas(width, height), ctx = context(canvas);
-      const pixels = ctx.createImageData(width, height);
-      pixels.data.set(layer.rgba);
-      ctx.putImageData(pixels, 0, 0);
+      let canvas = layer.canvas;
+      if (canvas === undefined) {
+        canvas = createCanvas(width, height);
+        const ctx = context(canvas), pixels = ctx.createImageData(width, height);
+        pixels.data.set(layer.rgba);
+        ctx.putImageData(pixels, 0, 0);
+      }
       return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, group: layer.group ?? null, mask: null, canvas };
     });
     this._publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups: data.groups });

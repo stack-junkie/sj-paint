@@ -20,6 +20,7 @@ export const SJ_TOOLS = [
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
   { id: 'export-ico', label: 'Export icon (ICO)', group: 'Export', icon: 'export-ico', action: 'export-ico' },
   { id: 'export-psd', label: 'Export Photoshop file (PSD)', group: 'Export', icon: 'export-psd', action: 'export-psd' },
+  { id: 'export-ora', label: 'Export OpenRaster file (ORA)', group: 'Export', icon: 'export-ora', action: 'export-ora' },
   ...EFFECTS.map(({ id, label, group, icon, description }) => ({ id, label, group, icon, description, action: `fx-${id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';

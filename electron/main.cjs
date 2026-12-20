@@ -144,7 +144,7 @@ function registerHandlers() {
   handle('open-image', (request) => withDialog(async () => {
     const owner = mainWindow;
     if (request !== undefined && (!request || typeof request.allowProjects !== 'boolean')) throw new Error('Invalid open request.');
-    const extensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd'];
+    const extensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'ora'];
     if (request?.allowProjects) extensions.push('paint', ...PROJECT.readableExtensions);
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Open image', properties: ['openFile'],
@@ -187,13 +187,13 @@ function registerHandlers() {
     }, request.text, { reusable: false });
   }));
   handle('export-file', (request) => withDialog(async () => {
-    const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1], wav: [0x52, 0x49, 0x46, 0x46] }[request?.format];
+    const magic = { ico: [0, 0, 1, 0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1], ora: [0x50, 0x4b, 3, 4], wav: [0x52, 0x49, 0x46, 0x46] }[request?.format];
     if (!request || !magic || !(request.bytes instanceof Uint8Array) || request.bytes.length < 22 || request.bytes.length > MAX_FILE_BYTES ||
         !magic.every((value, index) => request.bytes[index] === value)) {
       throw new Error(`Invalid export data or unsupported format. Maximum size is ${size(MAX_FILE_BYTES)}.`);
     }
     return saveFile({}, request.format, {
-      title: { ico: 'Export icon', wav: 'Save audio' }[request.format] ?? 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
+      title: { ico: 'Export icon', wav: 'Save audio', ora: 'Export OpenRaster file' }[request.format] ?? 'Export Photoshop file', defaultPath: suggestedName(request.suggestedName, request.format),
       filters: [{ name: request.format.toUpperCase(), extensions: [request.format] }],
     }, bufferOf(request.bytes), { reusable: false });
   }));

@@ -23,7 +23,7 @@
     "test:tiff": "node --test scripts/verify-tiff.mjs",
     "test:gif": "node --test scripts/verify-gif.mjs",
     "test:metadata": "node --test scripts/verify-image-metadata.mjs",
-    "test:formats": "node --test scripts/verify-paint-format.mjs scripts/verify-tiff.mjs scripts/verify-gif.mjs scripts/verify-image-metadata.mjs scripts/verify-save-encoders.mjs",
+    "test:formats": "node --test scripts/verify-paint-format.mjs scripts/verify-tiff.mjs scripts/verify-gif.mjs scripts/verify-image-metadata.mjs scripts/verify-save-encoders.mjs scripts/verify-ora.mjs",
     "test:ai-ui": "node scripts/verify-text-workflows.mjs object-mask ai-workflows generative-edits background-removal",
     "test:document-metadata": "node scripts/verify-text-workflows.mjs document-metadata file-information properties-default",
     "brush:sheet": "node scripts/brush-sheet.mjs",

@@ -50,7 +50,8 @@ import { drawMaskOutline } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { needsWorker, redrawInBackground } from './redraw-job.js';
 import { withProgress } from './progress-dialog.js';
-import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { oraLosses } from './sj-ora.js';
+import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveOraFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -974,7 +975,9 @@ const actions={
   'palette-from-picture':sjPalette.picture,
   vectorize:()=>withFileOperation(openVectorize),
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
-  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
+  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'export-ora':()=>withFileOperation(async()=>{settleForOutput();const target=doc.captureEditTarget(),losses=oraLosses(doc.layers);
+    if(losses.length){const choice=await dialog('Export OpenRaster file?',`<p>An OpenRaster file cannot keep everything in this drawing:</p><ul>${losses.map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p>Save a .sjpaint project to keep it all. The drawing stays as it is.</p>`,'Export anyway');if(!choice)return;if(!doc.matchesEditTarget(target)){toast('Export canceled because the drawing changed.');return;}}
+    const saved=await saveOraFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{
     const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<div class="sj-choice" data-command="${t.tool?'tool:'+t.tool:t.action}"><span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" aria-label="SJ bar: ${esc(t.label)}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" aria-label="Quick bar: ${esc(t.label)}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label></div>`).join('')).join('');
     const pending=dialog('Customize the SJ bar',`<p>The quick bar sits beside Save, Undo and Redo. All tools stay in the SJ Paint tools menu.</p><div class="sj-pick-layout"><label>Position<select name="position"><option value="top" ${sjLayout.position==='top'?'selected':''}>Under the ribbon</option><option value="left" ${sjLayout.position==='left'?'selected':''}>Left edge</option></select></label><label>Icon size<input type="range" name="size" min="${SJ_ICON_SIZE.min}" max="${SJ_ICON_SIZE.max}" value="${sjLayout.size}"><output id="sj-size-value">${sjLayout.size} px</output></label><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label><button type="button" id="sj-pick-reset">Reset shortcuts</button></div><div class="sj-pick">${groups}</div>`);
