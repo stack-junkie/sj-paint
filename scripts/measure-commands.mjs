@@ -357,6 +357,7 @@ function installSweep(config) {
   add('save-project', 'file', 'block', {}, async () => { await act('save-project'); return saved(); });
   add('save (named, flattens)', 'file', 'block', { prep: async () => { paint().state.name = 'Named'; } }, async () => { await answering(() => act('save')); return saved(); });
   add('save (project)', 'file', 'block', { prep: async () => { Object.assign(paint().state, { name: 'Named', project: true, format: 'sjpaint' }); } }, async () => { await act('save'); return saved(); });
+  add('export-ora', 'file', 'block', {}, async () => { await answering(() => act('export-ora')); return saved(); });
   add('export-ico', 'file', 'block', {}, async () => { await act('export-ico'); return saved(); });
   add('export-psd', 'file', 'block', {}, async () => { await act('export-psd'); return saved(); });
   add('recovery copy (document method)', 'file', 'block', {}, async () => { await paint().doc.recoveryText(); });

@@ -55,7 +55,8 @@ import { drawMaskOutline, isStraight } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { needsWorker, redrawInBackground } from './redraw-job.js';
 import { withProgress } from './progress-dialog.js';
-import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { oraLosses } from './sj-ora.js';
+import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveOraFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -903,6 +904,7 @@ async function openDocument(picker) {
   }
   rememberDocumentFile(result.targetFormat === state.format ? result.target : undefined, state.format, result.encodedBytes);
   void refreshRecent();
+  if (result.notice) toast(result.notice);
 }
 async function saveDocument(format, name, { saveAs = false } = {}) {
   settleForOutput();
@@ -1004,7 +1006,7 @@ const actions={
   'copy-all':async()=>{await copyCanvas(doc.composite());toast('Copied visible layers.');},
   cut:async()=>{commitText();finishPending();const target=doc.captureEditTarget();await copyShown(doc.selectionCanvas()||doc.composite({onlyActive:true}));if(!doc.matchesEditTarget(target)){toast('Image copied. The drawing changed, so nothing was cut.');return;}if(doc.selection)doc.deleteSelection();else doc.clear();toast('Cut image.');},
   paste:async()=>{commitText();finishPending();const target=doc.captureEditTarget();const c=ownCopy(await pasteImage());if(c){if(!doc.matchesEditTarget(target)){c.close?.();toast('Paste canceled because the drawing changed.');return;}await placePaste(c);}},
-  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
+  'paste-from':async()=>{commitText();finishPending();const target=doc.captureEditTarget();const r=await openImageFile({oversize:true,picture:true});if(r){if(!doc.matchesEditTarget(target)){r.bitmap?.close();toast('Paste canceled because the drawing changed.');return;}await placePaste(r.canvas??r.bitmap);}},
   delete:()=>doc.selection?doc.deleteSelection():doc.clear(),'select-all':()=>{chooseTool('select');doc.setSelectionTransparency(state.transparentSelection,state.secondary);doc.selectAll();},deselect:()=>doc.deselect(),
   'delete-selection':()=>{if(doc.selection)doc.deleteSelection();},
   'invert-selection':()=>search('Invert selection',doc.invertSelectionSteps()),'invert-colors':()=>doc.invertColors({draw:offPage('Inverting the colors…')}),'transparent-selection':()=>{state.transparentSelection=!state.transparentSelection;doc.setSelectionTransparency(state.transparentSelection,state.secondary);toast(state.transparentSelection?'New selections ignore Color 2.':'New selections include every color.');},
@@ -1045,7 +1047,9 @@ const actions={
   'palette-from-picture':sjPalette.picture,
   vectorize:()=>withFileOperation(openVectorize),
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
-  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
+  'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'export-ora':()=>withFileOperation(async()=>{settleForOutput();const target=doc.captureEditTarget(),losses=oraLosses(doc.layers,doc.background,doc.groups);
+    if(losses.length){const choice=await dialog('Export OpenRaster file?',`<p>An OpenRaster file cannot keep everything in this drawing:</p><ul>${losses.map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p>Save a .sjpaint project to keep it all. The drawing stays as it is.</p>`,'Export anyway');if(!choice)return;if(!doc.matchesEditTarget(target)){toast('Export canceled because the drawing changed.');return;}}
+    const saved=await saveOraFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'sj-brush-edit':openBrushEditor,
   'sj-customize':async()=>{
     const groups=SJ_GROUPS.map(group=>`<h3>${esc(group)}</h3>`+SJ_TOOLS.filter(t=>t.group===group).map(t=>`<div class="sj-choice" data-command="${t.tool?'tool:'+t.tool:t.action}"><span class="sj-pick-icon">${icon(t.icon,18)}</span><span>${esc(t.label)}</span><label><input type="checkbox" name="bar.${t.id}" aria-label="SJ bar: ${esc(t.label)}" ${sjLayout.bar.includes(t.id)?'checked':''}>SJ bar</label><label><input type="checkbox" name="quick.${t.id}" aria-label="Quick bar: ${esc(t.label)}" ${sjLayout.quick.includes(t.id)?'checked':''}>Quick bar</label></div>`).join('')).join('');
     const pending=dialog('Customize the SJ bar',`<p>The quick bar sits beside Save, Undo and Redo. All tools stay in the SJ Paint tools menu.</p><div class="sj-pick-layout"><label>Position<select name="position"><option value="top" ${sjLayout.position==='top'?'selected':''}>Under the ribbon</option><option value="left" ${sjLayout.position==='left'?'selected':''}>Left edge</option></select></label><label>Icon size<input type="range" name="size" min="${SJ_ICON_SIZE.min}" max="${SJ_ICON_SIZE.max}" value="${sjLayout.size}"><output id="sj-size-value">${sjLayout.size} px</output></label><label class="sj-pick-visible"><input type="checkbox" name="visible" ${sjLayout.visible?'checked':''}>Show the SJ bar</label><button type="button" id="sj-pick-reset">Reset shortcuts</button></div><div class="sj-pick">${groups}</div>`);

@@ -206,7 +206,7 @@ Click **Before** to sample a color in Replace color or Color to alpha, or to pos
 **Files**
 
 - New layered drawings default to `.sjpaint`. This keeps hidden layers, opacity, masks, groups and blend modes editable. Choose **Save .sjpaint** from an export warning to keep them.
-- Opens PSD and ICO files. Exports PSD and ICO.
+- Opens PSD, OpenRaster (ORA) and ICO files. Exports PSD, ORA and ICO. An ORA export lists what the format cannot keep before it saves.
 - Vectorize to SVG.
 
 **Local AI**

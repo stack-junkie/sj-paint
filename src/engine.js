@@ -1032,6 +1032,29 @@ export class PaintDocument extends EventTarget {
   }
 
   /**
+   * `composite` drawn in bands with a pause after each, so that a very large picture does not freeze the window. The picture
+   * never holds half an edit: it is drawn again if the drawing changes meanwhile or a stroke is still being drawn. With a floating selection it is drawn whole.
+   */
+  async compositeInBands(pause = () => new Promise(resolve => setTimeout(resolve)), bandRows = 0) {
+    for (let attempt = 0; ; attempt++) {
+      if (this.selection) return this.composite();
+      const { width, height } = this, target = this.captureEditTarget(), rows = bandRows || Math.max(16, Math.floor(2 ** 22 / width)), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
+      try {
+        for (let top = 0; top < height; top += rows) {
+          const part = { x: 0, y: top, width, height: Math.min(rows, height - top), scale: 1 };
+          if (part.height !== band.height) band.height = part.height;
+          this._renderApart(context(band), { part }, scratch);
+          out.drawImage(band, 0, top);
+          await pause();
+        }
+      } finally { band.width = band.height = 0; for (const held of [scratch._compositeScratch, scratch._maskScratch]) if (held) held.width = held.height = 0; }
+      if (!this._transaction && this.matchesEditTarget(target)) return canvas;
+      canvas.width = canvas.height = 0;
+      if (attempt >= 3) throw new Error('The drawing kept changing while it was being saved. Try again.');
+    }
+  }
+
+  /**
    * Render into a caller-owned display canvas without allocating an export snapshot. `region` limits the work to the
    * whole pixels that box touches and leaves the rest of the canvas as it is. `part` is what the canvas shows when that
    * is not the whole document: { x, y, width, height, scale } in canvas pixels, `scale` of them to a document pixel.
@@ -2308,15 +2331,20 @@ export class PaintDocument extends EventTarget {
     validateLoadedLayers(data);
     assertDocumentBudget(width, height, data.layers.length);
     const expectedBytes = width * height * 4;
-    // Validate every source buffer before allocating canvases or replacing the current document.
+    // Validate every source buffer before allocating canvases or replacing the current document. A layer holds its pixels as
+    // `rgba` bytes, or as a document sized `canvas` of the caller's that the document takes over.
     for (const layer of data.layers) {
-      if (!(layer.rgba instanceof Uint8Array) || layer.rgba.byteLength !== expectedBytes) throw new Error('Raster layer pixel length does not match the document.');
+      if (layer.canvas !== undefined) { if (typeof layer.canvas.getContext !== 'function' || layer.canvas.width !== width || layer.canvas.height !== height) throw new Error('Raster layer canvas size does not match the document.'); }
+      else if (!(layer.rgba instanceof Uint8Array) || layer.rgba.byteLength !== expectedBytes) throw new Error('Raster layer pixel length does not match the document.');
     }
     const layers = data.layers.map(layer => {
-      const canvas = createCanvas(width, height), ctx = context(canvas);
-      const pixels = ctx.createImageData(width, height);
-      pixels.data.set(layer.rgba);
-      ctx.putImageData(pixels, 0, 0);
+      let canvas = layer.canvas && assertCanvasMemory(layer.canvas);
+      if (canvas === undefined) {
+        canvas = createCanvas(width, height);
+        const ctx = context(canvas), pixels = ctx.createImageData(width, height);
+        pixels.data.set(layer.rgba);
+        ctx.putImageData(pixels, 0, 0);
+      }
       return { id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend ?? 'normal', lockAlpha: layer.lockAlpha === true, clip: layer.clip === true, tag: tagOf(layer.tag), group: layer.group ?? null, mask: null, canvas };
     });
     this._publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups: data.groups });

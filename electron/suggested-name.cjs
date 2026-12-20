@@ -1,6 +1,6 @@
 const PROJECT = require('../src/project-format.json');
 
-const KNOWN = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'paint', ...PROJECT.readableExtensions];
+const KNOWN = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'ora', 'paint', ...PROJECT.readableExtensions];
 
 // Default name for a save dialog: a safe file name with its own extension swapped for the target one.
 function suggestedName(value, extension) {

@@ -1,5 +1,5 @@
 import { memoryError } from './canvas-memory.js';
-import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
+import { PAINT_LIMITS, BLEND_MODES, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
 import { checkProject } from './project-check.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { readPaint } from './paint-format.js';
@@ -9,6 +9,7 @@ import { writeBmp } from './bmp.js';
 import { saveInBackground } from './save-encode.js';
 import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
 import { readPsd } from './sj-psd.js';
+import { readOra } from './sj-ora.js';
 import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
 
 // Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
@@ -32,7 +33,7 @@ function filename(name, extension) {
   let stem = String(name || 'Untitled').replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/[. ]+$/g, '');
   const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'svg', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
+  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'ora', 'svg', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
   stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
   if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
   return `${stem}.${extension}`;
@@ -95,9 +96,78 @@ function decodePsd(bytes, name, encodedBytes) {
     data: { width: psd.width, height: psd.height, resolution, background: null, layers, activeLayerId: layers.at(-1).id } };
 }
 
+// An OpenRaster file with layers opens as a layered document. One without layers, or with more than the document holds, opens
+// as its merged picture. Every layer is decoded here, so a damaged file fails before the open document changes.
+const isZip = bytes => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
+// Pictures are decoded on a worker and drawn in strips, so that a large layer does not hold up the window.
+const pause = () => new Promise(resolve => setTimeout(resolve));
+function oraDecoder() {
+  const worker = typeof Worker === 'function' ? new Worker(new URL('./ora-decode-worker.js', import.meta.url), { type: 'module' }) : null;
+  return {
+    decode: png => worker ? new Promise((resolve, reject) => {
+      worker.onerror = () => reject(new Error('A picture in this OpenRaster file could not be decoded.'));
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.bitmap);
+      const copy = png.slice();
+      worker.postMessage({ png: copy }, [copy.buffer]);
+    }) : createImageBitmap(new Blob([png], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      .catch(() => { throw new Error('A picture in this OpenRaster file could not be decoded.'); }),
+    close: () => worker?.terminate(),
+  };
+}
+async function drawInStrips(context, bitmap, x, y) {
+  for (let top = 0; top < bitmap.height; top += 256) {
+    const rows = Math.min(256, bitmap.height - top);
+    context.drawImage(bitmap, 0, top, bitmap.width, rows, x, y + top, bitmap.width, rows);
+    if (top + 256 < bitmap.height) await pause();
+  }
+}
+async function decodeOra(bytes, name, encodedBytes, picture) {
+  const fits = (width, height, count) => { try { assertDocumentBudget(width, height, count); return true; } catch { return false; } };
+  const ora = await readOra(bytes, { admit: dimensions, fits, maxLayers: PAINT_LIMITS.maxLayers, maxBytes: MAX_BYTES });
+  const resolution = normalizeResolution(ora.resolution), { width, height } = ora, canvases = [], decoder = oraDecoder();
+  const notice = ora.notes.length ? { notice: `Opened with changes: ${ora.notes.join('; ')}.` } : {};
+  try {
+    if (!ora.layers.length) {
+      const { png } = await ora.mergedImage(), bitmap = await decoder.decode(png);
+      try {
+        if (bitmap.width !== width || bitmap.height !== height) throw new Error('This OpenRaster file is damaged.');
+        const canvas = createCanvas(width, height); canvases.push(canvas);
+        await drawInStrips(canvas.getContext('2d'), bitmap, 0, 0);
+        canvases.length = 0;
+        return { canvas, name, resolution, encodedBytes, ...notice };
+      } finally { bitmap.close(); }
+    }
+    const layers = [];
+    for (let index = 0; index < ora.layers.length; index++) {
+      const item = ora.layers[index], { png, width: pictureWidth, height: pictureHeight } = await ora.layerImage(index), bitmap = await decoder.decode(png);
+      try {
+        if (bitmap.width !== pictureWidth || bitmap.height !== pictureHeight) throw new Error('This OpenRaster file is damaged.');
+        const canvas = createCanvas(width, height); canvases.push(canvas);
+        await drawInStrips(canvas.getContext('2d'), bitmap, item.x, item.y);
+        layers.push({ id: `ora-${index}`, name: item.name, visible: item.visible, opacity: item.opacity, blend: item.blend, lockAlpha: false, clip: false, group: item.group, canvas });
+      } finally { bitmap.close(); }
+    }
+    // A paste wants one picture: the visible layers with their groups. Opening a document does not, and skips the cost.
+    const flat = picture ? createCanvas(width, height) : undefined, context = flat?.getContext('2d');
+    if (flat) for (const layer of layers) {
+      const group = ora.groups.find(item => item.id === layer.group);
+      if (!layer.visible || group?.visible === false) continue;
+      context.globalAlpha = layer.opacity * (group?.opacity ?? 1);
+      context.globalCompositeOperation = BLEND_MODES.find(([id]) => id === layer.blend)?.[2] ?? 'source-over';
+      context.drawImage(layer.canvas, 0, 0);
+    }
+    canvases.length = 0;
+    return { ...(flat ? { canvas: flat } : {}), name, format: PROJECT.extension, raster: true, resolution, encodedBytes, ...notice,
+      data: { width, height, resolution, background: null, layers, groups: ora.groups, activeLayerId: layers.at(-1).id } };
+  } catch (error) {
+    for (const canvas of canvases) canvas.width = canvas.height = 0;
+    throw error;
+  } finally { decoder.close(); }
+}
+
 // With `oversize`, a picture the browser can decode but the drawing cannot hold comes back as `bitmap`, with no canvas,
 // so Paste can offer a smaller size. The caller closes the bitmap.
-async function decode(blob, name, { oversize = false } = {}) {
+async function decode(blob, name, { oversize = false, picture = false } = {}) {
   if (!blob.size || blob.size > MAX_BYTES) throw new Error(`Choose an image of at most ${describeBytes(MAX_BYTES)}.`);
   const bytes = new Uint8Array(await blob.arrayBuffer()), header = bytes;
   const tiffHeader = (header[0] === 73 && header[1] === 73 && [42, 43].includes(header[2]) && header[3] === 0) ||
@@ -110,6 +180,7 @@ async function decode(blob, name, { oversize = false } = {}) {
     return { canvas, name, format: 'tiff', resolution, encodedBytes: blob.size };
   }
   if (header[0] === 0x38 && header[1] === 0x42 && header[2] === 0x50 && header[3] === 0x53) return decodePsd(bytes, name, blob.size);
+  if (isZip(bytes)) return decodeOra(bytes, name, blob.size, picture);
   if (isIco(bytes)) {
     const icon = readIco(bytes, { admit: dimensions });
     if (icon.rgba) return { canvas: rgbaCanvas(icon.rgba, icon.width, icon.height), name, resolution: normalizeResolution(), encodedBytes: blob.size };
@@ -118,7 +189,7 @@ async function decode(blob, name, { oversize = false } = {}) {
   const resolution = readImageResolution(bytes);
   let bitmap;
   try { bitmap = await createImageBitmap(blob); }
-  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD or supported TIFF.'); }
+  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD, ORA or supported TIFF.'); }
   let handedOver = false;
   try {
     if (oversize && !fitsPicture(bitmap.width, bitmap.height)) { handedOver = true; return { bitmap, name, resolution, encodedBytes: blob.size }; }
@@ -145,14 +216,14 @@ async function decodeDesktopFile(result, allowProjects, options) {
 }
 
 /** Let the user choose a picture. `remember` is for one that becomes the drawing, so that the desktop lists it in Recent. */
-export async function openImageFile({ allowProjects = false, remember = false, oversize = false } = {}) {
+export async function openImageFile({ allowProjects = false, remember = false, oversize = false, picture = false } = {}) {
   if (window.paintDesktop) {
     const result = await window.paintDesktop.openImage({ allowProjects, remember });
-    return result ? decodeDesktopFile(result, allowProjects, { oversize }) : null;
+    return result ? decodeDesktopFile(result, allowProjects, { oversize, picture }) : null;
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';
-  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd${projects}`);
-  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize }) : null;
+  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd,.ora${projects}`);
+  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize, picture }) : null;
 }
 
 // The longest side each format holds. Chromium cuts a longer picture off without an error when it encodes JPEG or WebP.
@@ -256,13 +327,23 @@ export async function savePsdFile(doc, name = 'Untitled') {
     [...doc.layers.map(layer => doc.layerCanvas(layer)), doc.composite()]);
   return saveExport(bytes, 'psd', name);
 }
+/** Export the layers and groups as an OpenRaster file. */
+export async function saveOraFile(doc, name = 'Untitled') {
+  // The merged picture is drawn in bands. The layers are captured in the same turn that it is found still to be current.
+  const merged = await doc.compositeInBands();
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, group: layer.group }));
+  const groups = doc.groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
+  const bytes = await saveInBackground({ format: 'ora', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, groups },
+    [...doc.layers.map(layer => doc.layerCanvas(layer)), merged]);
+  return saveExport(bytes, 'ora', name);
+}
 /** Save a WAV recording. */
 export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
 async function saveExport(bytes, format, name) {
   if (bytes.length > MAX_BYTES) throw new Error(`The exported file exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format);
   if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes, suggestedName, format })) || null;
-  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
+  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav', ora: 'image/openraster' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
 function validateProject(data) {
@@ -359,7 +440,7 @@ export async function pasteImage() {
   if (!navigator.clipboard?.read) throw new Error('Use the keyboard Paste command or open an image file in this browser.');
   for (const item of await navigator.clipboard.read()) {
     const type = item.types.find(value => value.startsWith('image/'));
-    if (type) { const picture = await decode(await item.getType(type), 'Clipboard.png', { oversize: true }); return picture.canvas ?? picture.bitmap; }
+    if (type) { const picture = await decode(await item.getType(type), 'Clipboard.png', { oversize: true, picture: true }); return picture.canvas ?? picture.bitmap; }
   }
   return null;
 }
