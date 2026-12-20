@@ -197,6 +197,73 @@ async function run(page, check) {
   await page.keyboard.press('F9');
   await frame();
   check('The shortcut brings the panels back', !await hiding(), null);
+
+  // Nothing hides or returns under a stroke, a drag or a pan that is going on.
+  // The first few pixels of a stroke vary from one identical stroke to the next, with no key pressed, so a box around the start is left out.
+  const region = () => page.evaluate(() => { const c = document.querySelector('#canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0;
+    for (let i = 0; i < d.length; i += 4) { const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width); if (Math.abs(x - 100) < 8 && Math.abs(y - 100) < 8) continue; h = (h * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0; }
+    return h; });
+  const undo = async () => { await page.keyboard.press('Control+z'); await frame(); await frame(); };
+  const stroke = async (press) => {
+    await page.keyboard.press('P'); await frame();
+    const from = await stageAt(100, 100), mid = await stageAt(200, 160), to = await stageAt(300, 100);
+    await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(mid[0], mid[1], { steps: 6 });
+    if (press) await press();
+    await page.mouse.move(to[0], to[1], { steps: 6 }); await page.mouse.up();
+    await frame();
+  };
+  await page.evaluate(() => window.paintApp.setZoom(1));
+  await frame();
+  await stroke();
+  const plain = await region();
+  await undo();
+  await stroke(() => page.keyboard.press('F9'));
+  check('A shortcut pressed mid-stroke leaves the stroke and the panels alone', await region() === plain && !await hiding() && await visible('.toolbar'), { plain, now: await region() });
+  await undo();
+  await page.keyboard.press('F9'); await frame();
+  await stroke(() => page.keyboard.press('F9'));
+  check('A shortcut pressed mid-stroke leaves hidden panels hidden', await region() === plain && await hiding(), null);
+  await undo();
+  await stroke(() => page.evaluate(() => window.paintApp.actions['hide-panels']()));
+  check('The command, run mid-stroke from anywhere, does nothing either', await region() === plain && await hiding(), null);
+  await undo();
+  await page.keyboard.press('F9'); await frame();
+  check('The shortcut works again once the stroke is over', !await hiding(), null);
+
+  // Panning while hidden, and after the panels return.
+  await page.evaluate(() => { window.paintApp.setZoom(4); const v = document.querySelector('#viewport'); v.scrollLeft = 300; v.scrollTop = 200; });
+  await page.keyboard.press('F9'); await frame();
+  const pan = async () => {
+    const start = await page.evaluate(() => { const r = document.querySelector('#viewport').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, document.querySelector('#viewport').scrollLeft, document.querySelector('#viewport').scrollTop]; });
+    await page.mouse.move(start[0], start[1]); await page.mouse.down({ button: 'middle' }); await page.mouse.move(start[0] - 50, start[1] - 40, { steps: 4 });
+    const busyScroll = await page.evaluate(() => [document.querySelector('#viewport').scrollLeft, document.querySelector('#viewport').scrollTop]);
+    await page.keyboard.press('F9');
+    await page.mouse.move(start[0] - 80, start[1] - 60, { steps: 4 }); await page.mouse.up({ button: 'middle' });
+    const end = await page.evaluate(() => [document.querySelector('#viewport').scrollLeft, document.querySelector('#viewport').scrollTop]);
+    return { start: start.slice(2), busyScroll, end };
+  };
+  const hiddenPan = await pan();
+  check('Panning works while panels are hidden and a shortcut mid-pan does nothing', await hiding() && hiddenPan.end[0] === hiddenPan.start[0] + 80 && hiddenPan.end[1] === hiddenPan.start[1] + 60, hiddenPan);
+  await page.keyboard.press('F9'); await frame();
+
+  // Full screen has its own key and is independent of the panels, in either order.
+  const full = () => page.evaluate(() => Boolean(document.fullscreenElement));
+  await page.keyboard.press('F11'); await frame();
+  const entered = await full();
+  await page.keyboard.press('F9'); await frame();
+  const hiddenInFull = await hiding() && (!entered || await full());
+  await page.keyboard.press('F9'); await frame();
+  const shownInFull = !await hiding() && (!entered || await full());
+  await page.keyboard.press('F9'); await frame();
+  await page.keyboard.press('F11'); await frame();
+  const leftHidden = await hiding() && !await full();
+  await page.keyboard.press('F9'); await frame();
+  check('F11 then hide, show and leave full screen, in either order, each does only its own job', hiddenInFull && shownInFull && leftHidden && !await hiding() && !await full(), { entered, hiddenInFull, shownInFull, leftHidden });
+  await page.keyboard.press('F9'); await frame();
+  await page.keyboard.press('F11'); await frame();
+  await page.keyboard.press('F9'); await frame();
+  await page.keyboard.press('F11'); await frame();
+  check('Hide, then F11, then show, then leave full screen', !await hiding() && !await full() && await visible('.toolbar'), null);
   await page.evaluate(() => localStorage.removeItem('sj-custom-shortcuts'));
 
   // Full screen keeps its own job.
