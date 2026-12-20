@@ -64,7 +64,7 @@ export function createCanvas(width, height) {
   return canvas;
 }
 /** The canvas of a new layer. Chromium gives a canvas its memory with the first paint, so this does that now and not at the first stroke. */
-function createLayerCanvas(width, height) {
+export function createLayerCanvas(width, height) {
   const canvas = createCanvas(width, height), ctx = context(canvas);
   ctx.clearRect(0, 0, 1, 1); ctx.getImageData(0, 0, 1, 1);
   return canvas;
@@ -1551,6 +1551,27 @@ export class PaintDocument extends EventTarget {
       if (edited === made) return;
       if (part) context(edited).putImageData(image, 0, 0, part.x, part.y, part.width, part.height); else context(edited).putImageData(image, 0, 0);
     }, { selection: Boolean(selected), paint: !selected });
+  }
+  /**
+   * Add a layer above the active one, as one edit. The active layer stays as it is. `target` is what `captureEditTarget` gave
+   * when the filter opened. `source` is the pixels of the layer: an ImageData, or a canvas from `createLayerCanvas` that then belongs to the document.
+   */
+  addLayerFromImage(target, label, source) {
+    if (!this.matchesEditTarget(target) || this._transaction || this.maskEditing || !this.layerShown(this.activeLayer))
+      throw new Error('The drawing changed. Reopen the filter to update its preview.');
+    if (this.selection) throw new Error('Finish the selection before adding a layer.');
+    if (!(source instanceof ImageData || typeof source?.getContext === 'function') || source.width !== this.width || source.height !== this.height)
+      throw new Error('The filter returned an unexpected image size.');
+    if (this.layers.length >= MAX_LAYERS) throw new RangeError('A document supports up to 64 layers.');
+    assertDocumentBudget(this.width, this.height, this._surfaces + 1);
+    return this._edit(label, () => {
+      const below = this.activeLayer, canvas = source instanceof ImageData ? createLayerCanvas(this.width, this.height) : source;
+      if (source instanceof ImageData) context(canvas).putImageData(source, 0, 0);
+      const layer = { id: id(), name: `${below.name} (${label})`, visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, group: below.group ?? null, mask: null, canvas };
+      this.layers.splice(this.layers.findIndex(item => item.id === this.activeLayerId) + 1, 0, layer);
+      this.activeLayerId = layer.id;
+      return layer;
+    });
   }
   duplicateLayer(layerId = this.activeLayerId) {
     return this._duplicateLayer(layerId, 'Duplicate layer');

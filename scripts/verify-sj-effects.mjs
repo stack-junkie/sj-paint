@@ -141,6 +141,38 @@ export async function verifySjEffects(page, check) {
     await page.locator('#dialog-cancel').click(); await frame();
     check('an effect opened on a layer with no paint says there is nothing to change', /no paint yet/.test(empty.note) && empty.same, empty);
     check('an effect opened after another was applied previews the layer as it is now', second.note === 0 && second.before === second.layer && second.changed, second);
+
+    // Line art from a scan: a new layer above the scan, one undo step, the scan untouched.
+    await page.evaluate(() => { const d = paintApp.doc; d.newDocument(120, 80); paintApp.setZoom(1); d.begin('Scan');
+      const c = d.activeLayer.canvas.getContext('2d'), g = c.createLinearGradient(0, 0, 120, 0); g.addColorStop(0, '#f4eee0'); g.addColorStop(1, '#7a7770');
+      c.fillStyle = g; c.fillRect(0, 0, 120, 80); c.fillStyle = '#282828'; c.fillRect(10, 38, 100, 3); d.commit(); });
+    await frame();
+    const art = await page.evaluate(async () => {
+      const d = paintApp.doc, scan = d.activeLayer, scanPixels = scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join(), steps = d._undo.length, layers = d.layers.length;
+      const pending = paintApp.actions['fx-line-art']();
+      const form = document.querySelector('#dialog[open] form');
+      const names = [...form.elements].map(e => e.name).filter(Boolean);
+      const labels = [...form.querySelectorAll('.fx-controls label')].map(l => l.textContent.trim());
+      const afterData = () => document.querySelector('#fx-after').getContext('2d').getImageData(0, 0, 120, 80).data;
+      const paperPreview = afterData()[(10 * 120 + 100) * 4 + 3], linePreview = afterData()[(39 * 120 + 100) * 4 + 3];
+      form.requestSubmit();
+      for (let n = 0; n < 200 && form.closest('dialog[open]'); n++) await new Promise(resolve => setTimeout(resolve, 20));
+      await pending;
+      const added = d.layers.length === layers + 1, top = d.layers[d.layers.indexOf(scan) + 1], pixels = top?.canvas.getContext('2d').getImageData(0, 0, 120, 80).data;
+      const result = { names, labels, paperPreview, linePreview, added, name: top?.name, steps: d._undo.length - steps, scanKept: scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join() === scanPixels,
+        scanShown: scan.visible, active: d.activeLayerId === top?.id, paper: pixels?.[(10 * 120 + 100) * 4 + 3], line: pixels?.[(39 * 120 + 100) * 4 + 3], paperLeft: pixels?.[(10 * 120 + 5) * 4 + 3] };
+      d.undo();
+      result.undone = d.layers.length === layers && d.activeLayerId === scan.id && scan.canvas.getContext('2d').getImageData(0, 0, 120, 80).data.join() === scanPixels;
+      return result;
+    });
+    check('Line art from scan has threshold, softness, paper and line color controls with a live preview', ['threshold', 'softness', 'even', 'thickest', 'lines'].every(name => art.names.includes(name)) &&
+      !art.names.includes('copyLayer') && !art.names.includes('effectMix') && art.paperPreview === 0 && art.linePreview > 200, art);
+    check('Line art adds a layer above the scan with transparent paper, leaves the scan as it was and is one undo step', art.added && art.steps === 1 && art.scanKept && art.scanShown && art.active &&
+      art.paper === 0 && art.paperLeft === 0 && art.line > 200 && art.undone, art);
+    await page.evaluate(() => { paintApp.doc.selectRect(0, 0, 10, 10); paintApp.actions['fx-line-art'](); });
+    await frame();
+    check('Line art asks for the selection to be finished first', await page.locator('#dialog[open] .fx-preview').count() === 0 && await page.evaluate(() => paintApp.doc.layers.length === 1));
+    await page.evaluate(() => paintApp.doc.deselect());
   } finally {
     if (await page.locator('#dialog[open]').count()) await page.locator('#dialog-cancel').click();
     await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);

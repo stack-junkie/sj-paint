@@ -7,6 +7,7 @@ import { hexToRgb } from './hex-color.js';
 import { COLOR_EFFECTS } from './sj-color-effects.js';
 import { ART_EFFECTS } from './sj-art-effects.js';
 import { SPATIAL_EFFECTS } from './sj-spatial-effects.js';
+import { LINE_ART_EFFECTS } from './sj-line-art.js';
 const clamp = value => value < 0 ? 0 : value > 255 ? 255 : value;
 const perPixel = (image, change) => {
   const { data } = image;
@@ -384,6 +385,6 @@ const ADJUSTMENTS = [
 
 // Tabs of the effect list, in order.
 const GROUPS = ['Tone', 'Color', 'Blur', 'Retouch', 'Layer style', 'Transform', 'Distort', 'Artistic', 'Texture'];
-const effects = [...ADJUSTMENTS, ...FILTERS, ...COLOR_EFFECTS, ...ART_EFFECTS, ...SPATIAL_EFFECTS];
+const effects = [...ADJUSTMENTS, ...FILTERS, ...COLOR_EFFECTS, ...ART_EFFECTS, ...SPATIAL_EFFECTS, ...LINE_ART_EFFECTS];
 export const EFFECTS = GROUPS.flatMap(group => effects.filter(effect => effect.group === group));
 if (effects.length !== EFFECTS.length) throw new Error('Unrecognized SJ effect group.');

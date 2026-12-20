@@ -1,5 +1,5 @@
 import { renderEffect } from './effect-render.js';
-import { createCanvas } from './engine.js';
+import { createCanvas, createLayerCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
 
 const previous = new Map();
@@ -26,18 +26,19 @@ function scaledMask(mask, w, h, pw, ph) {
 export async function showEffect(fx, { doc, dialog, toast, esc }) {
   if (!doc.layerShown(doc.activeLayer)) return toast('Show the active layer and its group before applying a filter.');
   if (doc.maskEditing) return toast('Finish editing the layer mask before applying a filter.');
+  if (fx.newLayer && doc.selection) return toast('Finish the selection before adding a layer.');
   const target = doc.captureEditTarget();
   const canvas = target.selectionCanvas ?? target.canvas;
   const { width, height } = canvas;
   const scale = Math.min(1, 300 / width, 220 / height);
   const pw = Math.max(1, Math.round(width * scale)), ph = Math.max(1, Math.round(height * scale));
   let mask = scaledMask(target.mask, width, height, pw, ph);
-  const lockAlpha = target.layer.lockAlpha;
+  const lockAlpha = !fx.newLayer && target.layer.lockAlpha;
   const hasStrength = fx.params.some(p => p.min === 0 && p.max === 100 && /^(Amount|Strength|Opacity)/.test(p.label));
-  const params = hasStrength ? fx.params : [...fx.params, blend];
+  const params = hasStrength || fx.newLayer ? fx.params : [...fx.params, blend];
   const name = target.selection ? 'selection' : 'active layer';
   const pending = dialog(fx.label, `
-    <p class="fx-target">${fx.description ? esc(fx.description) + ' ' : ''}Changes the ${name}.${lockAlpha ? ' Alpha is locked.' : ''}${fx.id === 'color-to-alpha' && doc.background !== null ? ' The document background will show through transparent pixels.' : ''}</p>
+    <p class="fx-target">${fx.description ? esc(fx.description) + ' ' : ''}${fx.newLayer ? 'Adds a layer above the ' + name + '. The ' + name + ' stays as it is.' : 'Changes the ' + name + '.'}${lockAlpha ? ' Alpha is locked.' : ''}${fx.id === 'color-to-alpha' && doc.background !== null ? ' The document background will show through transparent pixels.' : ''}</p>
     <div class="fx-preview">
       <figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure>
       <figure><canvas id="fx-after" width="${pw}" height="${ph}"></canvas><figcaption>After</figcaption></figure>
@@ -46,12 +47,14 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     <div class="fx-options">
       <button type="button" id="fx-reset">Reset</button>
       ${previous.has(fx.id) ? '<button type="button" id="fx-last">Use last settings</button>' : ''}
-      ${target.selection ? '' : '<label class="fx-check"><input type="checkbox" name="copyLayer">Apply to a copy and hide the original</label>'}
+      ${target.selection || fx.newLayer ? '' : '<label class="fx-check"><input type="checkbox" name="copyLayer">Apply to a copy and hide the original</label>'}
     </div>`, 'Apply');
   const form = document.querySelector('#dialog form');
   const field = key => form.elements.namedItem(key);
   // In main memory like the picture, which would otherwise all be sent to the graphics card for this.
   const before = form.querySelector('#fx-before').getContext('2d', { willReadFrequently: true });
+  // Thin lines would drop out of a quick reduction, and the preview has to show them.
+  if (fx.newLayer) before.imageSmoothingQuality = 'high';
   before.drawImage(canvas, 0, 0, pw, ph);
   let base = before.getImageData(0, 0, pw, ph);
   const after = form.querySelector('#fx-after').getContext('2d');
@@ -87,7 +90,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   let detail = false;
   const sample = field('from') ?? field('background');
   const center = field('cx') && field('cy');
-  const local = ['blur','motion-blur','pixelate','outline','shadow','edges','emboss','coloring-book','noise'].includes(fx.id)
+  const local = ['blur','motion-blur','pixelate','outline','shadow','edges','emboss','coloring-book','noise','line-art'].includes(fx.id)
     || ['Texture','Retouch','Artistic'].includes(fx.group);
   const zoomable = local && scale < 1;
   if (center || sample || zoomable) {
@@ -198,7 +201,8 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     const settings = { values, mix: values.effectMix ?? 100, mask: target.mask, lockAlpha };
     function commit(image, known) {
       if (!form.isConnected || !form.closest('dialog[open]')) return;
-      doc.applyEffect(target, fx.label, image, asCopy, known);
+      if (fx.newLayer) doc.addLayerFromImage(target, fx.label, image);
+      else doc.applyEffect(target, fx.label, image, asCopy, known);
       previous.set(fx.id, values);
       finish(event);
     }
@@ -209,10 +213,18 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
       // The bitmap shares the pixels of the canvas, so reading them is left to the worker.
       const bitmap = await createImageBitmap(canvas);
       if (!form.isConnected || !form.closest('dialog[open]')) return bitmap.close();
+      // The canvas of a new layer gets its memory now, while the worker runs, and not when the first band arrives.
+      const layer = fx.newLayer ? createLayerCanvas(width, height) : null;
       worker = new Worker(new URL('./effect-worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = async ({ data }) => {
         try {
           if (data.error) throw new Error(data.error);
+          if (fx.newLayer) {
+            // The result comes in bands of rows, each put on the canvas as it arrives.
+            layer.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(data.pixels, width, data.rows), 0, data.y);
+            if (data.last) commit(layer);
+            return;
+          }
           const { image, changed, pixels } = data;
           let made;
           if (isLarge(image) && changed && changed.width * changed.height * 2 > width * height && !target.selection && !asCopy) {

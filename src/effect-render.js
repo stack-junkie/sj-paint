@@ -1,3 +1,5 @@
+/** The most pixels of a result that go to the window in one message. */
+export const BAND_PIXELS = 1 << 22;
 const full = ({ mix, mask, lockAlpha }) => mix === 100 && !mask && !lockAlpha;
 
 // Interpolate in premultiplied color so a fading edge keeps its hue.
