@@ -256,6 +256,8 @@ function installSweep(config) {
   add('select-rect', 'select', 'drag', { tool: 'select' }, async () => drag(line(...corner())));
   add('select-rect@100%', 'select', 'drag', { tool: 'select', zoom: 1 }, async () => drag(line(...corner())));
   add('select-lasso', 'select', 'drag', { tool: 'lasso' }, async () => drag(route(40, .3, .7, .25)));
+  add('select-rect@800%', 'select', 'drag', { tool: 'select', zoom: 8 }, async () => drag(line(...corner())));
+  add('select-lasso@800%', 'select', 'drag', { tool: 'lasso', zoom: 8 }, async () => drag(route(40, .3, .7, .25)));
   add('select-all', 'select', 'quick', {}, async () => act('select-all'));
   add('deselect', 'select', 'quick', { prep: async () => { act('select-all'); await settle(); } }, async () => act('deselect'));
   add('invert-selection', 'select', 'quick', { prep: liftPrep }, async () => { const done = act('invert-selection'), progress = await searched(); await done; return { progress }; });
@@ -264,6 +266,8 @@ function installSweep(config) {
   add('crop', 'select', 'block', { prep: liftPrep }, async () => act('crop'));
   // Dragging the pixels of a selection: known and being fixed elsewhere, measured here only so the list is whole.
   add('select-move (existing pixels)', 'select', 'drag', { tool: 'select', known: true, prep: liftPrep }, async () => { const b = visibleBox(); return drag(Array.from({ length: 21 }, (_, i) => [b.cx + i * b.w * .01, b.cy + i * b.h * .01])); });
+  add('select-move@800%', 'select', 'drag', { tool: 'select', zoom: 8, known: true, prep: async () => { const b = visibleBox(); paint().doc.selectRect(Math.round(b.x + b.w * .2), Math.round(b.y + b.h * .2), Math.round(b.w * .5), Math.round(b.h * .5)); await settle(); } },
+    async () => { const b = visibleBox(); return drag(Array.from({ length: 21 }, (_, i) => [b.cx + i * b.w * .01, b.cy + i * b.h * .01])); });
   add('select-resize (existing pixels)', 'select', 'drag', { tool: 'select', known: true, prep: liftPrep }, async () => { const b = visibleBox(), g = paint().doc.getSelectionGeometry().bounds; return drag(Array.from({ length: 21 }, (_, i) => [g.x + g.width + i * b.w * .005, g.y + g.height + i * b.h * .005])); });
   add('selection-brush (dialog)', 'dialogs', 'quick', { prep: liftPrep }, async () => viaDialog(() => act('selection-brush'), { button: '#dialog-cancel' }));
 

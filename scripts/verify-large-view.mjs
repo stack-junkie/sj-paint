@@ -58,7 +58,7 @@ export async function verifyLargeView(page, check) {
       await page.evaluate(() => { paintApp.doc.cancelSelection(); paintApp.state.tool = 'select'; });
       await zoomTo(zoom); await scroll(0, 0);
       const held = await screen();
-      check(`Large picture: only the part near the screen is held at ${zoom}`, held.canvas[0] * held.canvas[1] < 4e6 && held.canvas.join() === held.overlay.join(), held);
+      check(`Large picture: only the part near the screen is held at ${zoom}`, held.canvas[0] * held.canvas[1] < 4e6 && held.overlay[0] * held.overlay[1] < 4e6, held);
       await matches(`screen matches at ${zoom}`);
       for (const [left, top] of [[120, 60], [900, 300], [1e6, 1e6], [700, 10]]) { await scroll(left, top); await matches(`screen matches after a scroll to ${left}, ${top} at ${zoom}`); }
 

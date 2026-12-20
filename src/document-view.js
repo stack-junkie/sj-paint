@@ -1,6 +1,7 @@
 import { createCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
 import { unionBox } from './math.js';
+import { exactPen, loosePen } from './mark-pen.js';
 
 // How far that part reaches past the visible area, in CSS pixels, so a short scroll shows finished pixels.
 const MARGIN = 256;
@@ -20,12 +21,16 @@ const covers = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y &&
 /**
  * Owns what the picture canvas and the overlay canvas hold of the document. A picture of ordinary size is held whole, one
  * canvas pixel to a document pixel. Of a larger one they hold the part near the screen, at most as fine as the screen shows.
- * Both canvases lie inside `stage`, which always has the size of the whole picture: take pointer positions from the stage.
+ * Where the screen has more than one pixel for a document pixel, the overlay always holds the part near the screen, in the pixels
+ * of the screen, so that marks are sharp. Both canvases lie inside `stage`, which always has the size of the whole picture: take
+ * pointer positions from the stage. The overlay element covers all of the stage, with its pixels inside a padding, and gets the pointer events.
  */
 export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom }) {
   const picture = canvas.getContext('2d'), marks = overlay.getContext('2d');
   // `part` is a rectangle in canvas pixels, with `scale` canvas pixels to a document pixel. `surface` exists for a partial view.
   let part = { x: 0, y: 0, width: 0, height: 0, scale: 1 }, placed = '', surface = null;
+  // The same for the overlay, with the pen that marks are drawn with. `fine` is true while the overlay has the pixels of the screen.
+  let marked = part, markedAt = '', fine = false, pen = null;
   // What the frames of one selection drag share. `steady` names the drag, `surfaces` is for `renderTo`, and `reach` is where
   // the selection was last drawn. Of a partial view only `view`, the part on screen, is kept up to date: `trail` is every
   // place the selection has been since all of it was drawn.
@@ -50,9 +55,9 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
 
   // The screen canvases hold the whole picture, or only the part near the screen of a large one.
   const whole = () => !isLarge(doc);
-  /** The part to hold, and the rectangle of it that is on screen. */
-  function choose() {
-    const density = globalThis.devicePixelRatio || 1, scale = Math.min(1, zoom() * density), unit = zoom() / scale;
+  /** The part to hold with at most `finest` canvas pixels to a document pixel, and the rectangle of it that is on screen. */
+  function choose(finest, density) {
+    const scale = Math.min(finest, zoom() * density), unit = zoom() / scale;
     const paper = stage.getBoundingClientRect(), view = viewport.getBoundingClientRect(), margin = Math.ceil(MARGIN / unit);
     const axis = (size, offset, length) => {
       const total = Math.max(1, Math.round(size * scale)), limit = value => Math.max(0, Math.min(total, value));
@@ -68,6 +73,22 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       { x: x.from, y: y.from, width: x.to - x.from, height: y.to - y.from }];
   }
 
+  /** Give a canvas the size of the part it is to hold. This clears it. */
+  function resize(target, { width, height }) { if (target.width !== width || target.height !== height) { target.width = width; target.height = height; } }
+  /** Choose what the overlay holds. Returns true when its marks must be drawn again. */
+  function placeMarks(next, visible, density) {
+    // The stage can start between two screen pixels. The overlay starts on the nearest one, so the browser shows its pixels as they are.
+    // The browser scrolls by whole screen pixels, and what it says of places is off by a very small part of one.
+    const paper = stage.getBoundingClientRect(), [shiftX, shiftY] = [paper.left, paper.top].map(at => fine ? Math.round(at * density + .01) / density - at : 0);
+    const key = `${doc.width} ${doc.height} ${zoom()} ${density} ${next.scale} ${shiftX.toFixed(2)} ${shiftY.toFixed(2)}`;
+    if (key === markedAt && (!visible || covers(marked, visible))) return false;
+    markedAt = key; marked = next; pen = fine ? exactPen(zoom(), density, doc) : loosePen(zoom());
+    resize(overlay, marked);
+    const unit = zoom() / marked.scale, [left, top, width, height] = [marked.x, marked.y, marked.width, marked.height].map(value => value * unit);
+    const right = Math.max(0, doc.width * zoom() - shiftX - left - width), bottom = Math.max(0, doc.height * zoom() - shiftY - top - height);
+    Object.assign(overlay.style, { left: `${shiftX}px`, top: `${shiftY}px`, padding: `${top}px ${right}px ${bottom}px ${left}px`, width: `${left + width + right}px`, height: `${top + height + bottom}px` });
+    return true;
+  }
   /** Draw the part that is held. Layers live in main memory, so drawn straight to the screen canvas each would be sent whole to the graphics card. */
   function showPart(options) {
     const drawn = doc.renderTo(surface.getContext('2d'), { ...options, part });
@@ -88,33 +109,36 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
   }
 
   return {
-    /** True when the canvases hold only part of the picture. */
+    /** True when the picture canvas holds only part of the picture. */
     get partial() { return surface !== null; },
-    /** The document pixels the canvases reach, as { left, top, right, bottom }. */
+    /** True when a scroll or a larger window can show a part that a canvas does not hold, so that place() has to be called. */
+    get follows() { return fine || surface !== null; },
+    /** The document pixels the overlay reaches, as { left, top, right, bottom }. */
     get bounds() {
-      const { x, y, width, height, scale } = part;
+      const { x, y, width, height, scale } = marked;
       return { left: Math.floor(x / scale), top: Math.floor(y / scale),
         right: Math.min(doc.width, Math.ceil((x + width) / scale)), bottom: Math.min(doc.height, Math.ceil((y + height) / scale)) };
     },
     /**
      * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area.
-     * Returns true when that or a scroll during a drag means that the picture and the overlay must both be drawn again.
+     * Returns what must be drawn again because of that or of a scroll during a drag: 'all', only the 'marks', or null.
      */
     place() {
       Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
-      const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose();
+      const density = globalThis.devicePixelRatio || 1;
+      const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose(1, density);
+      fine = zoom() * density > 1;
+      const moved = placeMarks(...(fine ? choose(Infinity, density) : [next, visible]), density);
       const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale}`;
       seen = visible;
-      if (key === placed && (!visible || covers(part, visible))) return Boolean(visible && drag?.view && !covers(drag.view, visible));
+      if (key === placed && (!visible || covers(part, visible))) return visible && drag?.view && !covers(drag.view, visible) ? 'all' : moved ? 'marks' : null;
       placed = key; part = next; endDrag(); shown = rested = null;
       const unit = zoom() / part.scale;
-      for (const target of [canvas, overlay]) {
-        if (target.width !== part.width || target.height !== part.height) { target.width = part.width; target.height = part.height; }
-        Object.assign(target.style, { left: `${part.x * unit}px`, top: `${part.y * unit}px`, width: `${part.width * unit}px`, height: `${part.height * unit}px` });
-      }
+      resize(canvas, part);
+      Object.assign(canvas.style, { left: `${part.x * unit}px`, top: `${part.y * unit}px`, width: `${part.width * unit}px`, height: `${part.height * unit}px` });
       if (!visible) surface = null;
       else if (surface?.width !== part.width || surface?.height !== part.height) surface = createCanvas(part.width, part.height);
-      return true;
+      return 'all';
     },
     /**
      * Draw the picture, with `layerPreview` on it when a draft is open. `region` limits the work to that { left, top, right, bottom }
@@ -135,13 +159,13 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       try { if (surface) showPart(options); else doc.renderTo(picture, options); }
       catch (error) { endDrag(); shown = { box: null }; rested = null; throw error; }
     },
-    /** Clear the overlay and call `paint` with its context, which takes document coordinates. */
+    /** Clear the overlay and call `paint` with its context, which takes document coordinates, and the pen to place marks with. */
     drawOverlay(paint) {
       marks.clearRect(0, 0, overlay.width, overlay.height);
       marks.save();
       try {
-        if (surface) marks.setTransform(part.scale, 0, 0, part.scale, -part.x, -part.y);
-        paint(marks);
+        if (fine || surface) marks.setTransform(marked.scale, 0, 0, marked.scale, -marked.x, -marked.y);
+        paint(marks, pen);
       } finally { marks.restore(); }
     },
   };

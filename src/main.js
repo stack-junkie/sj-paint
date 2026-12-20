@@ -46,7 +46,7 @@ import { lineFillSteps } from './sj-fill.js';
 import { selectionTip, SJ_BRUSHES, DEFAULT_SJ_BRUSH, BRUSH_FIELDS, SYMMETRY_MODES, symmetryMatrices, createSjStroke, stampsSprigs, stabilized, changesPaint, drawBrushSample, normalizeBrush, loadCustomBrushes, saveCustomBrushes } from './sj-brushes.js';
 import { createSprigCursor } from './sprig-cursor.js';
 import { isMedia, placeApplies, settingApplies } from './natural-media.js';
-import { drawMaskOutline } from './selection-outline.js';
+import { drawMaskOutline, isStraight } from './selection-outline.js';
 import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeWav } from './sj-crunch.js';
 import { needsWorker, redrawInBackground } from './redraw-job.js';
 import { withProgress } from './progress-dialog.js';
@@ -146,7 +146,7 @@ function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e)
 let stale=false,drafted=false,painted=null,shownTitle=null;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
   try{orCancel(()=>stroke?.flush?.());}catch(error){report(error);}finally{raf=0;}
-  if(stale||drafted)render({draftOnly:!stale});else if(documentView.place())drawView();else if(painted){documentView.draw({region:painted});painted=null;}
+  if(stale||drafted)render({draftOnly:!stale});else if(!showMoved()&&painted){documentView.draw({region:painted});painted=null;}
 });}
 function changed(){stale=true;schedule();}
 /** Like changed(), when no pixel of the document is different: after a step of a draft, and after one that only moves marks on the overlay. */
@@ -157,7 +157,7 @@ function render({draftOnly=false}={}){
   stale=drafted=false;
   $('.statusbar').hidden=!state.statusBar;
   stage.classList.toggle('pixelated',state.zoom>=3);
-  drawView({draftOnly:!documentView.place()&&draftOnly});
+  drawView({draftOnly:documentView.place()!=='all'&&draftOnly});
   const hasPendingDrawing=pendingDrawing(),dirty=doc.dirty||hasPendingDrawing?' •':'';const title=`${state.name}${dirty} - ${PROJECT.productName}`;
   if(title!==shownTitle){shownTitle=title;$('#title').textContent=title;document.title=title;window.paintDesktop?.setTitle(title);}
   renderDimensions(canvasResize.candidate||doc);
@@ -179,30 +179,39 @@ function drawView({draftOnly=false}={}){
   documentView.draw({layerPreview:draft&&{layerId:doc.activeLayerId,...draft},draftOnly});
   documentView.drawOverlay(paintOverlay);
 }
+/** Draw what came into view after a scroll or a resize. Returns true when that was the picture too. */
+function showMoved(){
+  const moved=documentView.place();
+  if(moved==='all')drawView();else if(moved)documentView.drawOverlay(paintOverlay);
+  return moved==='all';
+}
 // A ruler number can reach into view from a mark a little outside it.
 const rulerFrom=start=>Math.max(0,Math.floor((start-60/state.zoom)/100)*100);
-function paintOverlay(oc){
+// Every thin line goes where `pen` puts it, so that it is sharp when the picture is zoomed in. See mark-pen.js.
+function paintOverlay(oc,pen){
   const {left,top,right,bottom}=documentView.bounds;
-  if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=1/state.zoom;oc.beginPath();for(let x=left;x<=right;x++) {oc.moveTo(x,top);oc.lineTo(x,bottom);}for(let y=top;y<=bottom;y++){oc.moveTo(left,y);oc.lineTo(right,y);}oc.stroke();oc.restore();}
+  if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=pen.line;oc.beginPath();for(let x=left;x<=right;x++){const at=pen.x(x);oc.moveTo(at,top);oc.lineTo(at,bottom);}for(let y=top;y<=bottom;y++){const at=pen.y(y);oc.moveTo(left,at);oc.lineTo(right,at);}oc.stroke();oc.restore();}
   if(state.tool==='sj-brush'&&state.sjSymmetry!=='off'){
     // Symmetry guides: one line for each mirror or spoke, through the middle of the picture.
-    const count={vertical:1,horizontal:1,both:2,'radial-6':6,'radial-8':8,kaleidoscope:4}[state.sjSymmetry],radial=state.sjSymmetry.startsWith('radial'),reach=Math.hypot(doc.width,doc.height);
-    oc.save();oc.translate(doc.width/2,doc.height/2);oc.strokeStyle='rgba(0,120,212,.7)';oc.lineWidth=1/state.zoom;oc.setLineDash([6/state.zoom,4/state.zoom]);oc.beginPath();
+    const count={vertical:1,horizontal:1,both:2,'radial-6':6,'radial-8':8,kaleidoscope:4}[state.sjSymmetry],radial=state.sjSymmetry.startsWith('radial'),reach=pen.length(Math.hypot(doc.width,doc.height)*state.zoom);
+    oc.save();oc.translate(pen.x(doc.width/2),pen.y(doc.height/2));oc.strokeStyle='rgba(0,120,212,.7)';oc.lineWidth=pen.line;pen.dash(oc,6,4);oc.beginPath();
     for(let i=0;i<count;i++){const a=state.sjSymmetry==='horizontal'?0:radial?i*Math.PI*2/count-Math.PI/2:Math.PI/2+i*Math.PI/count;oc.moveTo(radial?0:-Math.cos(a)*reach,radial?0:-Math.sin(a)*reach);oc.lineTo(Math.cos(a)*reach,Math.sin(a)*reach);}
     oc.stroke();oc.restore();
   }
-  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';oc.strokeStyle='#777';oc.lineWidth=1/state.zoom;for(let i=rulerFrom(left);i<right;i+=100){oc.fillText(String(i),i+2/state.zoom,12/state.zoom);oc.fillRect(i,0,1/state.zoom,5/state.zoom);}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)oc.fillText(String(i),2/state.zoom,i);oc.restore();}
-  if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom});
+  if(state.rulers){oc.save();oc.font=`${10/state.zoom}px sans-serif`;oc.fillStyle='#777';for(let i=rulerFrom(left);i<right;i+=100){const at=pen.edge(i);oc.fillText(String(i),at+pen.length(2),pen.length(12));oc.fillRect(at,0,pen.line,pen.length(5));}for(let i=Math.max(100,rulerFrom(top));i<doc.height&&i<bottom+100;i+=100)oc.fillText(String(i),pen.length(2),pen.edge(i));oc.restore();}
+  if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom,pen});
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;
-  if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=1/state.zoom;oc.setLineDash([4/state.zoom,4/state.zoom]);oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.stroke();oc.restore();}
-  if(rect){oc.save();oc.lineWidth=1/state.zoom;oc.strokeStyle='#fff';oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.strokeStyle='#333';oc.setLineDash([4/state.zoom,4/state.zoom]);oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.restore();}
+  if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=pen.line;pen.dash(oc,4,4);oc.beginPath();drag.points.forEach(([x,y],i)=>i?oc.lineTo(pen.x(x),pen.y(y)):oc.moveTo(pen.x(x),pen.y(y)));oc.stroke();oc.restore();}
+  if(rect){const x=pen.x(rect.x),y=pen.y(rect.y),frame=[x,y,pen.x(rect.x+rect.width)-x,pen.y(rect.y+rect.height)-y];oc.save();oc.lineWidth=pen.line;oc.strokeStyle='#fff';oc.strokeRect(...frame);oc.strokeStyle='#333';pen.dash(oc,4,4);oc.strokeRect(...frame);oc.restore();}
   // The outline and handles are hidden while the selection is being moved, resized or rotated.
   const geometry=drag?.kind==='selection-transform'?null:doc.getSelectionGeometry({zoom:state.zoom});
   if(geometry){
-    if(doc.selection.outlined)drawMaskOutline(oc,doc.selection,state.zoom*Math.hypot(doc.selection.transform[0],doc.selection.transform[1]));
-    oc.save();oc.lineWidth=1/state.zoom;oc.beginPath();geometry.corners.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.strokeStyle='#fff';oc.stroke();oc.strokeStyle='#333';oc.setLineDash([4/state.zoom,4/state.zoom]);oc.stroke();oc.setLineDash([]);
-    const k=6/state.zoom;oc.fillStyle='#fff';oc.strokeStyle='#555';
-    for(const [x,y] of geometry.handles){oc.fillRect(x-k/2,y-k/2,k,k);oc.strokeRect(x-k/2,y-k/2,k,k);}
+    if(doc.selection.outlined)drawMaskOutline(oc,doc.selection,state.zoom*Math.hypot(doc.selection.transform[0],doc.selection.transform[1]),pen);
+    // The sides of a turned selection cross the pixels of the screen, so its corners stay where they are.
+    const corners=isStraight(doc.selection.transform)?geometry.corners.map(([x,y])=>[pen.x(x),pen.y(y)]):geometry.corners;
+    oc.save();oc.lineWidth=pen.line;oc.beginPath();corners.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.strokeStyle='#fff';oc.stroke();oc.strokeStyle='#333';pen.dash(oc,4,4);oc.stroke();oc.setLineDash([]);
+    const k=2*pen.length(3);oc.fillStyle='#fff';oc.strokeStyle='#555';
+    for(const [x,y] of geometry.handles.map(([x,y])=>[pen.x(x),pen.y(y)])){oc.fillRect(x-k/2,y-k/2,k,k);oc.strokeRect(x-k/2,y-k/2,k,k);}
     oc.restore();
   }
 }
@@ -388,10 +397,11 @@ function cancelPointerInteraction() {
   changed();return true;
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
-viewport.addEventListener('scroll',()=>{if(documentView.partial)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
+viewport.addEventListener('scroll',()=>{if(documentView.follows)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
 // The size is known after layout, so what came into view is drawn at once and not in the next frame.
-new ResizeObserver(()=>{$('#brush-preview').hidden=true;if(documentView.partial&&documentView.place())drawView();renderEraserCursor();renderBrushCursor();}).observe(viewport);
-window.addEventListener('resize',renderEraserCursor);
+new ResizeObserver(()=>{$('#brush-preview').hidden=true;showMoved();renderEraserCursor();renderBrushCursor();}).observe(viewport);
+// A display with another scale has other screen pixels to draw marks in.
+window.addEventListener('resize',()=>{showMoved();renderEraserCursor();});
 overlay.addEventListener('pointerenter',e=>{hoverClient=[e.clientX,e.clientY];if(activePointerId===null)sprigCursor.enter(...hoverClient);renderEraserCursor();renderBrushCursor();updateCursor();});
 overlay.addEventListener('pointerleave',()=>{hoverClient=null;renderEraserCursor();renderBrushCursor();updateCursor();});
 // Chromium can paste the primary selection into a focused editor on middle

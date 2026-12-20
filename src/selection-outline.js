@@ -53,6 +53,22 @@ function pathList(place) {
   return { paths: () => place ? paths.map(made => { const placed = new Path2D(); placed.addPath(made, place); return placed; }) : paths,
     next() { if (!(count++ % IN_A_PATH)) paths.push(path = new Path2D()); return path; } };
 }
+/** True when a transform keeps horizontal and vertical lines so, at most turned by quarters and mirrored. */
+export const isStraight = ([a, b, c, d]) => Math.max(Math.abs(b), Math.abs(c)) < 1e-9 || Math.max(Math.abs(a), Math.abs(d)) < 1e-9;
+/** The same as `outlinePaths`, in document coordinates for a straight selection `transform`, with every line between screen pixels as `pen` says. */
+function exactPaths(region, { x: left, y: top, size }, [a, b, c, d, e, f], pen) {
+  const edge = pathList(), area = pathList(), turned = Math.abs(a) < Math.abs(b);
+  const along = (length, from, factor, offset) => Float64Array.from({ length: length + 1 }, (_, i) => pen.edge((from + i * size) * factor + offset));
+  const columns = turned ? along(region.width, left, b, f) : along(region.width, left, a, e), rows = turned ? along(region.height, top, c, e) : along(region.height, top, d, f);
+  traceRegion(region, (x1, y1, x2, y2) => {
+    const path = edge.next();
+    if (turned) { path.moveTo(rows[y1], columns[x1]); path.lineTo(rows[y2], columns[x2]); } else { path.moveTo(columns[x1], rows[y1]); path.lineTo(columns[x2], rows[y2]); }
+  }, (x, y, length) => {
+    const from = columns[x], across = columns[x + length] - from, at = rows[y], down = rows[y + 1] - at;
+    if (turned) area.next().rect(at, from, down, across); else area.next().rect(from, at, across, down);
+  });
+  return { edge: edge.paths(), area: area.paths() };
+}
 /** The edge and area of a region as lists of paths. */
 function outlinePaths(region, place) {
   const edge = pathList(place), area = pathList(place), line = (x1, y1, x2, y2) => { const path = edge.next(); path.moveTo(x1, y1); path.lineTo(x2, y2); };
@@ -62,39 +78,47 @@ function outlinePaths(region, place) {
 /**
  * The outline of a region with very many pieces of edge, such as a color picked out of noise: in cells of `size` pixels, and only inside
  * `box`. A cell counts as selected when any of it is. Lines around every pixel would hide the picture, so the hatch marks such an area.
- * Cells grow while there are still too many pieces.
+ * Cells grow while there are still too many pieces. `draw` makes the paths of the cells.
  */
-function reducedPaths(region, box, size) {
+function reducedPaths(region, box, size, draw) {
   let cells = region.reduced(box, size);
   while (cells.pieces(MOST_PIECES) > MOST_PIECES) { size *= 2; cells = region.reduced(box, size); }
-  return outlinePaths(cells, new DOMMatrix([size, 0, 0, size, box.x, box.y]));
+  return draw(cells, { x: box.x, y: box.y, size });
 }
 // The paths last drawn for a mask, and what they were made for.
 const cache = new WeakMap();
-/** The edge and area of a selection as lists of paths. `ctx` takes the selection's own pixels, `scale` of the screen's to one of them. */
-function maskOutline(ctx, { mask, canvas: { width, height } }, scale) {
+/**
+ * The edge and area of a selection as lists of paths, with `scale` CSS pixels to one of its own. They are in its own pixels, or in those
+ * of the document and placed with `pen` when there is one. `ctx` takes document coordinates.
+ */
+function maskOutline(ctx, { mask, transform, canvas: { width, height } }, scale, pen) {
   let known = cache.get(mask);
   if (!known) cache.set(mask, known = { dense: regionOf(mask, width, height).pieces(MOST_PIECES) > MOST_PIECES, made: '' });
   let box = null, size = 1;
   if (known.dense) {
     size = Math.max(1, Math.ceil(CELL / scale));
     // The part of the selection that the canvas shows, from a cell on.
-    const back = ctx.getTransform().inverse(), corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x: x * ctx.canvas.width, y: y * ctx.canvas.height }));
+    const back = ctx.getTransform().multiply(new DOMMatrix(transform)).inverse(), corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x: x * ctx.canvas.width, y: y * ctx.canvas.height }));
     const reach = (key, length) => { const at = corners.map(corner => corner[key]), from = Math.max(0, Math.floor(Math.min(...at) / size) - 2) * size; return [from, Math.min(length, (Math.ceil(Math.max(...at) / size) + 2) * size) - from]; };
     const [x, across] = reach('x', width), [y, down] = reach('y', height);
     if (across <= 0 || down <= 0) return null;
     box = { x, y, width: across, height: down };
   }
-  const made = JSON.stringify([box, size]);
-  if (known.made !== made) Object.assign(known, { made, paths: box ? reducedPaths(regionOf(mask, width, height), box, size) : outlinePaths(regionOf(mask, width, height)) });
+  const made = JSON.stringify([box, size, pen && [...transform, pen.length(1), pen.density]]);
+  if (known.made !== made) {
+    const region = regionOf(mask, width, height), draw = pen ? (cells, at) => exactPaths(cells, at, transform, pen) : (cells, { x, y, size }) => outlinePaths(cells, box && new DOMMatrix([size, 0, 0, size, x, y]));
+    Object.assign(known, { made, paths: box ? reducedPaths(region, box, size, draw) : draw(region, { x: 0, y: 0, size: 1 }) });
+  }
   return known.paths;
 }
 let hatchTile = null;
-// Light and dark diagonal stripes, so the selected area reads on any color.
-function hatch(ctx, unit) {
-  if (!hatchTile) {
-    hatchTile = document.createElement('canvas'); hatchTile.width = hatchTile.height = 8;
-    const tile = hatchTile.getContext('2d'); tile.lineWidth = 1.2;
+// Light and dark diagonal stripes, so the selected area reads on any color. `unit` is a CSS pixel and the pattern starts at `x`, `y`.
+// The tile has `density` pixels to a CSS pixel, as the canvas does.
+function hatch(ctx, unit, density, x, y) {
+  const side = Math.round(8 * density);
+  if (hatchTile?.width !== side) {
+    hatchTile = document.createElement('canvas'); hatchTile.width = hatchTile.height = side;
+    const tile = hatchTile.getContext('2d'); tile.scale(side / 8, side / 8); tile.lineWidth = 1.2;
     for (const [color, shift] of [['rgba(255,255,255,.8)', 0], ['rgba(0,60,140,.8)', 1.5]]) {
       tile.strokeStyle = color; tile.beginPath();
       for (const offset of [-8, 0, 8]) { tile.moveTo(offset + shift, 8); tile.lineTo(offset + shift + 8, 0); }
@@ -102,21 +126,23 @@ function hatch(ctx, unit) {
     }
   }
   const pattern = ctx.createPattern(hatchTile, 'repeat');
-  pattern.setTransform(new DOMMatrix().scale(unit));
+  pattern.setTransform(new DOMMatrix().translate(x, y).scale(unit * 8 / side));
   return pattern;
 }
-/** Hatches the selected area and draws its edge as a dark line inside a light one. `scale` is screen pixels per selection pixel. */
-export function drawMaskOutline(ctx, selection, scale) {
+/**
+ * Hatches the selected area and draws its edge as a dark line inside a light one. `scale` is CSS pixels per selection pixel and `pen`
+ * places the lines, see mark-pen.js. The edge lies between pixels, so lines of an even number of screen pixels are sharp there.
+ */
+export function drawMaskOutline(ctx, selection, scale, pen) {
   if (!selection?.mask) return;
-  const unit = 1 / scale;
+  const exact = pen.exact && isStraight(selection.transform), paths = maskOutline(ctx, selection, scale, exact ? pen : null);
+  if (!paths) return;
+  const { edge, area } = paths, [,,,, e, f] = selection.transform, unit = exact ? pen.length(8) / 8 : 1 / scale;
   ctx.save();
-  ctx.transform(...selection.transform);
-  const paths = maskOutline(ctx, selection, scale);
-  if (!paths) { ctx.restore(); return; }
-  const { edge, area } = paths;
-  ctx.fillStyle = hatch(ctx, unit); for (const path of area) ctx.fill(path);
+  if (!exact) ctx.transform(...selection.transform);
+  ctx.fillStyle = exact ? hatch(ctx, unit, pen.density, pen.edge(e), pen.edge(f)) : hatch(ctx, unit, pen.density, 0, 0); for (const path of area) ctx.fill(path);
   ctx.lineCap = 'square';
-  ctx.lineWidth = 3.5 * unit; ctx.strokeStyle = '#fff'; for (const path of edge) ctx.stroke(path);
-  ctx.lineWidth = 1.5 * unit; ctx.strokeStyle = '#0a3d91'; for (const path of edge) ctx.stroke(path);
+  ctx.lineWidth = exact ? 4 * pen.line : 3.5 * unit; ctx.strokeStyle = '#fff'; for (const path of edge) ctx.stroke(path);
+  ctx.lineWidth = exact ? 2 * pen.line : 1.5 * unit; ctx.strokeStyle = '#0a3d91'; for (const path of edge) ctx.stroke(path);
   ctx.restore();
 }

@@ -12,7 +12,7 @@ export async function verifyEraserInteractions(page, check) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const move = async (x, y, steps = 1) => {
     const bounds = await page.locator('#overlay').boundingBox();
-    const zoom = await page.locator('#overlay').evaluate(canvas => canvas.getBoundingClientRect().width / canvas.width);
+    const zoom = await page.evaluate(() => paintApp.state.zoom);
     await page.mouse.move(bounds.x + x * zoom, bounds.y + y * zoom, { steps });
   };
   const stroke = async (x1, y1, x2 = x1, y2 = y1, { button = 'left', held = false } = {}) => {
@@ -80,7 +80,7 @@ export async function verifyEraserInteractions(page, check) {
     // Keep the physical pointer fixed: recalculating only cursor dimensions can
     // conceal a stale document-space hover position after the viewport changes.
     const cursorAt = client => page.evaluate(({ x, y }) => {
-      const canvas = document.querySelector('#overlay'), rect = canvas.getBoundingClientRect();
+      const canvas = document.querySelector('#canvas'), rect = canvas.getBoundingClientRect();
       const zoom = rect.width / canvas.width, size = Number(document.querySelector('#size-number').value);
       const cursor = document.querySelector('#eraser-cursor');
       const actual = ['left', 'top', 'width', 'height'].map(key => Number.parseFloat(cursor.style[key]));

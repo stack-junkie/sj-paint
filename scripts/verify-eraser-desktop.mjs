@@ -17,7 +17,7 @@ export async function verifyEraserDesktop(page, check, { main }) {
   ] }));
   const move = async (x, y) => {
     const box = await page.locator('#overlay').boundingBox();
-    const zoom = await page.locator('#overlay').evaluate(canvas => canvas.getBoundingClientRect().width / canvas.width);
+    const zoom = await page.evaluate(() => paintApp.state.zoom);
     await page.mouse.move(box.x + x * zoom, box.y + y * zoom);
   };
   const waitPixels = expected => page.waitForFunction(value => document.querySelector('#canvas').toDataURL() === value,
