@@ -321,3 +321,12 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu.submenu .recent-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu.submenu .recent-folder{margin-left:auto;padding-left:12px;max-width:45%;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 .menu [data-submenu][aria-expanded=true]{background:var(--hover)}
+/* Color tags on layer and group rows */
+:root{--tag-red:#e5484d;--tag-orange:#f08c00;--tag-yellow:#e0b800;--tag-green:#2fa84f;--tag-blue:#3b82f6;--tag-purple:#9b5de5;--tag-gray:#8a8a8a}
+.tag-swatch{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:50%;vertical-align:-1px;border:1px solid #8888;background:var(--tag-color)}
+.layer,.layer-group{position:relative}
+.layer[data-tag]:not([data-tag=""])::before,.layer-group[data-tag]:not([data-tag=""])::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:5px;border-radius:3px;background:var(--tag-color);pointer-events:none}
+.layer.grouped[data-tag]:not([data-tag=""])::before{left:-1px}
+[data-tag=red]{--tag-color:var(--tag-red)}[data-tag=orange]{--tag-color:var(--tag-orange)}[data-tag=yellow]{--tag-color:var(--tag-yellow)}[data-tag=green]{--tag-color:var(--tag-green)}[data-tag=blue]{--tag-color:var(--tag-blue)}[data-tag=purple]{--tag-color:var(--tag-purple)}[data-tag=gray]{--tag-color:var(--tag-gray)}
+.tag-check{display:inline-block;width:14px;margin-right:8px;vertical-align:-2px}
+.layer-group{padding-left:9px}
