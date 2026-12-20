@@ -2,6 +2,7 @@ import { EFFECTS } from './sj-effects.js';
 
 const paths = {
   ...Object.fromEntries(EFFECTS.filter(effect => effect.path).map(effect => [effect.icon, effect.path])),
+  'lasso-fill':'M3 9c0-4 4-6 9-6s9 2 9 6-4 6-9 6c-3 1-2 5 1 5M7 8h10M8 11h8','lasso-erase':'M3 9c0-4 4-6 9-6s9 2 9 6-4 6-9 6c-3 1-2 5 1 5M9 7l6 6M15 7l-6 6',
   'selection-brush':'M4 3h4m4 0h3M3 7v4m0 4v3h3M20 9l-8 8-4-4 8-8zM8 14c-4 0-1 5-5 6 7 2 9-1 8-3M19 14v7m-3.5-3.5h7',
   'picture-colors':'M3 3h18v12H3zM3 13l5-5 5 5 3-3 5 5M16 6h.1M3 19h4v2H3zM10 19h4v2h-4zM17 19h4v2h-4z',
   'remove-background':'M3 3h18v18H3zM8 17v-4a4 4 0 0 1 8 0v4M12 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4M2 22 22 2',

@@ -1,7 +1,7 @@
 import PROJECT from './project-format.json' with { type: 'json' };
 import { normalizeResolution } from './image-metadata.js';
 import { createKeptPixels, freeSurface, isLarge, resetState } from './stroke-surfaces.js';
-import { BAND, Region, canvasPixels, divide, findRegion, finish, paintRegion, regionOf, wouldChange } from './pixel-region.js';
+import { BAND, Region, canvasPixels, divide, drawRegion, findRegion, finish, paintRegion, polygonRegion, regionOf, wouldChange } from './pixel-region.js';
 import { contains, differingRect, readSurface, union } from './surface-diff.js';
 import { redrawSurface } from './redraw.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
@@ -2087,6 +2087,40 @@ export class PaintDocument extends EventTarget {
     const canvas = copy(source);
     yield* paintRegion(context(canvas), found.region, found.bounds, replacement);
     this._edit('Fill', () => { this.selection = makeSelection({ ...selected, canvas }); }, { selection: true });
+  }
+
+  /**
+   * Steps that fill the area of a freehand outline, as { x, y } points, with a color [red, green, blue, alpha] laid over the pixels, or clear it
+   * when `color` is null, in one edit. The area is what the free-form selection would take. Alpha lock and the layer mask are as for any paint edit.
+   * A floating selection limits the edit, stays where it is and takes the paint. On a mask, paint hides and clearing shows. Returns false when the outline covers no pixel.
+   */
+  *outlineSteps(label, points, color = null) {
+    if (!Array.isArray(points) || points.length < 3) return false;
+    const shape = points.map(point => Array.isArray(point) ? { x: point[0], y: point[1] } : point);
+    if (!shape.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y))) return false;
+    if (color && !(color.length === 4 && color.every(value => Number.isInteger(value) && value >= 0 && value <= 255))) throw new TypeError('Invalid outline color.');
+    const selected = this.selection, onMask = this.maskEditing, layer = this.activeLayer;
+    if (selected && !onMask) {
+      const { canvas: source, mask } = selected, back = inverse(selected.transform);
+      const region = yield* polygonRegion(shape.map(({ x, y }) => { const [u, v] = mapPoint(back, [x, y]); return { x: u, y: v }; }), source.width, source.height, createCanvas);
+      if (mask) region.subtract(regionOf(mask, source.width, source.height).copy().invert());
+      const box = region.bounds();
+      if (!box) return false;
+      yield;
+      const canvas = copy(source), ctx = context(canvas), owner = this.layers.find(item => item.id === selected.layerId);
+      const kept = owner?.lockAlpha ? ctx.getImageData(box.x, box.y, box.width, box.height) : null;
+      drawRegion(ctx, region, box, color);
+      if (kept) { const image = ctx.getImageData(box.x, box.y, box.width, box.height); keepAlpha(kept.data, image.data); ctx.putImageData(image, box.x, box.y); }
+      this._edit(label, () => { this.selection = makeSelection({ ...selected, canvas }); }, { selection: true });
+      return true;
+    }
+    const region = yield* polygonRegion(shape, this.width, this.height, createCanvas);
+    if (selected) region.subtract(this._selectedRegion().copy().invert());
+    const box = region.bounds();
+    if (!box) return false;
+    yield;
+    this._edit(label, () => drawRegion(context(this._writable(layer, onMask ? 'mask' : 'canvas', box)), region, box, onMask && color ? [0, 0, 0, color[3]] : color), { paint: !onMask });
+    return true;
   }
 
   serialize() { return this._projectData(canvas => canvas.toDataURL('image/png')); }

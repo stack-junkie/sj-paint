@@ -184,6 +184,8 @@ function drawView({draftOnly=false}={}){
 }
 // A ruler number can reach into view from a mark a little outside it.
 const rulerFrom=start=>Math.max(0,Math.floor((start-60/state.zoom)/100)*100);
+// The SJ Paint tools that fill or clear the area of a freehand outline when the button is let go.
+const OUTLINE_TOOLS=['lasso-fill','lasso-erase'],drawsOutline=()=>OUTLINE_TOOLS.includes(state.tool);
 function paintOverlay(oc){
   const {left,top,right,bottom}=documentView.bounds;
   if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=1/state.zoom;oc.beginPath();for(let x=left;x<=right;x++) {oc.moveTo(x,top);oc.lineTo(x,bottom);}for(let y=top;y<=bottom;y++){oc.moveTo(left,y);oc.lineTo(right,y);}oc.stroke();oc.restore();}
@@ -198,6 +200,8 @@ function paintOverlay(oc){
   if(pendingShape)paintPendingShape(oc,pendingShape,{handles:true,pixels:false,zoom:state.zoom});
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;
   if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=1/state.zoom;oc.setLineDash([4/state.zoom,4/state.zoom]);oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.stroke();oc.restore();}
+  // Dark dashes on a light line, so the outline shows on pale and dark pictures. The overlay can hold fewer pixels than the screen shows, so a line is at least one of its pixels wide.
+  if(drag?.kind==='outline'){const w=Math.max(1/state.zoom,1/oc.getTransform().a);oc.save();oc.lineJoin='round';oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.lineWidth=2*w;oc.strokeStyle='#fff';oc.stroke();oc.lineWidth=w;oc.strokeStyle='#222';oc.setLineDash([4*w,4*w]);oc.stroke();oc.restore();}
   if(rect){oc.save();oc.lineWidth=1/state.zoom;oc.strokeStyle='#fff';oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.strokeStyle='#333';oc.setLineDash([4/state.zoom,4/state.zoom]);oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.restore();}
   // The outline and handles are hidden while the selection is being moved, resized or rotated.
   const geometry=drag?.kind==='selection-transform'?null:doc.getSelectionGeometry({zoom:state.zoom});
@@ -302,7 +306,7 @@ function updateToolState(){
   for(const action of ['bold','italic','underline','strikethrough']){const button=$(`[data-action="${action}"]`);button.classList.toggle('active',state[action]);button.setAttribute('aria-pressed',String(state[action]));}
   document.querySelectorAll('[data-text-align]').forEach(button=>{const active=button.dataset.textAlign===state.align;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});
   $('#tool-label').textContent=(BRUSHES.find(b=>b.id===state.tool)?.label||label(state.tool))+(doc.maskEditing?' on mask':'');
-  $('#opacity-control').hidden=['select','lasso','picker','zoom','text','wand'].includes(state.tool);{const percent=Math.round((state.tool==='eraser'?state.eraserOpacity:state.opacity)*100);$('#opacity').value=percent;$('#opacity-value').value=percent+'%';}
+  $('#opacity-control').hidden=['select','lasso','picker','zoom','text','wand','lasso-erase'].includes(state.tool);{const percent=Math.round((state.tool==='eraser'?state.eraserOpacity:state.opacity)*100);$('#opacity').value=percent;$('#opacity-value').value=percent+'%';}
   $('#tolerance-control').hidden=!['fill','wand','line-fill'].includes(state.tool);$('#wand-options').hidden=state.tool!=='wand';$('#sj-brush-options').hidden=state.tool!=='sj-brush';$('#sj-brush-name').textContent=currentSjBrush().label;$('#sj-stabilizer').value=state.sjStabilizer;$('#sj-symmetry').value=state.sjSymmetry;$('#gradient-options').hidden=state.tool!=='gradient';$('#line-fill-options').hidden=state.tool!=='line-fill';$('#pixel-pen-options').hidden=state.tool!=='pixel-pen';$('#pixel-perfect').checked=state.pixelPerfect;$('#fill-gap').value=state.fillGap;$('#fill-expand').value=state.fillExpand;$('#fill-all-layers').checked=state.fillAllLayers;$('#gradient-type').value=state.gradientType;$('#gradient-fade').checked=state.gradientFade;document.querySelectorAll('[data-wand-mode]').forEach(b=>{const on=b.dataset.wandMode===state.wandMode;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#text-controls').hidden=state.tool!=='text';$('.contextbar').hidden=state.tool!=='text';
   {const inStrip=sjLayout.visible&&sjLayout.position==='top';$('#sj-shortcuts').hidden=!sjLayout.visible;$('#sj-bar').hidden=!inStrip&&![...document.querySelectorAll('#sj-bar .sj-options')].some(el=>!el.hidden);}
   renderEraserCursor();renderBrushCursor();
@@ -310,7 +314,7 @@ function updateToolState(){
 }
 function updateCursor(){
   let hit=drag?.kind==='pending-shape'||drag?.kind==='selection-transform'?drag.hit:null;
-  if(!drag&&hoverClient){const p=point({clientX:hoverClient[0],clientY:hoverClient[1]});hit=pendingShape?hitPendingShape(pendingShape,p,state.zoom):doc.hitSelection(p,{zoom:state.zoom});}
+  if(!drag&&hoverClient&&!drawsOutline()){const p=point({clientX:hoverClient[0],clientY:hoverClient[1]});hit=pendingShape?hitPendingShape(pendingShape,p,state.zoom):doc.hitSelection(p,{zoom:state.zoom});}
   overlay.style.cursor=hit?.kind==='resize'?hit.cursor:hit?.kind==='move'?'move':hit?.kind==='rotate'?(drag?'grabbing':'grab'):state.tool==='eraser'?'none':state.tool==='text'?'text':state.tool==='zoom'?'zoom-in':state.tool==='picker'?'copy':'crosshair';
 }
 const loadFonts=bindFontPicker($('#font'));
@@ -318,7 +322,7 @@ const loadFonts=bindFontPicker($('#font'));
 // settle the prior document edit; accepted Object select must keep its mask.
 function setTool(tool){if(state.tool==='eraser'&&tool!=='eraser')state.size=state.lastBrushSize;else if(state.tool!=='eraser'&&tool==='eraser'){state.lastBrushSize=state.size;state.size=state.eraserSize;}state.tool=tool;$('#size').value=$('#size-number').value=state.size;if(BRUSHES.some(b=>b.id===tool))state.brush=tool;updateToolState();}
 function activateTool(tool){setTool(tool);closeMenu();overlay.focus({preventScroll:true});changed();}
-function chooseTool(tool){held=null;if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand')doc.deselect();activateTool(tool);}
+function chooseTool(tool){held=null;if(tool==='text')void loadFonts();if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();if(tool!=='wand'&&!OUTLINE_TOOLS.includes(tool))doc.deselect();activateTool(tool);}
 function chooseSjBrush(id){held=null;if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();state.sjBrush=id;brushLibrary.remember(id);if(state.tool==='sj-brush')updateToolState();else chooseTool('sj-brush');}
 // A target is the command string of a tool or brush: `tool:<id>` or `sjbrush:<id>`.
 function chooseTarget(target){if(target.startsWith('command:'))void executeAction(target.slice(8));else if(target.startsWith('tool:'))chooseTool(target.slice(5));else chooseSjBrush(target.slice(8));}
@@ -434,6 +438,7 @@ const beginPointer=safe(async e=>{
     await search('Line art fill',lineFillSteps(doc,x,y,[...ink,alpha],{onlyActive:!state.fillAllLayers,tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand}));return;
   }
   if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
+  if(drawsOutline()){drag={kind:'outline',secondary,erase:state.tool==='lasso-erase',points:[p]};draftChanged();return;}
   if(['select','lasso'].includes(state.tool)){
     doc.setSelectionTransparency(state.transparentSelection,state.secondary);
     if(doc.selection){const hit=e.currentTarget===selectionRotation?{kind:'rotate'}:doc.hitSelection(p,{zoom:state.zoom});if(hit){if(doc.beginSelectionTransform(hit,p))drag={kind:'selection-transform',hit};return;}doc.deselect();}
@@ -467,6 +472,7 @@ overlay.addEventListener('pointermove',safe(e=>{
   else if(drag.kind==='shape')updateHeldShape(p,e.shiftKey);
   else if(drag.kind==='select'){drag.current=p;}
   else if(drag.kind==='lasso'){drag.points.push(p);}
+  else if(drag.kind==='outline'){for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const at=point(q),last=drag.points.at(-1);if(at[0]!==last[0]||at[1]!==last[1])drag.points.push(at);}}
   else if(drag.kind==='polygon'){drag.hover=p;}
   // A selection and most gradients change the picture itself.
   if(drag?.kind==='selection-transform'||drag?.kind==='stroke'&&!stroke?.draft)changed();else draftChanged();
@@ -484,6 +490,11 @@ const updateHeldModifier=safe(e=>{
 document.addEventListener('keydown',updateHeldModifier);
 document.addEventListener('keyup',updateHeldModifier);
 
+/** Fill or clear the area of an outline that was just drawn. A click without a drag, or an outline with no area, changes nothing. */
+const fillOutline=safe(({points,secondary,erase})=>{
+  const name=erase?'Lasso erase':'Lasso fill',hex=secondary?state.secondary:state.primary;
+  return search(name,doc.outlineSteps(name,points,erase?null:[...[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)),Math.round(state.opacity*255)]));
+});
 overlay.addEventListener('pointerup',safe(e=>{
   if(e.pointerId!==activePointerId)return;activePointerId=null;
   if(!drag)return;const d=drag;
@@ -493,6 +504,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
+  if(d.kind==='outline'){drag=null;draftChanged();void fillOutline(d);return;}
   if(d.kind==='selection-transform')doc.commit();
   // What changed the picture has said so.
   drag=null;draftChanged();
@@ -631,11 +643,11 @@ function fit(){
 viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setZoom(state.zoom*(e.deltaY>0?.9:1.1));}},{passive:false});
 // A press on the workspace beside the canvas settles pending work. With nothing
 // pending, drag tools start there so a stroke can begin just outside the canvas edge.
-const startsOutsideCanvas=()=>state.tool!=='polygon'&&(roundBrush()||SHAPES.includes(state.tool)||['eraser','select','lasso'].includes(state.tool));
+const startsOutsideCanvas=()=>state.tool!=='polygon'&&(roundBrush()||SHAPES.includes(state.tool)||['eraser','select','lasso',...OUTLINE_TOOLS].includes(state.tool));
 viewport.addEventListener('pointerdown',safe(e=>{
   if(e.target!==viewport||e.button!==0||activePointerId!==null)return;
   const view=viewport.getBoundingClientRect(),onScrollbar=e.clientX-view.left-viewport.clientLeft>=viewport.clientWidth||e.clientY-view.top-viewport.clientTop>=viewport.clientHeight;
-  if(!onScrollbar&&!textEditor&&!pendingShape&&!curve&&!polygon.length&&!doc.selection&&startsOutsideCanvas()){e.preventDefault();beginPointer(e);return;}
+  if(!onScrollbar&&!textEditor&&!pendingShape&&!curve&&!polygon.length&&(!doc.selection||drawsOutline())&&startsOutsideCanvas()){e.preventDefault();beginPointer(e);return;}
   commitText();finishPending();doc.deselect();overlay.focus({preventScroll:true});
 }));
 $('#zoom-slider').addEventListener('input',e=>setZoom(2**+e.target.value));$('#zoom-presets').addEventListener('change',e=>setZoom(+e.target.value));
@@ -1518,7 +1530,7 @@ document.addEventListener('keydown',safe(async e=>{
     buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus();return;
   }
   const edit=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
-  if(e.key==='Escape'){if(canvasResize.cancel()){e.preventDefault();return;}if(drag?.kind==='pan'){cancelPointerInteraction();e.preventDefault();return;}const canceled=cancelPointerInteraction();if(doc.hasSelectionSession){doc.cancelSelection();e.preventDefault();return;}if(canceled){e.preventDefault();return;}if(escapeShowsPanels({hidden:panelsView.hidden(),drawing:pendingDrawing()||Boolean(textEditor),selection:Boolean(doc.selection)})){panelsView.show();e.preventDefault();return;}closeMenu();if(textEditor){disposeText();doc.cancel();}doc.deselect();changed();return;}
+  if(e.key==='Escape'){if(canvasResize.cancel()){e.preventDefault();return;}if(drag?.kind==='outline'){cancelPointerInteraction();e.preventDefault();return;}if(drag?.kind==='pan'){cancelPointerInteraction();e.preventDefault();return;}const canceled=cancelPointerInteraction();if(doc.hasSelectionSession){doc.cancelSelection();e.preventDefault();return;}if(canceled){e.preventDefault();return;}if(escapeShowsPanels({hidden:panelsView.hidden(),drawing:pendingDrawing()||Boolean(textEditor),selection:Boolean(doc.selection)})){panelsView.show();e.preventDefault();return;}closeMenu();if(textEditor){disposeText();doc.cancel();}doc.deselect();changed();return;}
   const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   // Save belongs to the document even while a text or numeric field has focus.
   // Editing keys such as Undo, Select All and clipboard shortcuts stay local.

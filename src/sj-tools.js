@@ -7,6 +7,8 @@ export const SJ_TOOLS = [
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
   { id: 'selection-brush', label: 'Make brush from selection', group: 'Draw', icon: 'selection-brush', action: 'selection-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
+  { id: 'lasso-fill', label: 'Lasso fill', group: 'Draw', icon: 'lasso-fill', tool: 'lasso-fill' },
+  { id: 'lasso-erase', label: 'Lasso erase', group: 'Draw', icon: 'lasso-erase', tool: 'lasso-erase' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
   { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   { id: 'sj-palette', label: 'SJ Palette', group: 'Palettes', icon: 'swatches', action: 'sj-palette' },

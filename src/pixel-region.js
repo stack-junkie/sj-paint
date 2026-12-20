@@ -334,6 +334,46 @@ export function* paintRegion(context, region, box, [red, green, blue, alpha]) {
     yield;
   }
 }
+/**
+ * Steps that find the pixels of a width by height picture that a polygon covers at least half of, as a region. That is the rule of the free-form selection.
+ * `points` are { x, y }. `makeCanvas(width, height)` gives a scratch canvas. Only a band of rows of the polygon's box is drawn at a time.
+ */
+export function* polygonRegion(points, width, height, makeCanvas) {
+  const region = new Region(width, height);
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const { x, y } of points) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
+  x1 = Math.max(0, Math.floor(x1)); y1 = Math.max(0, Math.floor(y1)); x2 = Math.min(width, Math.ceil(x2)); y2 = Math.min(height, Math.ceil(y2));
+  if (!(x2 > x1 && y2 > y1)) return region;
+  const across = x2 - x1, rows = Math.max(1, Math.min(y2 - y1, Math.floor(2 ** 20 / across)));
+  const canvas = makeCanvas(across, rows), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  for (let top = y1; top < y2; top += rows) {
+    const count = Math.min(rows, y2 - top);
+    ctx.resetTransform(); ctx.clearRect(0, 0, across, rows); ctx.setTransform(1, 0, 0, 1, -x1, -top);
+    ctx.beginPath();
+    points.forEach(({ x, y }, index) => ctx[index ? 'lineTo' : 'moveTo'](x, y));
+    ctx.closePath(); ctx.fill();
+    const { buffer } = ctx.getImageData(0, 0, across, count).data, words = new Uint32Array(buffer);
+    for (let row = 0; row < count; row++) {
+      const base = (top + row) * region.stride;
+      for (let at = row * across, end = at + across, x = x1; at < end; at++, x++) {
+        // The highest bit of a pixel is set where its alpha is 128 or more.
+        if (words[at] >>> 31) region.bits[base + (x >> 5)] |= 1 << (x & 31);
+      }
+    }
+    buffer.transfer?.(0);
+    yield;
+  }
+  return region;
+}
+/** Set the pixels of a region, all of them inside `box`, to a color [red, green, blue, alpha] laid over what is there, or clear them when `color` is null. */
+export function drawRegion(context, region, box, color) {
+  context.save();
+  try {
+    resetState(context);
+    if (color) context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]} / ${color[3] / 255})`;
+    region.rectangles(box, Infinity, (x, y, width, height) => { if (color) context.fillRect(x, y, width, height); else context.clearRect(x, y, width, height); });
+  } finally { context.restore(); }
+}
 /** Whether a pixel of the region, all of it inside `box`, has another color than this. */
 export function wouldChange(context, region, box, color) {
   const word = new Int32Array(Uint8Array.from(color).buffer)[0];
