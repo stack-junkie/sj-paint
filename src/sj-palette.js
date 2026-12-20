@@ -1,7 +1,7 @@
 import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
-import { arrangeSwatches } from './palette-arrange.js';
+import { arrangeSwatches, firstRows, firstRowsNote } from './palette-arrange.js';
 import { pictureColors } from './palette-picture.js';
 import { brushColorMode } from './palette-brush-mode.js';
 import {
@@ -20,8 +20,8 @@ import {
   addColor,
   addSlot,
   EMPTY,
-  HARMONIES,
-  harmony,
+  MATCHING_SETS,
+  matchingColors,
   slots,
   swatchName,
 } from './palette.js';
@@ -71,7 +71,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     <div id="pal-suggest" role="group" aria-label="Matching colors" hidden>
       <div class="pal-line"><span>Goes with <span id="pal-suggest-chip"></span> <span id="pal-suggest-color"></span></span>
       <button type="button" data-pal="match-close" title="Close matching colors" aria-label="Close matching colors">${icon('close', 14)}</button></div>
-      ${HARMONIES.map(matchRow).join('')}</div>
+      ${MATCHING_SETS.map(matchRow).join('')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
     <button type="button" data-pal="unfilter" hidden>Clear filter</button>
     <div class="pal-line" id="pal-selection" hidden><span></span>${button('clear', 'Cancel')}</div>
@@ -293,26 +293,29 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     if (next && (!next.name || (next.name !== previous?.name && names.includes(next.name))))
       throw Error('Choose a unique palette name.');
     busy = true;
+    let written;
     try {
-      await db.write(next, previous?.name);
-      if (restoring) undo.pop();
-      else undo.push({ next: previous, previous: next });
-      while (undo.length > 1 && undo.reduce((n, step) => n + slots(step.next?.rows || []), 0) > undoSwatches) undo.shift();
-      names = await db.names();
-      current = next || (names.length ? await db.read(names[0]) : empty());
-      failed = null;
-      find('#pal-error').replaceChildren();
-      if (!current.name) stopPicking();
-      reset(focus);
-      show();
-      if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      written = await db.write(next, previous?.name);
     } catch (error) {
       failed = () => change(next, previous, restoring, focus);
       find('#pal-error').innerHTML = esc(errorText(error)) + ' ' + button('retry', 'Retry');
       show();
+      return;
     } finally {
       busy = false;
     }
+    // Nothing after the write waits, so Retry always starts from before the change.
+    names = written.names;
+    current = written.palette || empty();
+    if (restoring) undo.pop();
+    else undo.push({ next: previous, previous: next });
+    while (undo.length > 1 && undo.reduce((n, step) => n + slots(step.next?.rows || []), 0) > undoSwatches) undo.shift();
+    failed = null;
+    find('#pal-error').replaceChildren();
+    if (!current.name) stopPicking();
+    reset(focus);
+    show();
+    if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   const unique = text => {
     const stem = (text || 'Palette').slice(0, 86);
@@ -322,28 +325,25 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   };
   const nameField = name => '<label>Name<input name="title" maxlength="100" required value="' + esc(name) + '"></label>';
   const preview = rows => {
-    const count = total(rows);
-    let left = 200,
-      html = '<p>' + count.toLocaleString() + ' colors</p>';
-    for (const row of rows) {
-      if (!left) break;
-      const slice = row.colors.subarray(0, left);
-      left -= slice.length;
-      if (row.name) html += '<strong>' + esc(row.name) + '</strong>';
-      html +=
-        '<div class="' +
-        (row.base < 0 ? 'pal-loose' : 'pal-row') +
-        '">' +
-        Array.from(
-          slice,
-          (v, i) =>
-            v === EMPTY
-              ? '<span class="pal-slot" title="Empty slot"></span>'
-              : '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
-        ).join('') +
-        '</div>';
-    }
-    return html + (count > 200 ? '<p>Showing the first 200 colors.</p>' : '');
+    const note = firstRowsNote(rows),
+      html = firstRows(rows)
+        .map(
+          row =>
+            (row.name ? '<strong>' + esc(row.name) + '</strong>' : '') +
+            '<div class="' +
+            (row.base < 0 ? 'pal-loose' : 'pal-row') +
+            '">' +
+            Array.from(
+              row.colors,
+              (v, i) =>
+                v === EMPTY
+                  ? '<span class="pal-slot" title="Empty slot"></span>'
+                  : '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
+            ).join('') +
+            '</div>'
+        )
+        .join('');
+    return html + (note && '<p>' + note + '</p>');
   };
   // The existing Paint dialog owns cancellation, keyboard focus and submission.
   async function offer(title, body, label, initial, build, append = false, metadata) {
@@ -386,7 +386,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       );
     }
     let rows, cancel;
-    const arrange = arrangeSwatches(host, esc, value => (rows = value));
+    const arrange = arrangeSwatches(host, esc, value => {
+      rows = value;
+      submit.disabled = !value || !total(value);
+    });
     const update = () => {
       destination();
       submit.disabled = true;
@@ -394,8 +397,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       // Detect swatches keeps its picture above the swatches.
       const display = (value, { picture, ...order } = {}) => {
         if (!picture) output.replaceChildren();
-        rows = arrange.show(value, order);
-        submit.disabled = !total(rows);
+        arrange.show(value, order);
       };
       const fail = e => {
         arrange.hide();
@@ -416,6 +418,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     update();
     const result = await pending;
     cancel?.();
+    arrange.hide();
     if (!result || !rows) return;
     const previous = result.dest ? await db.read(result.dest) : null;
     const replace = result.operation === 'replace';
@@ -512,10 +515,11 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         families = [expand(row, +f.steps.value)];
         count = families[0].colors.length - row.colors.length;
       } else ({ families, count } = build(+f.darker.value, +f.lighter.value, f.spread.value / 100));
-      output.innerHTML = preview(families);
-      output.querySelector('p').textContent = count
-        ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original'
-        : 'No new shades. Try a different range.';
+      output.innerHTML =
+        '<p>' +
+        (count ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original' : 'No new shades. Try a different range.') +
+        '</p>' +
+        preview(families);
       submit.disabled = !count;
     };
     form.oninput();
@@ -594,10 +598,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     let rows = current.rows;
     const arrange = arrangeSwatches(document.querySelector('#pal-preview').appendChild(document.createElement('div')), esc, value => {
       rows = value;
-      submit.disabled = rows === before.rows;
+      submit.disabled = !rows || rows === before.rows;
     });
     arrange.show(rows);
-    submit.disabled = true;
     const result = await pending;
     arrange.hide();
     if (result) await change({ ...before, rows }, before);
@@ -642,9 +645,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     if (find('#pal-suggest').hidden || value === matched) return;
     matched = value;
     find('#pal-suggest-chip').style.backgroundColor = find('#pal-suggest-color').textContent = hex(value);
-    for (const { id, label, turns } of HARMONIES) {
+    for (const { id, label, turns } of MATCHING_SETS) {
       const swatches = find('[aria-labelledby="pal-suggest-' + id + '"]').children;
-      harmony(value, turns).forEach((v, i) => {
+      matchingColors(value, turns).forEach((v, i) => {
         swatches[i].dataset.color = hex(v).toLowerCase();
         swatches[i].style.backgroundColor = swatches[i].title = hex(v);
         swatches[i].setAttribute('aria-label', label + ' ' + hex(v));
@@ -652,7 +655,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     }
   }
   async function addMatches(id) {
-    const incoming = [loose(harmony(color(state.primary), HARMONIES.find(item => item.id === id).turns))],
+    const incoming = [loose(matchingColors(color(state.primary), MATCHING_SETS.find(item => item.id === id).turns))],
       rows = appendRows(current.rows, incoming),
       added = total(rows) - total(current.rows),
       skipped = total(incoming) - added;

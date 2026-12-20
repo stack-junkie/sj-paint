@@ -2,7 +2,7 @@ import { nearEdge, splitSizes } from '../src/panel-layout.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches, addColor, addSlot, EMPTY, harmony, HARMONIES, lab, total } from '../src/palette.js';
+import { color, parseList, loose, appendRows, shades, expand, moveSwatch, shadePreview, insertShades, removeSwatches, addColor, addSlot, EMPTY, matchingColors, MATCHING_SETS, lab, total } from '../src/palette.js';
 import { sortByColor, keepOrder } from '../src/palette-order.js';
 import { importPalette, serializePalette } from '../src/palette-import.js';
 import { histogram } from '../src/palette-extract.js';
@@ -317,7 +317,7 @@ test('a picked color never joins a shade family, a kept row or a named group', (
   }
 });
 
-// The hues of CSS Color 4 for oklch(): red 29.23, lime 142.5, blue 264.05, and the ones each harmony asks for.
+// The hues of CSS Color 4 for oklch(): red 29.23, lime 142.5, blue 264.05, and the ones each set asks for.
 test('complementary, analogous and triadic colors have the expected hues at the lightness of the color', () => {
   const hue = v => ((Math.atan2(lab(v)[2], lab(v)[1]) * 180) / Math.PI + 360) % 360;
   const wanted = {
@@ -325,9 +325,9 @@ test('complementary, analogous and triadic colors have the expected hues at the 
     analogous: { 0xff0000: [359.23, 59.23], 0x00ff00: [112.5, 172.5], 0x0000ff: [234.05, 294.05] },
     triadic: { 0xff0000: [149.23, 269.23], 0x00ff00: [262.5, 22.5], 0x0000ff: [24.05, 144.05] },
   };
-  assert.deepEqual(HARMONIES.map(({ id }) => id), Object.keys(wanted));
-  for (const { id, turns } of HARMONIES) for (const [value, hues] of Object.entries(wanted[id])) {
-    const found = harmony(Number(value), turns);
+  assert.deepEqual(MATCHING_SETS.map(({ id }) => id), Object.keys(wanted));
+  for (const { id, turns } of MATCHING_SETS) for (const [value, hues] of Object.entries(wanted[id])) {
+    const found = matchingColors(Number(value), turns);
     assert.equal(found.length, hues.length);
     found.forEach((v, i) => {
       const off = Math.abs(((hue(v) - hues[i] + 540) % 360) - 180);
@@ -338,8 +338,8 @@ test('complementary, analogous and triadic colors have the expected hues at the 
 });
 
 test('a gray goes with itself', () => {
-  for (let n = 0; n < 256; n++) for (const { turns } of HARMONIES)
-    assert.deepEqual(harmony(n * 0x010101, turns), turns.map(() => n * 0x010101));
+  for (let n = 0; n < 256; n++) for (const { turns } of MATCHING_SETS)
+    assert.deepEqual(matchingColors(n * 0x010101, turns), turns.map(() => n * 0x010101));
 });
 
 const _ = EMPTY;

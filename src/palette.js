@@ -112,13 +112,13 @@ export function expand(row, steps) {
   return { name: row.name, colors: Uint32Array.from(colors), base, ...(row.keepRow && { keepRow: true }) };
 }
 
-// The colors that go with one, by the degrees each hue is turned from its own. Lightness stays, and chroma is reduced to fit sRGB.
-export const HARMONIES = [
+// Matching colors, by the degrees each hue is turned from that of the color. Lightness stays, and chroma is reduced to fit sRGB.
+export const MATCHING_SETS = [
   { id: 'complementary', label: 'Complementary', turns: [180] },
   { id: 'analogous', label: 'Analogous', turns: [-30, 30] },
   { id: 'triadic', label: 'Triadic', turns: [120, 240] },
 ];
-export function harmony(value, turns) {
+export function matchingColors(value, turns) {
   const [l, a, b] = lab(value);
   return turns.map(degrees => {
     const x = Math.cos((degrees * Math.PI) / 180),

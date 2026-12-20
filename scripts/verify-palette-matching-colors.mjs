@@ -1,6 +1,6 @@
 // Matching colors for Color 1 in the SJ Palette, and the empty slots that keep groups of swatches apart. Runs on a page of its own
 // with its own storage, so the palettes and the drawing of the other checks are left alone.
-export async function verifyPaletteHarmony(page, check) {
+export async function verifyPaletteMatchingColors(page, check) {
   const context = await page.context().browser().newContext({ viewport: page.viewportSize() }), errors = [];
   try {
     const own = await context.newPage();
@@ -46,8 +46,8 @@ async function suggestions(page, check, { frames, look, shows, color1, hideToast
   check('From the keyboard the first suggestion gets the focus, and nothing is in the palette yet', opened.swatches === '' && await page.evaluate(() => document.activeElement.getAttribute('aria-label')?.startsWith('Complementary #')), opened);
 
   const triadic = opened.sets[2].split(' '), add = id => page.locator(`[data-match="${id}"]`);
-  await add('triadic').click(); await page.locator('#dialog[open] [name=title]').fill('Harmony'); await page.locator('#dialog button[type=submit]').click(); await shows(triadic.join(' '));
-  check('With no palette yet, adding a set asks for a name and starts one', await page.locator('#pal-names').inputValue() === 'Harmony', await look());
+  await add('triadic').click(); await page.locator('#dialog[open] [name=title]').fill('Matches'); await page.locator('#dialog button[type=submit]').click(); await shows(triadic.join(' '));
+  check('With no palette yet, adding a set asks for a name and starts one', await page.locator('#pal-names').inputValue() === 'Matches', await look());
   await add('analogous').click(); const five = [...triadic, ...opened.sets[1].split(' ')].join(' '); await shows(five);
   await page.locator('[data-pal="undo"]').click(); await shows(triadic.join(' '));
   check('Adding a set is one palette undo step', true);
