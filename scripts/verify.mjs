@@ -113,7 +113,7 @@ import { verifySjMasks } from './verify-sj-masks.mjs';
 import { verifySjGroups } from './verify-sj-groups.mjs';
 import { verifyPalettePicture } from './verify-palette-picture.mjs';
 import { verifyPalettePick } from './verify-palette-pick.mjs';
-import { verifyPaletteHarmony } from './verify-palette-harmony.mjs';
+import { verifyPaletteMatchingColors } from './verify-palette-matching-colors.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -236,7 +236,7 @@ try{
  await verifySjGroups(page,check);
  await verifyPalettePicture(page,check);
  await verifyPalettePick(page,check);
- await verifyPaletteHarmony(page,check);
+ await verifyPaletteMatchingColors(page,check);
  await verifyDrawingAdmission(page,check);
  await verifyHeldLayerPreview(page,check);
  await verifyEraser(page,check);

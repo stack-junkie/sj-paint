@@ -126,7 +126,7 @@
   flex: none;
   padding: 4px 14px;
 }
-/* Suggestions: a row for each harmony, with its colors and a button that adds them. */
+/* Suggestions: a row for each set, with its colors and a button that adds them. */
 #pal-suggest {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

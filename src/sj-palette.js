@@ -20,8 +20,8 @@ import {
   addColor,
   addSlot,
   EMPTY,
-  HARMONIES,
-  harmony,
+  MATCHING_SETS,
+  matchingColors,
   slots,
   swatchName,
 } from './palette.js';
@@ -71,7 +71,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     <div id="pal-suggest" role="group" aria-label="Matching colors" hidden>
       <div class="pal-line"><span>Goes with <span id="pal-suggest-chip"></span> <span id="pal-suggest-color"></span></span>
       <button type="button" data-pal="match-close" title="Close matching colors" aria-label="Close matching colors">${icon('close', 14)}</button></div>
-      ${HARMONIES.map(matchRow).join('')}</div>
+      ${MATCHING_SETS.map(matchRow).join('')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
     <button type="button" data-pal="unfilter" hidden>Clear filter</button>
     <div class="pal-line" id="pal-selection" hidden><span></span>${button('clear', 'Cancel')}</div>
@@ -642,9 +642,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     if (find('#pal-suggest').hidden || value === matched) return;
     matched = value;
     find('#pal-suggest-chip').style.backgroundColor = find('#pal-suggest-color').textContent = hex(value);
-    for (const { id, label, turns } of HARMONIES) {
+    for (const { id, label, turns } of MATCHING_SETS) {
       const swatches = find('[aria-labelledby="pal-suggest-' + id + '"]').children;
-      harmony(value, turns).forEach((v, i) => {
+      matchingColors(value, turns).forEach((v, i) => {
         swatches[i].dataset.color = hex(v).toLowerCase();
         swatches[i].style.backgroundColor = swatches[i].title = hex(v);
         swatches[i].setAttribute('aria-label', label + ' ' + hex(v));
@@ -652,7 +652,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     }
   }
   async function addMatches(id) {
-    const incoming = [loose(harmony(color(state.primary), HARMONIES.find(item => item.id === id).turns))],
+    const incoming = [loose(matchingColors(color(state.primary), MATCHING_SETS.find(item => item.id === id).turns))],
       rows = appendRows(current.rows, incoming),
       added = total(rows) - total(current.rows),
       skipped = total(incoming) - added;
