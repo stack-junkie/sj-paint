@@ -85,22 +85,35 @@ export function settle({ canvas, context }, options) {
 const SIDE = 512;
 // Chromium mixes a canvas that is drawn whole with other rounding than a part of one. With a spare pixel it is always a part.
 export const SPARE = 1;
+// How many tiles are made and checked at a time on the graphics card. A check takes milliseconds there, for one as for many, so
+// a stroke waits once for this many tiles and not in every frame that reaches a new one.
+const AHEAD = 16;
 /**
  * A surface the size of `picture` that only exists where something is on it. With `fill(tile)` every tile starts with the
  * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture. `check` says that the
- * picture is about to lose those pixels, so a tile without memory for them is refused.
+ * picture is about to lose those pixels, so a tile gets them only once it is sure to have its memory, and is refused without.
  */
 export function createTiles(picture, { fill = null, check = false, options = surfaceOptions(picture) } = {}) {
-  const { width, height, ownerDocument } = picture, columns = Math.ceil(width / SIDE), tiles = new Map();
+  const { width, height, ownerDocument } = picture, columns = Math.ceil(width / SIDE), tiles = new Map(), ahead = [];
+  const blank = count => Array.from({ length: count }, () => makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options));
+  /** Have `count` tiles ready that are checked, and some for the next time if there is memory for them. */
+  function prepare(count) {
+    const missing = count - ahead.length, most = columns * Math.ceil(height / SIDE) - tiles.size - ahead.length;
+    if (missing <= 0) return;
+    for (const more of new Set([Math.min(most, Math.max(missing, AHEAD)), missing])) {
+      const made = blank(more);
+      try { refuse(made, { blank: true }); ahead.push(...made); return; } catch (error) { if (more === missing) throw error; }
+    }
+  }
   /** Add the tiles that are missing at these places, all of them or none. */
   function add(places) {
-    const made = [];
+    const made = [], early = check && !options;
+    if (early) prepare(places.length);
     try {
       for (const [key, x, y] of places) {
-        const tile = { x, y, across: Math.min(SIDE, width - x), down: Math.min(SIDE, height - y), ...makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options) };
+        const tile = { x, y, across: Math.min(SIDE, width - x), down: Math.min(SIDE, height - y), ...early ? ahead.pop() : blank(1)[0] };
         made.push([key, tile]); fill?.(tile);
       }
-      if (check) checkSurfaces(made.map(([, tile]) => tile), { blank: true });
     } catch (error) { for (const [, tile] of made) freeSurface(tile); throw error; }
     for (const [key, tile] of made) tiles.set(key, tile);
   }
@@ -136,7 +149,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
     },
     all: () => tiles.values(),
     surfaces: () => [...tiles.values()],
-    release() { for (const tile of tiles.values()) freeSurface(tile); tiles.clear(); },
+    release() { for (const tile of [...tiles.values(), ...ahead.splice(0)]) freeSurface(tile); tiles.clear(); },
   };
 }
 
@@ -153,8 +166,7 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     const { context, x, y, across, down } = tile;
     if (!options) moveToCard(canvas);
     context.drawImage(canvas, x, y, across, down, 0, 0, across, down);
-    // The check that comes after this does it otherwise.
-    if (display || tile.checked) settle(tile, options);
+    settle(tile, options);
   } });
   // The area that was read last. Its pixels are old, so they stay right, and the end of an edit reads them twice.
   let last;
