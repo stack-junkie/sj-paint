@@ -1038,7 +1038,7 @@ export class PaintDocument extends EventTarget {
   async compositeInBands(pause = () => new Promise(resolve => setTimeout(resolve)), bandRows = 0) {
     for (let attempt = 0; ; attempt++) {
       if (this.selection) return this.composite();
-      const { width, height } = this, target = this.captureEditTarget(), rows = bandRows || Math.max(16, Math.floor(2 ** 22 / width)), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
+      const { width, height } = this, target = this.captureEditTarget(), rows = Math.min(height, bandRows || Math.max(16, Math.floor(2 ** 22 / width))), canvas = createCanvas(width, height), out = context(canvas), band = createCanvas(width, rows), scratch = {};
       try {
         for (let top = 0; top < height; top += rows) {
           const part = { x: 0, y: top, width, height: Math.min(rows, height - top), scale: 1 };
