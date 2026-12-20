@@ -293,12 +293,12 @@ function sameWithSelections(a, b, reach) {
   return true;
 }
 
-/** Layer blend modes, as [id, label, canvas composite operation]. Paint has only normal. */
 /** The colors a layer or group row can be tagged with, as [id, title]. A tag is only a mark on the row. */
 export const LAYER_TAGS = Object.freeze([['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['gray', 'Gray']]);
 const validTag = value => LAYER_TAGS.some(([id]) => id === value);
 /** A tag from a file or an edit: a known id, or null for none. */
 const tagOf = value => validTag(value) ? value : null;
+/** Layer blend modes, as [id, label, canvas composite operation]. Paint has only normal. */
 export const BLEND_MODES = [['normal', 'Normal', 'source-over'], ['multiply', 'Multiply', 'multiply'], ['screen', 'Screen', 'screen'], ['overlay', 'Overlay', 'overlay'],
   ['darken', 'Darken', 'darken'], ['lighten', 'Lighten', 'lighten'], ['color-dodge', 'Color dodge', 'color-dodge'], ['color-burn', 'Color burn', 'color-burn'],
   ['hard-light', 'Hard light', 'hard-light'], ['soft-light', 'Soft light', 'soft-light'], ['difference', 'Difference', 'difference'], ['exclusion', 'Exclusion', 'exclusion'],

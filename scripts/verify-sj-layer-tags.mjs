@@ -73,11 +73,11 @@ export async function verifySjLayerTags(page, check) {
     const shots = process.env.SJ_TAG_SHOTS;
     if (shots) {
       await page.evaluate(() => { const d = paintApp.doc; d.newDocument(60, 40); d.setLayer(d.activeLayerId, { name: 'Sketch', tag: 'gray' }); for (const [name, tag] of [['Flat colors', 'orange'], ['Lighting', 'yellow'], ['Shadows', 'blue']]) { d.addLayer(); d.setLayer(d.activeLayerId, { name, tag }); } d.addLayer(); d.setLayer(d.activeLayerId, { name: 'Untagged' }); d.setGroup(d.groupLayer().id, { tag: 'red' }); });
-      await page.setViewportSize({ width: 1364, height: 1000 }); await frame();
+      const scale = Number(process.env.SJ_TAG_SCALE || 1); await page.setViewportSize({ width: 1364, height: 1000 }); await page.evaluate(() => { const d = paintApp.doc; d.selectLayer(d.layers.find(l => l.name === 'Untagged').id); d.setLayer(d.activeLayerId, { tag: 'yellow' }); }); await frame();
       for (const theme of ['dark', 'light']) {
         await page.evaluate(theme => { if (theme === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme; }, theme);
-        await page.locator('#layer-list .layer', { hasText: 'Lighting' }).click({ button: 'right' }); await frame();
-        await page.screenshot({ path: `${shots}/layer-tags-${theme}.png` });
+        await page.locator('#layer-list .layer', { hasText: 'Shadows' }).click({ button: 'right' }); await frame();
+        await page.screenshot({ path: `${shots}/layer-tags-${theme}-${scale * 100}.png` });
         await page.keyboard.press('Escape');
       }
       await page.setViewportSize({ width: 1364, height: 820 });

@@ -243,7 +243,7 @@ function showTagMenu(row,x,y){
   const m=$('#menu'),anchor=row.querySelector('.layer-select,.group-name');menuAnchor=anchor;
   m.classList.remove('brush-lib','menu-outline','menu-sj');m.dataset.tagTarget=group?`group:${group.id}`:`layer:${layer.id}`;
   m.setAttribute('role','menu');m.setAttribute('aria-label',`Color tag for ${item.name}`);
-  m.innerHTML=`<div class="menu-heading" role="presentation">Color tag</div>`+[['','None'],...LAYER_TAGS].map(([id,title])=>`<button type="button" role="menuitemradio" data-layer-tag="${id}" aria-checked="${(item.tag||'')===id}"><span><span class="tag-check">${(item.tag||'')===id?icon('check',14):''}</span>${id?`<span class="tag-swatch" data-tag="${id}" aria-hidden="true"></span>`:''}${esc(title)}</span></button>`).join('');
+  m.innerHTML=`<div class="menu-heading" role="presentation"><span class="sj-badge" title="SJ Paint tools">SJ</span>Color tag</div>`+[['','None'],...LAYER_TAGS].map(([id,title])=>`<button type="button" role="menuitemradio" data-layer-tag="${id}" aria-checked="${(item.tag||'')===id}"><span><span class="tag-check">${(item.tag||'')===id?icon('check',14):''}</span>${id?`<span class="tag-swatch" data-tag="${id}" aria-hidden="true"></span>`:''}${esc(title)}</span></button>`).join('');
   m.hidden=false;m.style.left=Math.max(10,Math.min(x,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-m.offsetHeight-10))+'px';
   (m.querySelector('[aria-checked="true"]')||m.querySelector('button'))?.focus({preventScroll:true});
 }

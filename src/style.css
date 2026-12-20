@@ -329,3 +329,4 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .layer.grouped[data-tag]:not([data-tag=""])::before{left:-1px}
 [data-tag=red]{--tag-color:var(--tag-red)}[data-tag=orange]{--tag-color:var(--tag-orange)}[data-tag=yellow]{--tag-color:var(--tag-yellow)}[data-tag=green]{--tag-color:var(--tag-green)}[data-tag=blue]{--tag-color:var(--tag-blue)}[data-tag=purple]{--tag-color:var(--tag-purple)}[data-tag=gray]{--tag-color:var(--tag-gray)}
 .tag-check{display:inline-block;width:14px;margin-right:8px;vertical-align:-2px}
+.layer-group{padding-left:9px}
