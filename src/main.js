@@ -463,16 +463,17 @@ function makeStroke(secondary,[x,y]){
   return {...again(),kept,again};
 }
 // Snap shapes: holding still at the end of a brush or pencil stroke replaces it with the clean shape it resembles. See sj-snap.js.
-let snapTimer=0;
+let snapTimer,snapFrame;
+function stopHold(){clearTimeout(snapTimer);cancelAnimationFrame(snapFrame);}
 const snapPoint=e=>[...point(e),pressure(e),e.timeStamp];
 /** Wait until the hand has held still for long enough, counting from when it came to where it is now. */
 function watchHold(e){
-  clearTimeout(snapTimer);if(!state.sjSnap||!stroke?.again)return;
+  stopHold();if(!state.sjSnap||!stroke?.again)return;
   drag.hold??=createHoldWatch();const due=drag.due=drag.hold.move(e.clientX,e.clientY,e.timeStamp);
   // A stroke that is no shape is left alone until the hand moves on.
   if(due===drag.tried)return;
   // A slow frame can hold up where the pointer went. The browser hands that over before it draws the next one.
-  snapTimer=setTimeout(()=>{snapTimer=requestAnimationFrame(safe(()=>snapStroke(due)));},Math.max(0,due-performance.now()));
+  snapTimer=setTimeout(()=>{snapFrame=requestAnimationFrame(safe(()=>snapStroke(due)));},Math.max(0,due-performance.now()));
 }
 function snapStroke(due){
   if(drag?.due!==due||!stroke?.again)return;
@@ -494,7 +495,7 @@ function cancelPointerInteraction() {
   if(drag?.kind==='pick'){drag=null;colorPick.cancel();releasePointer();return true;}
   const pending=activePointerId!==null||drag||stroke||shapePreview||pendingShape||curve||polygon.length;
   if(!pending)return false;
-  clearTimeout(snapTimer);
+  stopHold();
   // Ending frees the surfaces of the stroke. The edit is thrown away in any case, so a failure here is only logged.
   try{stroke?.end();}catch(error){console.error(error);}
   stroke=null;drag=null;shapePreview=null;pendingShape=null;curve=null;polygon=[];
@@ -634,7 +635,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(d.kind==='polygon')return;
   if(d.kind==='pick'){orCancel(()=>colorPick.finish(e));drag=null;return;}
   orCancel(()=>{
-  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft){drag=null;void coverLayer(label(state.tool),draft);return;}doc.commit();}
+  if(d.kind==='stroke'){stopHold();if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft){drag=null;void coverLayer(label(state.tool),draft);return;}doc.commit();}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);

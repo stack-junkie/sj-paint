@@ -135,6 +135,18 @@ export async function verifySjSnapHold(page, check) {
     const caught = { sum: (await changed(rested)).sum, marked: await marked() }; await page.evaluate(() => window.__quick()); await page.mouse.up(); await frame();
     check('a slow brush shows an outline while the hand moves and paints the shape when it rests', waits.some(({ sum, marked }, i) => marked && sum === (waits[i - 1] ?? rested).sum) && caught.sum !== rested.sum && !caught.marked && (await look()).sum === caught.sum, { rested, waits, caught });
 
+    // Timers and frames are counted apart, so a frame's number can also be that of a timer of another part of the app.
+    await start(); at = await mouse();
+    await page.evaluate(() => {
+      const { requestAnimationFrame, cancelAnimationFrame, clearTimeout } = window, far = 1e9, stopped = window.__stopped = [];
+      window.requestAnimationFrame = work => requestAnimationFrame(work) + far; window.cancelAnimationFrame = id => cancelAnimationFrame(id - far);
+      window.clearTimeout = id => { if (id >= far) stopped.push(id); clearTimeout(id); };
+      window.__numbers = () => Object.assign(window, { requestAnimationFrame, cancelAnimationFrame, clearTimeout });
+    });
+    await draw(at); await snapped(); await page.mouse.up(); await frame();
+    const strangers = await page.evaluate(() => { window.__numbers(); return window.__stopped.length; });
+    check('letting go of a shape stops no timer of another part of the app', strangers === 0, { strangers });
+
     // Over 33.5 million pixels the stroke keeps its surfaces in main memory.
     await start({ sjBrush: 'fineliner', size: 40, zoom: .1 }, [7000, 5000]); at = await mouse(); await draw(at, corners.map(p => p.map(n => n * 10))); await snapped();
     const huge = await page.evaluate(() => {
@@ -148,7 +160,7 @@ export async function verifySjSnapHold(page, check) {
   } finally {
     await page.mouse.up(); await mirror(false);
     await page.evaluate(async ({ project, state, saved }) => {
-      window.__quick?.(); for (const name of ['__quick', '__over', '__seen', '__kept', '__from', '__reading']) delete window[name];
+      window.__quick?.(); window.__numbers?.(); for (const name of ['__numbers', '__stopped', '__quick', '__over', '__seen', '__kept', '__from', '__reading']) delete window[name];
       await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.setZoom(state.zoom);
       if (saved === null) localStorage.removeItem('sj-snap'); else localStorage.setItem('sj-snap', saved);
     }, initial);
