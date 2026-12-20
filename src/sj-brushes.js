@@ -17,8 +17,6 @@ import { createSprigs, fillsGaps, isSprig, sprigBrushes, sprigTips, sprigWords, 
 const TAU = Math.PI * 2;
 /** How far behind the tip each of the points that steady a stroke's direction is dragged, in brush sizes. */
 const TOW = .35;
-/** The radius in picture pixels below which a stamp that needs several canvases is made in main memory. */
-const SMALL_STAMP = 16;
 
 export const BRUSH_TIPS = [['round', 'Round'], ['square', 'Square'], ['bristle', 'Bristles'], ['pixel', 'Pixel'], ['star', 'Star'], ['sparkle', 'Sparkle'], ['heart', 'Heart'],
   ['leaf', 'Leaf'], ['blade', 'Blade'], ['ring', 'Ring'], ['splat', 'Splat'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['cross', 'Cross'], ['flower', 'Flower'],
@@ -328,9 +326,9 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   // Accelerated rasterization can give reflected subpixel splatters different coverage.
   const steadyDrops = mirrors.length > 1 && (brush.tip === 'splat' || brush.secondTip === 'splat') ? { willReadFrequently: true } : undefined;
   const textured = brush.grain > 0 && !blending, mobileTexture = textured && brush.textureLock === 'tip' && !stampsSprigs(brush, options.palette);
-  // Context options of the surfaces that go on the picture, and of those that stamps are drawn on. A stamp with a texture of its
-  // own and a blended one need changes of canvas, which take the graphics card longer than main memory takes to draw a small stamp.
-  const kind = surfaceOptions(ctx.canvas), sheetKind = steadyDrops ?? kind ?? ((mobileTexture || blending) && tipRadius * deviceScale < SMALL_STAMP ? { willReadFrequently: true } : undefined);
+  // Context options of the surfaces that go on the picture, and of those that stamps are drawn on. Where a stamp is drawn changes
+  // how much paint it lays down, so a faster place for it would change how a brush looks.
+  const kind = surfaceOptions(ctx.canvas), sheetKind = steadyDrops ?? kind;
   const sample=paletteSampler(options.palette), mask=brush.mask && maskedTip(brush.mask, sheetKind);
   let stampIndex=0, details, detailAlpha = 1, patch, replaceTarget, together = false, filler = false;
   const special=new Set(motifs.map(([id])=>id));
@@ -394,10 +392,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
     kept = options.kept ?? createKeptPixels(ctx.canvas);
     if (blending) {
       // These work on the picture itself, so they get a copy of it to change.
-      // From the graphics card to main memory it goes as bytes, because drawing would move the copy to the card.
-      work = createTiles(ctx.canvas, { options: sheetKind, fill: ({ context, x, y, across, down }) => {
-        if (sheetKind === kind) kept.put(context, { left: x, top: y, right: x + across, bottom: y + down }, -x, -y); else context.putImageData(kept.read(x, y, across, down), 0, 0);
-      } });
+      work = createTiles(ctx.canvas, { fill: ({ context, x, y, across, down }) => kept.put(context, { left: x, top: y, right: x + across, bottom: y + down }, -x, -y) });
       return;
     }
     if (steadyDrops && !kind && !mobileTexture) easel = makeSurface(ctx.canvas, steadyDrops);
@@ -420,7 +415,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   let coverage, coverageRadius, work, around;
   function blendCoverage(radius, side, amount) {
     if (coverageRadius === radius) return coverage.canvas;
-    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
+    if (!coverage || coverage.canvas.width < side) coverage = makeSurface({ width: side, height: side, ownerDocument }, kind);
     const c = coverage.context, center = side / 2;
     const soft = c.createRadialGradient(center, center, 0, center, center, radius);
     soft.addColorStop(0, '#000');
@@ -436,8 +431,8 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   function blend(x, y) {
     const radius = Math.max(1, tipRadius * scale * deviceScale), amount = clamp(brush.flow / 100 * opacity, 0, 1);
     const blur = brush.effect === 'blur' ? Math.max(1, radius * .3) : 0, pad = Math.ceil(radius + blur * 2) + 2, side = pad * 2;
-    if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
-    if (blur && (!around || around.canvas.width < side)) around = makeSurface({ width: side, height: side, ownerDocument }, sheetKind);
+    if (!scratch || scratch.canvas.width < side) scratch = makeSurface({ width: side, height: side, ownerDocument }, kind);
+    if (blur && (!around || around.canvas.width < side)) around = makeSurface({ width: side, height: side, ownerDocument }, kind);
     const patch = scratch.context, mask = blendCoverage(radius, side, amount);
     mirrors.forEach((mirror, index) => {
       const matrix = mirror ? transform.multiply(mirror) : transform;
