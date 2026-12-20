@@ -7,7 +7,7 @@ const aliases = {
   'blur': 'soften', 'pixelate': 'mosaic', 'edges': 'outline contours',
   'history': 'undo redo', 'crunch-recorder': 'microphone record sound',
   'sj-customize': 'pin shortcuts quick bar favorites toolbar', 'wand': 'selection',
-  'selection-brush': 'custom brush', 'vectorize': 'trace',
+  'selection-brush': 'custom brush', 'lasso-fill': 'freehand outline block in flat color', 'lasso-erase': 'freehand outline clear cut out', 'vectorize': 'trace',
   'custom-shortcuts': 'keyboard key hotkey mouse button assign'
 };
 const normalize = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
