@@ -170,12 +170,18 @@ async function run(page, check) {
 
   // Hidden panels hide it and bring it back as it was.
   await open(files.small);
-  const view0 = (await info()).view;
+  const [hx, hy] = await at(2, 2);
+  await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx + 6, hy + 3, { steps: 2 });
+  await page.evaluate(() => paintApp.actions['hide-panels']()); await frame();
+  const held = await shown();
+  await page.mouse.up(); await frame();
+  check('Hide panels does nothing while the reference picture is being dragged', held, null);
+  const view1 = (await info()).view;
   await page.evaluate(() => paintApp.actions['hide-panels']()); await frame();
   const gone = !(await shown());
   await page.evaluate(() => paintApp.actions['hide-panels']()); await frame(); await frame();
   const back = await info();
-  check('Hide panels hides the reference window and returns it with its picture and view', gone && await shown() && back.w === 8 && JSON.stringify(back.view) === JSON.stringify(view0), { gone, back });
+  check('Hide panels hides the reference window and returns it with its picture and view', gone && await shown() && back.w === 8 && JSON.stringify(back.view) === JSON.stringify(view1), { gone, back });
 
   // Docking follows the rules of the other panels, including filling the dock.
   const filled = () => page.evaluate(() => { const dock = document.querySelector('[data-dock="right"]'), box = dock.getBoundingClientRect();

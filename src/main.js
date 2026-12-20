@@ -88,7 +88,7 @@ $('#app').innerHTML=`
   <div id="menu" class="menu" hidden></div><div id="submenu" class="menu submenu" role="menu" aria-label="Recent files" hidden></div><div id="toast" role="status" hidden></div><dialog id="dialog"></dialog>`;
 const canvas=$('#canvas'),overlay=$('#overlay'),viewport=$('#viewport'),stage=$('#stage');
 const documentView=createDocumentView({doc,stage,viewport,canvas,overlay,zoom:()=>state.zoom});
-const panelsView=createHiddenPanels({viewport,focus:overlay,icon,busy:()=>activePointerId!==null||drag!==null||stroke!==null});
+const panelsView=createHiddenPanels({viewport,focus:overlay,icon,busy:()=>activePointerId!==null||drag!==null||stroke!==null||reference.busy()});
 // Browsers may leave partly visible toolbar controls clipped when Tab focuses
 // them. Reveal the complete control within its existing scroll container.
 for(const bar of document.querySelectorAll('.toolbar,.sj-bar,.contextbar'))bar.addEventListener('focusin',e=>{

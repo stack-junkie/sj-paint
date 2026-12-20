@@ -157,6 +157,8 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
   return {
     choose, fit, actual, clear,
     has: () => Boolean(picture),
+    /** True while the picture is being dragged, so the panels do not hide under the pointer. */
+    busy: () => drag !== null,
     /** For tests: the held picture, the view and the displayed canvas. */
     state: () => ({ picture, view: shown, screen }),
   };
