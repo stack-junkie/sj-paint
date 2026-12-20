@@ -42,6 +42,16 @@ export class Region {
     if (last !== -1) for (let at = stride - 1; at < bits.length; at += stride) bits[at] &= last;
     return this;
   }
+  /** Select the pixels of whole rows whose alpha is 128 or more, from their words. */
+  take(words, top, rows) {
+    const { bits, width } = this;
+    for (let row = 0, at = 0, to = top * this.stride; row < rows; row++) for (let x = 0; x < width; x += 32, to++) {
+      let word = 0;
+      // Such a word is negative.
+      for (let bit = 0, end = Math.min(32, width - x); bit < end; bit++, at++) word |= words[at] >>> 31 << bit;
+      bits[to] = word;
+    }
+  }
   add({ bits }) { for (let at = 0; at < bits.length; at++) this.bits[at] |= bits[at]; return this; }
   subtract({ bits }) { for (let at = 0; at < bits.length; at++) this.bits[at] &= ~bits[at]; return this; }
   /** The smallest box that holds the region, or null when it is empty. */
@@ -312,10 +322,11 @@ export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous
   return finish(finish(findRegion(arrayPixels(data, width, height), x, y, { tolerance, contiguous, allowed: allowed && regionOf(allowed, width, height) })).region.bytes());
 }
 
+/** Whether the part of a region inside `box` has few enough pieces to draw it as rectangles. Otherwise it is quicker to write its pixels. */
+export const isSimple = (region, box) => region.rectangles(box, box.width * box.height / 800);
 /** Steps that set the pixels of a region, all of them inside `box`, to one color. */
 export function* paintRegion(context, region, box, [red, green, blue, alpha]) {
-  const limit = box.width * box.height / 800;
-  if (alpha === 255 && region.rectangles(box, limit)) {
+  if (alpha === 255 && isSimple(region, box)) {
     context.save();
     try {
       resetState(context); context.fillStyle = `rgb(${red} ${green} ${blue})`;
@@ -365,13 +376,13 @@ export function* polygonRegion(points, width, height, makeCanvas) {
   }
   return region;
 }
-/** Set the pixels of a region, all of them inside `box`, to a color [red, green, blue, alpha] laid over what is there, or clear them when `color` is null. */
-export function drawRegion(context, region, box, color) {
+/** Set the pixels of a region, all of them inside `box`, to a color [red, green, blue, alpha] laid over what is there, or clear them when `color` is null. `dx` and `dy` move it. */
+export function drawRegion(context, region, box, color, { dx = 0, dy = 0 } = {}) {
   context.save();
   try {
     resetState(context);
     if (color) context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]} / ${color[3] / 255})`;
-    region.rectangles(box, Infinity, (x, y, width, height) => { if (color) context.fillRect(x, y, width, height); else context.clearRect(x, y, width, height); });
+    region.rectangles(box, Infinity, (x, y, width, height) => { context[color ? 'fillRect' : 'clearRect'](x + dx, y + dy, width, height); });
   } finally { context.restore(); }
 }
 /** Whether a pixel of the region, all of it inside `box`, has another color than this. */
@@ -396,6 +407,16 @@ export function* divide(source, picked, rest, region, box) {
   for (const [left, top, across, down] of [[0, 0, wide, box.y], [0, bottom, wide, high - bottom], [0, box.y, x, box.height], [right, box.y, wide - right, box.height]]) {
     // One copy of a large picture would hold the window up.
     if (across) for (let y = top, end = top + down; y < end; y += 1024) { const rows = Math.min(1024, end - y); rest.drawImage(source.canvas, left, y, across, rows, left, y, across, rows); yield; }
+  }
+  if (isSimple(region, box)) {
+    for (let y = box.y; y < bottom; y += 1024) {
+      const rows = Math.min(1024, bottom - y);
+      for (const [to, left, top] of [[rest, x, y], [picked, 0, y - box.y]]) { to.drawImage(source.canvas, x, y, width, rows, left, top, width, rows); to.getImageData(0, 0, 1, 1); yield; }
+    }
+    drawRegion(rest, region, box, null); rest.getImageData(0, 0, 1, 1);
+    yield;
+    drawRegion(picked, region.copy().invert(), box, null, { dx: -x, dy: -box.y }); picked.getImageData(0, 0, 1, 1);
+    return;
   }
   const taken = new ImageData(width, Math.min(BAND, box.height)), into = new Int32Array(taken.data.buffer);
   for (let y = box.y; y < bottom; y += BAND) {

@@ -2,7 +2,7 @@ import PROJECT from './project-format.json' with { type: 'json' };
 import { assertCanvasMemory } from './canvas-memory.js';
 import { normalizeResolution } from './image-metadata.js';
 import { createKeptPixels, freeSurface, isLarge, resetState } from './stroke-surfaces.js';
-import { BAND, Region, canvasPixels, divide, drawRegion, findRegion, finish, paintRegion, polygonRegion, regionOf, wouldChange } from './pixel-region.js';
+import { BAND, Region, canvasPixels, divide, drawRegion, findRegion, finish, isSimple, paintRegion, polygonRegion, regionOf, wouldChange } from './pixel-region.js';
 import { contains, differingRect, readSurface, union } from './surface-diff.js';
 import { redrawSurface } from './redraw.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
@@ -264,8 +264,8 @@ function sameState(a, b, differing) {
 }
 
 /**
- * Whether two states save the same file. `settled` returns the surface a layer is known to look like with a floating
- * selection drawn on it, or null.
+ * Whether two states save the same file. `settled` returns what is known about a layer with a floating selection drawn on it:
+ * the surface `whole` that it looks like, and a `twin` of that. Null when nothing is.
  */
 function sameSavedContent(a, b, differing, settled) {
   if (a.width !== b.width || a.height !== b.height || a.background !== b.background || a.layers.length !== b.layers.length ||
@@ -276,9 +276,9 @@ function sameSavedContent(a, b, differing, settled) {
     const first = a.selection?.layerId === layer.id ? a.selection : null;
     const second = b.selection?.layerId === other.id ? b.selection : null;
     if (!first && !second) return sameCanvas(layer.canvas, other.canvas, differing);
-    const known = (canvas, selection) => selection ? settled(canvas, selection) : canvas;
+    const known = (canvas, selection) => selection ? settled(canvas, selection) ?? {} : { whole: canvas };
     const left = known(layer.canvas, first), right = known(other.canvas, second);
-    if (left && left === right) return true;
+    if ([left.whole, left.twin].some(surface => surface && (surface === right.whole || surface === right.twin))) return true;
     if (layer.canvas === other.canvas && first?.canvas === second?.canvas && samePlace(first.transform, second.transform)) return true;
     const reach = union(first && selectionReach(first, a), second && selectionReach(second, b));
     // This stops at the first difference, so it comes before the search through the whole layer.
@@ -412,19 +412,19 @@ function cropMask(mask, stride, { x, y, width, height }) {
 }
 /** Parts of a height as [top, rows]. Bytes of a whole large picture take longer to get than to look at. */
 function* bands(width, height) { const most = Math.max(1, Math.floor(2 ** 20 / width)); for (let top = 0; top < height; top += most) yield [top, Math.min(most, height - top)]; }
-/** The pixels of `area` that a polygon covers at least half of. */
-function polygonMask(polygon, { x, y, width, height }) {
-  const ctx = context(createCanvas(width, height)), mask = new Uint8Array(width * height);
+/** The pixels of `area` that a polygon covers at least half of, as a region of that size. It is drawn whole, because a part of it can come out with other edge pixels. */
+function polygonArea(polygon, { x, y, width, height }) {
+  const ctx = context(createCanvas(width, height)), region = new Region(width, height);
   ctx.beginPath();
   polygon.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x - x, point.y - y));
   ctx.closePath();
   ctx.fill();
   for (const [top, rows] of bands(width, height)) {
-    const words = new Uint32Array(ctx.getImageData(0, top, width, rows).data.buffer), start = top * width;
-    // The highest bit of a pixel is set where its alpha is 128 or more.
-    for (let pixel = 0; pixel < words.length; pixel++) mask[start + pixel] = words[pixel] >>> 31;
+    const { buffer } = ctx.getImageData(0, top, width, rows).data;
+    region.take(new Int32Array(buffer), top, rows); buffer.transfer?.(0);
   }
-  return mask;
+  ctx.canvas.width = ctx.canvas.height = 0;
+  return region;
 }
 
 // What renderTo() keeps from one call to the next.
@@ -501,6 +501,8 @@ export class PaintDocument extends EventTarget {
     for (let held = this._settlement; held; held = held.outer) owners.push(held, held.session, held.transaction);
     return [...new Set(owners.map(owner => owner?.before).filter(Boolean))];
   }
+  /** Those of them that have this as the pixels or the mask of a layer. */
+  _statesWith(surface) { return this._heldStates().filter(state => surfacesOf(state.layers).includes(surface)); }
   /**
    * The surface an engine edit writes to. `area` holds every pixel the edit may change, null for all of them. When something
    * else refers to the layer's surface, its old pixels stay: those of a small area are kept apart, see `keptBoxes`, and for
@@ -601,18 +603,22 @@ export class PaintDocument extends EventTarget {
   _forget(surface) {
     for (const { near } of this._heldStates()) for (const [other, known] of near) if (other === surface || known.to === surface) near.delete(other);
     const session = this._selectionSession;
-    if (session) session.settled = session.settled.filter(known => known.rest !== surface && known.whole !== surface);
+    if (session) session.settled = session.settled.filter(known => known.rest !== surface && known.whole !== surface).map(known => known.twin === surface ? { ...known, twin: null } : known);
   }
-  /** Remember that the layer pixels `rest` with this selection drawn on them are the pixels of `whole`. */
-  _rememberSettled(rest, { canvas, transform }, whole) {
+  /**
+   * Remember that the layer pixels `rest` with this selection drawn on them are the pixels of `whole`. `twin` is another surface
+   * with those pixels. `divided` says that each pixel of the layer went to one of the two, by the mask of the selection.
+   */
+  _rememberSettled(rest, { canvas, transform }, whole, { twin = null, divided = false } = {}) {
     const session = this._selectionSession;
-    if (session) session.settled = [...session.settled.slice(-1), { rest, canvas, transform, whole }];
+    if (session) session.settled = [...session.settled.filter(known => known !== this._settledEntry(rest, { canvas, transform })).slice(-1), { rest, canvas, transform, whole, twin, divided }];
   }
-  _settled(rest, { canvas, transform }) {
-    return this._selectionSession?.settled.find(known => known.rest === rest && known.canvas === canvas && samePlace(known.transform, transform))?.whole ?? null;
+  _settledEntry(rest, { canvas, transform }) {
+    return this._selectionSession?.settled.find(known => known.rest === rest && known.canvas === canvas && samePlace(known.transform, transform)) ?? null;
   }
+  _settled(rest, selection) { return this._settledEntry(rest, selection)?.whole ?? null; }
   /** Whether the document would save the same file as a snapshot. */
-  _sameSaved(state) { return sameSavedContent(state, this._current(), surfaceDiffs(state), (rest, selection) => this._settled(rest, selection)); }
+  _sameSaved(state) { return sameSavedContent(state, this._current(), surfaceDiffs(state), (rest, selection) => this._settledEntry(rest, selection)); }
   _current() { return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
     activeLayerId: this.activeLayerId, layers: this.layers, groups: this.groups, selection: this.selection }; }
   _restore(state, { undoing = false } = {}) {
@@ -1287,12 +1293,18 @@ export class PaintDocument extends EventTarget {
     if (target) {
       const rest = target.canvas, whole = this._settled(rest, this.selection);
       if (whole && !whole.canvas) target.canvas = whole;
+      else if (whole && whole.canvas !== rest) {
+        // Its surface holds the pixels of the selection, which may still come back.
+        target.canvas = wholeSurface(whole);
+        for (const { near } of this._statesWith(whole)) near.set(whole, { to: target.canvas, rect: null, exact: true });
+        this._rememberSettled(rest, this.selection, target.canvas, { twin: whole });
+      }
       else {
         const { canvas, old } = this._write(target, 'canvas', whole ? whole.areas.reduce(union) : selectionReach(this.selection, this));
         if (whole) {
           whole.cover(context(canvas));
           // The surface has its old pixels again. The states that have those apart keep them: a failure can still change the surface back.
-          for (const state of this._heldStates()) if (surfacesOf(state.layers).includes(whole)) state.near.set(whole, { to: canvas, rect: null, exact: true });
+          for (const { near } of this._statesWith(whole)) near.set(whole, { to: canvas, rect: null, exact: true });
         } else paintSelection(context(canvas), this.selection);
         if (old) this._rememberSettled(old, this.selection, canvas);
       }
@@ -1952,9 +1964,10 @@ export class PaintDocument extends EventTarget {
     this._stampSelection();
     // Geometric ownership remains independent of pixel alpha and color keying.
     const layer = this.activeLayer, whole = layer.canvas, area = { x, y, width, height };
-    const mask = providedMask ?? (polygon ? polygonMask(polygon, area) : new Uint8Array(width * height).fill(1));
+    const region = polygon ? polygonArea(polygon, area) : providedMask && regionOf(providedMask, width, height);
+    const mask = providedMask ?? (region ? finish(region.bytes()) : new Uint8Array(width * height).fill(1));
     let canvas, before;
-    if (!providedMask && !polygon && !key) {
+    if (!region && !key) {
       const all = width === whole.width && height === whole.height, { canvas: rest, old } = this._write(layer, 'canvas', area, { keep: !all });
       before = old;
       // What a snapshot keeps can itself be what is picked up.
@@ -1967,6 +1980,12 @@ export class PaintDocument extends EventTarget {
         }
         context(rest).clearRect(x, y, width, height);
       }
+    } else if (!key && isSimple(region, { x: 0, y: 0, width, height })) {
+      const all = { x: 0, y: 0, width, height }, { canvas: rest, old } = this._write(layer, 'canvas', area);
+      before = old; canvas = createCanvas(width, height);
+      context(canvas).drawImage(rest, -x, -y); drawNow(canvas);
+      drawRegion(context(rest), region, all, null, { dx: x, dy: y });
+      drawRegion(context(canvas), region.copy().invert(), all, null); drawNow(canvas);
     } else {
       const { canvas: rest, old } = this._write(layer, 'canvas', area), keyed = key && new Uint32Array(key.buffer)[0];
       before = old; canvas = createCanvas(width, height);
@@ -1991,7 +2010,7 @@ export class PaintDocument extends EventTarget {
       }
     }
     this.selection = makeSelection({ canvas, mask, layerId: this.activeLayerId, transform: translation(x, y), outlined: options.outlined });
-    if (before) this._rememberSettled(layer.canvas, this.selection, before);
+    if (before) this._rememberSettled(layer.canvas, this.selection, before, { divided: !key });
   }
   selectRect(x, y, width, height, options = {}) {
     if (![x, y, width, height].every(Number.isFinite)) return;
@@ -2034,8 +2053,19 @@ export class PaintDocument extends EventTarget {
   invertSelection() { finish(this.invertSelectionSteps()); }
   *invertSelectionSteps() {
     if (!this.selection) { this.selectAll(); return; }
-    const { width, height } = this, region = this._selectedRegion().copy().invert();
-    yield* this._liftSteps(region, region.bounds() && { x: 0, y: 0, width, height }, {}, lift => this._edit('Invert selection', lift, { selection: true }));
+    const { width, height, selection, activeLayer: layer } = this, all = { x: 0, y: 0, width, height }, region = this._selectedRegion().copy().invert(), box = region.bounds();
+    const edit = lift => this._edit('Invert selection', lift, { selection: true }), settled = selection.layerId === layer.id && this._settledEntry(layer.canvas, selection);
+    if (!box || !settled?.divided || this._transaction?.outside) { yield* this._liftSteps(region, box && all, {}, edit); return; }
+    // The selection was not moved, so what it left on the layer is what gets selected now, and the layer keeps what was selected.
+    this.assertSelectionSize(width, height);
+    const picked = layer.canvas, rest = createCanvas(width, height);
+    paintSelection(context(rest), selection); drawNow(rest);
+    const mask = yield* region.bytes();
+    edit(() => {
+      this._replaceSurface(layer, rest, all);
+      this.selection = makeSelection({ canvas: picked, mask, layerId: layer.id });
+      this._rememberSettled(rest, this.selection, settled.whole, settled);
+    });
   }
   selectAll() { this.selectRect(0, 0, this.width, this.height); }
   /**
@@ -2084,9 +2114,11 @@ export class PaintDocument extends EventTarget {
     edit(() => {
       this._stampSelection();
       const layer = this.activeLayer, whole = layer.canvas;
+      // The layer may look again as it did before the selection, and then its pixels from back then say so.
+      const twin = [...this._selectionSession?.before.near ?? []].find(([, { to, rect, exact }]) => to === whole && exact && !rect)?.[0];
       this._replaceSurface(layer, rest, area);
       this.selection = makeSelection({ canvas, mask, layerId: layer.id, transform: translation(area.x, area.y), outlined });
-      if (layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole);
+      if (layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole, { twin, divided: true });
     });
   }
   deselect() { this.commitSelection(); }
