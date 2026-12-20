@@ -112,14 +112,19 @@ async function tryEverything(W, H, only) {
     if (select) { d.selectRect(4, 4, 20, 15); d.translateSelection(3, 2); }
     return d;
   };
+  // The screen may still have to draw the document when it is written to.
+  const show = d => { for (const canvas of d.layers.flatMap(({ canvas, mask }) => mask ? [canvas, mask] : [canvas])) Object.assign(document.createElement('canvas'), { width: d.width, height: d.height }).getContext('2d').drawImage(canvas, 0, 0); };
   const picture = (w, h) => { const c = createCanvas(w, h), x = c.getContext('2d'); x.fillStyle = '#ff00ff'; x.fillRect(0, 0, w, h); return c; };
   // Like main.js: a stroke that fails is taken back as a whole.
   const painted = (d, work) => { try { work(); } catch (error) { if (d._transaction) d.cancel(); throw error; } };
-  const stroke = (d, make, finish = () => d.commit(), begin = () => d.beginStroke('Stroke')) => painted(d, () => {
+  const stroke = (d, make, finish = () => d.commit(), begin = () => d.beginStroke('Stroke'), adds = false) => painted(d, () => {
     const kept = begin(d), s = make(d.paintCanvas.getContext('2d'), kept); let last;
+    // Paint never takes color off the picture, so a flush that goes through leaves no hole, also when the stroke is refused later.
+    const solid = () => { if (!adds) return 0; const { data } = d.paintCanvas.getContext('2d').getImageData(0, 0, W, H); let count = 0; for (let i = 3; i < data.length; i += 4) if (data[i]) count++; return count; }, full = solid();
+    const flush = () => { s.flush?.(); if (solid() < full) throw new Error('a flush left a hole in the picture'); };
     const c = d.paintCanvas.getContext('2d');
     // The editor shows the layer after each flush, which carries out what was drawn on it.
-    try { s.move(10, 10, .5, 0); s.move(30, 18, .5, 10); s.flush?.(); c.getImageData(0, 0, 1, 1); s.move(Math.min(W, 1100) * .67, 22, .5, 16); s.flush?.(); c.getImageData(0, 0, 1, 1); s.move(Math.min(W, 1100) - 10, 30, .5, 30); }
+    try { s.move(10, 10, .5, 0); s.move(30, 18, .5, 10); flush(); c.getImageData(0, 0, 1, 1); s.move(Math.min(W, 1100) * .67, 22, .5, 16); flush(); c.getImageData(0, 0, 1, 1); s.move(Math.min(W, 1100) - 10, 30, .5, 30); }
     finally {
       let thrown = false;
       try { s.end(); } catch (error) { last = error; thrown = true; }
@@ -135,6 +140,8 @@ async function tryEverything(W, H, only) {
     'stroke with alpha lock': [{ lock: true }, d => painted(d, () => { d.begin('Stroke', { paint: true }); ink(d, '#ffff00', 2, 2, 30, 30); d.commit(); })],
     'stroke over a floating selection': [{ select: true }, d => painted(d, () => { d.begin('Stroke', { paint: true }); ink(d, '#ffff00', 2, 2, 30, 30); d.commit(); })],
     'Paint brush': [{}, d => stroke(d, (c, kept) => createStroke(c, 'brush', { color: '#ffff00', size: 9, seed: 3, batch: true, kept }))],
+    'Paint brush after each mark': [{}, d => stroke(d, (c, kept) => createStroke(c, 'brush', { color: '#ffff00', size: 9, seed: 3, batch: true, kept }), undefined, undefined, true)],
+    'SJ brush after each mark': [{}, d => stroke(d, (c, kept) => createSjStroke(c, SJ_BRUSHES[0], { color: '#ffff00', size: 9, seed: 3, opacity: 1, batch: true, kept }), undefined, undefined, true)],
     'Paint brush that is cancelled': [{}, d => stroke(d, (c, kept) => createStroke(c, 'oil', { color: '#ffff00', size: 9, seed: 3, batch: true, kept }), () => d.cancel())],
     'SJ brush': [{}, d => stroke(d, (c, kept) => createSjStroke(c, SJ_BRUSHES[0], { color: '#ffff00', size: 9, seed: 3, opacity: 1, batch: true, kept }))],
     'SJ brush with a texture': [{}, d => stroke(d, (c, kept) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.grain > 0 && brush.effect === 'paint' && brush.textureLock === 'picture'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, kept }))],
@@ -173,6 +180,8 @@ async function tryEverything(W, H, only) {
     'move a selection': [{ select: true }, d => d.translateSelection(4, 4)],
     'drop a selection': [{ select: true }, d => d.commitSelection()],
     'drop a turned selection': [{ select: true }, d => d.commitSelection(), null, d => d.rotate(17)],
+    // Nothing is selected, so the layer is the same afterwards. Finding that out takes the old pixels around both places.
+    'drop a moved selection of empty pixels': [{}, d => d.commitSelection(), null, d => { d.selectRect(36, 12, 24, 13); d.translateSelection(-22, 15); }],
     'delete a selection': [{ select: true }, d => d.deleteSelection()],
     'undo with a selection': [{ select: true }, d => d.undo()],
     'redo with a selection': [{ select: true }, d => d.redo()],
@@ -211,7 +220,7 @@ async function tryEverything(W, H, only) {
       // Copies of less than half a megabyte are not tried on a larger picture: a brush whose texture moves with the tip needs one for
       // each stamp and natural media one for each 128 pixels, and nothing tells when such a small one fails.
       failing.start(kind, at, { rest, least: kind === 'copy' ? Math.min(W * H, 2 ** 17) : 100 });
-      try { step(d); } catch (caught) { error = caught; }
+      try { if (kind === 'copy') show(d); step(d); } catch (caught) { error = caught; }
       if (!failing.stop()) break;
       count++;
       if (holdsDead(d)) note('a canvas without memory became part of the document');
@@ -339,6 +348,14 @@ async function verifyFailures(page, check) {
   const saves = await page.evaluate(trySaving);
   check('a save, export or recovery copy without enough memory is refused, never written with pixels missing', saves.wrong.length === 0 && Object.values(saves.runs).every(Boolean), saves);
 
+  const worker = await page.evaluate(async () => {
+    const { bitmapSurface, imageSurface, makeOffscreen } = await import('/src/surface-diff.js'), bitmap = await createImageBitmap(new ImageData(20, 20));
+    return Object.entries({ canvas: () => makeOffscreen(20, 20), bitmap: () => bitmapSurface(bitmap).read(0, 0, 20, 20), image: () => imageSurface(new ImageData(20, 20)).read(0, 0, 20, 20) }).map(([name, make]) => {
+      failing.start('canvas', 1); let message = ''; try { make(); } catch (error) { message = error.message; } failing.stop(); return [name, message];
+    });
+  });
+  check('what a worker draws on is refused when it has no memory', worker.every(([, message]) => /not enough memory/.test(message)), worker);
+
   // The check must leave the pixel it uses as it was, for every color a canvas can hold, whatever the state of its context.
   const kept = await page.evaluate(async () => {
     const { assertCanvasMemory } = await import('/src/canvas-memory.js');
@@ -369,7 +386,8 @@ async function verifyFailures(page, check) {
   });
   const area = await page.locator('#overlay').boundingBox(), at = (x, y) => [area.x + x / 300 * area.width, area.y + y / 200 * area.height];
   const drag = async () => { await page.mouse.move(...at(60, 60)); await page.mouse.down(); const down = await page.evaluate(() => document.querySelector('#overlay').hasPointerCapture(1)); await page.mouse.move(...at(120, 90), { steps: 4 }); await page.mouse.up(); await page.mouse.move(...at(200, 150), { steps: 3 }); await page.waitForTimeout(60); return { captured: down, ...await page.evaluate(() => { failing.stop(); return shown(); }) }; };
-  const refuse = (tool, select = false) => page.evaluate(([name, selected]) => { document.querySelector('#toast').hidden = true; paintApp.state.tool = name; if (selected) { paintApp.doc.selectRect(150, 100, 50, 50); } failing.start('canvas', 1, { rest: true, least: 1000 }); }, [tool, select]);
+  // With a selection only a tile of the stroke is large enough to fail, so the selection is put down first.
+  const refuse = (tool, select = false) => page.evaluate(([name, selected]) => { document.querySelector('#toast').hidden = true; paintApp.state.tool = name; if (selected) { paintApp.doc.selectRect(150, 100, 50, 50); } failing.start('canvas', 1, { rest: true, least: selected ? 2e5 : 1000 }); }, [tool, select]);
   const told = /^There is not enough memory/;
   await refuse('brush'); const refused = await drag();
   check('a refused stroke leaves the drawing, undo and saved state alone and says why', refused.red === editor.red && refused.undo === editor.undo && !refused.dirty && !refused.busy && told.test(refused.toast), { editor, refused });

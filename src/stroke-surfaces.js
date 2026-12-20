@@ -135,8 +135,6 @@ export function createTiles(picture, { fill = null, check = false, options = sur
     each,
     /** Take over a box of a canvas that shows the picture from (left, top). */
     take(canvas, box, left = 0, top = 0) {
-      // It can still have to draw what the tiles hold now, and then a write to them takes memory for a copy.
-      if (options) settle({ context: canvas.getContext('2d') }, options);
       each(box, true, (tile, x, y, across, down) => {
         const { context } = tile;
         context.clearRect(x - tile.x, y - tile.y, across, down);

@@ -17,6 +17,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Drawing after a flip, rotation or skew lands where the pointer is.
 - Selection frames and handles, the magic wand outline, the lasso line, symmetry lines, rulers, the pixel grid and the handles of shapes stay sharp when the picture is zoomed in.
 - When there is not enough memory for an edit or a save, SJ Paint says so and leaves the drawing, selection and undo history as they were. A jump of several steps in History stops at the last step that fits. Before, cancelling a stroke could empty the layer.
+- Canceling Pixel scale while a selection floats leaves the selection, the picture and the undo history as they were.
 
 ## [0.29.2] - Included in 0.30.0
 
