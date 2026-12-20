@@ -54,14 +54,14 @@ export function createPendingShape(type, start, end, options = {}) {
 }
 
 /** Paint into the caller's context; controls use constant CSS-pixel dimensions, placed with `pen` from mark-pen.js. */
-export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1, pen = loosePen(zoomFactor(zoom)) } = {}) {
+export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1, pen = loosePen(zoomFactor(zoom)), display = false } = {}) {
   const box = bounds(shape), [cx, cy] = box.center;
   ctx.save();
   try {
     ctx.translate(cx, cy);
     ctx.rotate(shape.angle);
     ctx.translate(-cx, -cy);
-    if(pixels)drawShape(ctx, shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false });
+    if(pixels)drawShape(ctx, shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false, display });
     if (!handles) return;
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';

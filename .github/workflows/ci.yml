@@ -61,8 +61,6 @@ jobs:
       - run: npm run test:files
       - run: npm run test:store
       - run: npm run test:display
-        env:
-          SJ_PAINT_TEST_DISPLAY_METRICS: '1'
       - run: npm run test:verification
       - run: npm run test:formats
       - name: AI process, setup and model-free protocol contracts

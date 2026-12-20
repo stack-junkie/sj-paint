@@ -1,5 +1,6 @@
 // What a stroke keeps beside the picture: the old pixels where it painted and its own paint, both in tiles, so the cost and
 // the memory of a stroke follow the area it paints and not the size of the picture. Boxes are whole { left, top, right, bottom }.
+import { haveMemory, memoryError } from './canvas-memory.js';
 import { overlap, unionBox } from './math.js';
 
 /** A picture with more pixels than this is too much to send to the graphics card whole. */
@@ -15,6 +16,10 @@ export const isLarge = ({ width, height }) => width * height > LARGE_PIXELS || M
  */
 export const surfaceOptions = picture => isLarge(picture) ? { willReadFrequently: true } : undefined;
 
+/**
+ * A surface the size of `canvas`, as { canvas, context, checked }. One in main memory has its memory when this returns. For one
+ * on the graphics card that takes milliseconds to find out, so that is left to checkSurfaces().
+ */
 export function makeSurface(canvas, contextOptions) {
   const surface = typeof OffscreenCanvas !== 'undefined'
     ? new OffscreenCanvas(canvas.width, canvas.height)
@@ -23,8 +28,22 @@ export function makeSurface(canvas, contextOptions) {
   surface.height = canvas.height;
   const context = surface.getContext('2d', contextOptions);
   if (!context) throw new Error('A 2D canvas context is required to paint.');
-  return { canvas: surface, context };
+  const made = { canvas: surface, context, checked: false };
+  if (contextOptions?.willReadFrequently) refuse([made], { blank: true });
+  return made;
 }
+/**
+ * Throws when one of these surfaces has no memory, so that what was drawn on it is not there. Each is checked once, because a
+ * surface keeps the memory it has. They share the wait for the graphics card, so it is best to check many at once. `blank` is
+ * for surfaces with a transparent last pixel and takes half as long.
+ */
+export function checkSurfaces(surfaces, options) {
+  const fresh = surfaces.filter(surface => !surface.checked);
+  if (fresh.length && !haveMemory(fresh.map(({ canvas }) => canvas), options)) throw memoryError();
+  for (const surface of fresh) surface.checked = true;
+}
+/** The same, and free them all when one is refused. */
+function refuse(surfaces, options) { try { checkSurfaces(surfaces, options); } catch (error) { surfaces.forEach(freeSurface); throw error; } }
 /** How far from its dabs a stroke of this size draws. Marks can stick out a little, and Chromium smooths a line close to the edge of a clip in another way. */
 export const reachPast = (size, { a, b, c, d }) => 8 + Math.ceil(size * Math.sqrt(Math.abs(a * d - b * c)) * .25);
 // Canvases that moveToCard() has moved. They stay there.
@@ -51,12 +70,15 @@ export function resetState(context) {
 }
 
 // Chromium only copies a canvas when the copy is used. Until then the next write to that canvas first copies all of it.
-const sinks = new Map();
-/** Use a surface that a picture was just drawn on, so that writing to the picture costs nothing extra. */
-export function settle({ canvas }, options) {
-  const kind = Boolean(options);
-  if (!sinks.has(kind)) sinks.set(kind, makeSurface({ width: 1, height: 1 }, options));
-  sinks.get(kind).context.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
+let sink;
+/**
+ * Use a surface that a picture was just drawn on, so that writing to the picture costs nothing extra. A read does that at once,
+ * but on the graphics card it takes milliseconds. `options` are those of the surface.
+ */
+export function settle({ canvas, context }, options) {
+  if (options) { context.getImageData(0, 0, 1, 1); return; }
+  sink ??= makeSurface({ width: 1, height: 1 });
+  sink.context.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
 }
 
 // A multiple of the tile of media-surface.js, so that a chunk of a texture map lies in one tile.
@@ -65,22 +87,33 @@ const SIDE = 512;
 export const SPARE = 1;
 /**
  * A surface the size of `picture` that only exists where something is on it. With `fill(tile)` every tile starts with the
- * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture.
+ * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture. `check` says that the
+ * picture is about to lose those pixels, so a tile without memory for them is refused.
  */
-export function createTiles(picture, { fill = null, options = surfaceOptions(picture) } = {}) {
+export function createTiles(picture, { fill = null, check = false, options = surfaceOptions(picture) } = {}) {
   const { width, height, ownerDocument } = picture, columns = Math.ceil(width / SIDE), tiles = new Map();
+  /** Add the tiles that are missing at these places, all of them or none. */
+  function add(places) {
+    const made = [];
+    try {
+      for (const [key, x, y] of places) {
+        const tile = { x, y, across: Math.min(SIDE, width - x), down: Math.min(SIDE, height - y), ...makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options) };
+        made.push([key, tile]); fill?.(tile);
+      }
+      if (check) checkSurfaces(made.map(([, tile]) => tile), { blank: true });
+    } catch (error) { for (const [, tile] of made) freeSurface(tile); throw error; }
+    for (const [key, tile] of made) tiles.set(key, tile);
+  }
   /** Call `visit(tile, x, y, width, height)` for the part of a box in each tile, in pixels of the picture. `make` adds the tiles that are missing. */
   function each(box, make, visit) {
     const left = Math.max(0, box.left), top = Math.max(0, box.top), right = Math.min(width, box.right), bottom = Math.min(height, box.bottom);
     if (left >= right) return;
-    for (let y = top - top % SIDE; y < bottom; y += SIDE) for (let x = left - left % SIDE; x < right; x += SIDE) {
-      const key = y / SIDE * columns + x / SIDE;
-      let tile = tiles.get(key);
-      if (!tile) {
-        if (!make) continue;
-        tile = { x, y, across: Math.min(SIDE, width - x), down: Math.min(SIDE, height - y), ...makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options) };
-        fill?.(tile); tiles.set(key, tile);
-      }
+    const places = [];
+    for (let y = top - top % SIDE; y < bottom; y += SIDE) for (let x = left - left % SIDE; x < right; x += SIDE) places.push([y / SIDE * columns + x / SIDE, x, y]);
+    if (make) { const missing = places.filter(([key]) => !tiles.has(key)); if (missing.length) add(missing); }
+    for (const [key, x, y] of places) {
+      const tile = tiles.get(key);
+      if (!tile) continue;
       const from = Math.max(left, x), down = Math.max(top, y);
       visit(tile, from, down, Math.min(right, x + SIDE) - from, Math.min(bottom, y + SIDE) - down);
     }
@@ -89,6 +122,8 @@ export function createTiles(picture, { fill = null, options = surfaceOptions(pic
     each,
     /** Take over a box of a canvas that shows the picture from (left, top). */
     take(canvas, box, left = 0, top = 0) {
+      // It can still have to draw what the tiles hold now, and then a write to them takes memory for a copy.
+      if (options) settle({ context: canvas.getContext('2d') }, options);
       each(box, true, (tile, x, y, across, down) => {
         const { context } = tile;
         context.clearRect(x - tile.x, y - tile.y, across, down);
@@ -100,6 +135,7 @@ export function createTiles(picture, { fill = null, options = surfaceOptions(pic
       each(box, Boolean(fill), (tile, x, y, across, down) => context.drawImage(tile.canvas, x - tile.x, y - tile.y, across, down, x + dx, y + dy, across, down));
     },
     all: () => tiles.values(),
+    surfaces: () => [...tiles.values()],
     release() { for (const tile of tiles.values()) freeSurface(tile); tiles.clear(); },
   };
 }
@@ -108,14 +144,17 @@ export function createTiles(picture, { fill = null, options = surfaceOptions(pic
  * The pixels a canvas had before an edit, saved just before each is first written to. Whoever writes to the canvas calls
  * keep() first with a box around what it is about to change. Everywhere else the canvas still has its old pixels itself.
  * `still` is for strokes that work on the bytes of a picture. They leave it in main memory if it is there, because a faint
- * color can read back one step off from the graphics card.
+ * color can read back one step off from the graphics card. Pixels that do not fit in memory are refused before the canvas can
+ * lose them, except on one that is only shown (`display`).
  */
-export function createKeptPixels(canvas, { still = false } = {}) {
+export function createKeptPixels(canvas, { still = false, display = false } = {}) {
   const { width, height } = canvas, options = still && !onCard.has(canvas) ? { willReadFrequently: true } : surfaceOptions(canvas), live = canvas.getContext('2d');
-  const tiles = createTiles(canvas, { options, fill: tile => {
+  const tiles = createTiles(canvas, { options, check: !display, fill: tile => {
     const { context, x, y, across, down } = tile;
     if (!options) moveToCard(canvas);
-    context.drawImage(canvas, x, y, across, down, 0, 0, across, down); settle(tile, options);
+    context.drawImage(canvas, x, y, across, down, 0, 0, across, down);
+    // The check that comes after this does it otherwise.
+    if (display || tile.checked) settle(tile, options);
   } });
   // The area that was read last. Its pixels are old, so they stay right, and the end of an edit reads them twice.
   let last;
@@ -125,7 +164,7 @@ export function createKeptPixels(canvas, { still = false } = {}) {
       context.clearRect(x - left, y - top, across, down); context.drawImage(kept, 0, 0, across, down, x - left, y - top, across, down);
     }
   }
-  /** A new surface with the old pixels of a box, which may reach past the edges of the canvas. */
+  /** A new surface with the old pixels of a box, which may reach past the edges of the canvas. Whoever needs more than a look at it checks it. */
   function picture({ left, top, right, bottom }) {
     const surface = makeSurface({ width: right - left, height: bottom - top, ownerDocument: canvas.ownerDocument }, options);
     surface.context.drawImage(canvas, -left, -top); cover(surface.context, left, top);
@@ -134,9 +173,8 @@ export function createKeptPixels(canvas, { still = false } = {}) {
   function readOld(x, y, across, down) {
     for (const tile of tiles.all()) if (x >= tile.x && y >= tile.y && x + across <= tile.x + tile.across && y + down <= tile.y + tile.down) return tile.context.getImageData(x - tile.x, y - tile.y, across, down);
     if (![...tiles.all()].some(tile => overlap({ left: x, top: y, right: x + across, bottom: y + down }, { left: tile.x, top: tile.y, right: tile.x + tile.across, bottom: tile.y + tile.down }))) return live.getImageData(x, y, across, down);
-    const surface = picture({ left: x, top: y, right: x + across, bottom: y + down }), data = surface.context.getImageData(0, 0, across, down);
-    freeSurface(surface);
-    return data;
+    const surface = picture({ left: x, top: y, right: x + across, bottom: y + down });
+    try { checkSurfaces([surface]); return surface.context.getImageData(0, 0, across, down); } finally { freeSurface(surface); }
   }
   return {
     canvas, width, height, cover, picture, put: tiles.put,
@@ -166,12 +204,15 @@ export function createKeptPixels(canvas, { still = false } = {}) {
  * drawn on a smaller one comes out slightly different. The paint is therefore drawn on `ctx`, a surface the size of the
  * picture, and taken off again right away. `kept` has the old pixels of that surface when it is the picture itself.
  * With `apart` it is drawn on a surface of its own that only reaches around the box. That is for paint put down at whole pixels,
- * which comes out the same anywhere.
+ * which comes out the same anywhere. The paint is checked by whoever ends the stroke, with `surfaces()`, unless the canvas is
+ * only shown (`display`).
  */
-export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.canvas), apart = false } = {}) {
+export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.canvas), apart = false, display = false } = {}) {
   const { canvas } = ctx, tiles = createTiles(canvas, { options });
   // What the surface showed where paint is drawn on it, or with `apart` the surface itself.
   let under;
+  // Smaller ones that had paint on them and are not checked yet.
+  const outgrown = [];
   return {
     /**
      * Add to the paint around a box with `draw(context, x, y)`, and up to `reach` pixels past it. The context shows the picture
@@ -183,7 +224,11 @@ export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.can
       const around = { left, top, right, bottom }, width = right - left, height = bottom - top;
       if (!(under?.canvas.width >= width && under.canvas.height >= height)) {
         const size = { width: Math.max(width, under?.canvas.width ?? 0), height: Math.max(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
-        freeSurface(under); under = makeSurface(size, options);
+        const larger = makeSurface(size, options);
+        // The picture is cleared for a moment while this has its pixels. Once there is memory for them, it stays.
+        if (!apart && !display) refuse([larger], { blank: true });
+        if (under && !under.checked && !display) outgrown.push(under); else freeSurface(under);
+        under = larger;
       }
       const surface = apart ? under.context : ctx, x = apart ? left : 0, y = apart ? top : 0;
       const paintOn = () => {
@@ -202,6 +247,6 @@ export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.can
       } finally { ctx.restore(); }
     },
     put: tiles.put,
-    release() { tiles.release(); freeSurface(under); under = undefined; },
+    surfaces: () => [...tiles.all(), ...outgrown, ...under ? [under] : []],
   };
 }

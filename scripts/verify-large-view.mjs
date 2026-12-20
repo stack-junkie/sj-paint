@@ -100,6 +100,23 @@ export async function verifyLargeView(page, check) {
       await page.setViewportSize(viewport); await frames();
     }
 
+    // The same window on a screen of another scale. Only the scale changes, so nothing scrolls and no size in CSS pixels changes.
+    const session = await page.context().newCDPSession(page);
+    // A scale of 0 keeps the window size and takes the scale from the screen itself. An emulated scale does not reach media queries.
+    await session.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 0, mobile: false });
+    const { screenInfos: [{ id: screenId }] } = await session.send('Emulation.getScreenInfos');
+    const density = async value => { await session.send('Emulation.updateScreen', { screenId, devicePixelRatio: value }); await page.waitForFunction(value => devicePixelRatio === value, value); await frames(); };
+    const part = () => page.evaluate(() => { const { width, height, style } = document.querySelector('#canvas'); return [width, height, parseFloat(style.left) || 0, parseFloat(style.top) || 0]; });
+    try {
+      await zoomTo('fit'); const coarse = await part();
+      await density(2); const fine = await part();
+      check('Large picture: a finer screen gets a finer picture without a scroll', fine[1] === coarse[1] * 2, { coarse, fine });
+      await density(1); const back = await part(); check('Large picture: the first screen gets its own picture back', back[1] === coarse[1], { coarse, back });
+      await zoomTo('100%'); await scroll(903, 0); await frames();
+      await density(1.25); const aligned = await part();
+      check('Large picture: the canvas starts on a whole pixel of the new screen', aligned[2] > 0 && Math.abs(aligned[2] * 1.25 - Math.round(aligned[2] * 1.25)) < .01, aligned);
+    } finally { await density(1); await session.send('Emulation.clearDeviceMetricsOverride'); await session.detach(); await page.setViewportSize(viewport); await frames(); }
+
     // Position: a click paints the pixel under the pointer, and the picker reads it, after scrolling.
     await zoomTo('400%'); await scroll(40000, 3000); await frames(); await tool('pencil', 1);
     const [cx, cy] = await at(.5, .5);

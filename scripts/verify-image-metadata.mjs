@@ -95,16 +95,20 @@ test('file boundaries report actual bytes only after successful saves and retain
     const pngCanvas = { width: 3, height: 2, toBlob: done => done(new Blob([fixtures.png], { type: 'image/png' })) };
     let result = await saveImageFile(pngCanvas, 'png', 'drawing', { resolution: expected });
     assert.equal(result.encodedBytes, saved.bytes.length); approximately(readImageResolution(Uint8Array.from(saved.bytes)), expected);
-    result = await saveProjectFile({ ...project, resolution: expected });
+    result = await saveProjectFile(JSON.stringify({ ...project, resolution: expected }));
     assert.equal(result.encodedBytes, Buffer.byteLength(saved.text)); assert.deepEqual(JSON.parse(saved.text).resolution, expected);
     const doc = { width: 2, height: 1, background: null, resolution: expected, layers: [{ name: 'A', visible: true, opacity: 1, canvas }],
       layerShown: layer => layer.visible, layerOpacity: layer => layer.opacity, layerCanvas: layer => layer.canvas };
     result = await savePaintFile(doc); assert.equal(result.encodedBytes, saved.bytes.length); assert.deepEqual((await readPaint(saved.bytes)).resolution, expected);
     canceled = true;
-    assert.equal(await saveImageFile(pngCanvas), null); assert.equal(await saveProjectFile(project), null); assert.equal(await savePaintFile(doc), null);
+    assert.equal(await saveImageFile(pngCanvas), null); assert.equal(await saveProjectFile(serialized), null); assert.equal(await savePaintFile(doc), null);
     globalThis.createImageBitmap = async () => ({ width: 3, height: 2, close() {} });
-    globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) };
+    globalThis.ImageData = class { constructor(width, height) { this.data = new Uint8ClampedArray(width * height * 4); } };
+    let pixel = new ImageData(1, 1);
+    const context = { drawImage() {}, getContextAttributes: () => ({ willReadFrequently: true }),
+      getImageData: () => ({ data: pixel.data.slice() }), putImageData: ({ data }) => { pixel = { data: data.slice() }; } };
+    globalThis.document = { createElement: () => ({ getContext: () => context }) };
     const opened = await readImageFile(new File([fixtures.png], 'fixture.png'));
     assert.equal(opened.encodedBytes, fixtures.png.length); approximately(opened.resolution, expected);
-  } finally { globalThis.window = previousWindow; globalThis.document = previousDocument; globalThis.createImageBitmap = previousBitmap; }
+  } finally { globalThis.window = previousWindow; globalThis.document = previousDocument; globalThis.createImageBitmap = previousBitmap; delete globalThis.ImageData; }
 });

@@ -1,5 +1,6 @@
 // Gradient: drag from the first color to the second across the active layer.
-import { makeSurface } from './stroke-surfaces.js';
+import { strokeSteps } from './brushes.js';
+import { checkSurfaces, makeSurface } from './stroke-surfaces.js';
 
 export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mirror', 'Reflected']];
 
@@ -18,10 +19,10 @@ function fillGradient(ctx, [sx, sy], [x, y], { width, height }, { from = '#00000
  * the pointer is down, then end(). Each move repaints from the pixels the drag started with.
  */
 export function createGradientStroke(ctx, options = {}) {
-  let start, base, ended = false;
+  let start, base;
   function move(x, y) {
-    if (ended || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (!start) { start = [x, y]; base = makeSurface(ctx.canvas); base.context.drawImage(ctx.canvas, 0, 0); return; }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!start) { start = [x, y]; base = makeSurface(ctx.canvas); base.context.drawImage(ctx.canvas, 0, 0); checkSurfaces([base]); return; }
     const { width, height } = ctx.canvas;
     ctx.save();
     try {
@@ -30,8 +31,7 @@ export function createGradientStroke(ctx, options = {}) {
       fillGradient(ctx, start, [x, y], ctx.canvas, options);
     } finally { ctx.restore(); }
   }
-  function end() { ended = true; if (base) base.canvas.width = base.canvas.height = 0; base = undefined; }
-  return { move, end };
+  return strokeSteps({ move, end() {}, release: () => [base] });
 }
 
 /** The same drag on a picture that is too large to repaint on every move. It leaves the picture alone, and `draft` is the fill so far, to show and to accept. */

@@ -1,11 +1,12 @@
 // Encodes a file off the main thread. Each picture arrives as an ImageBitmap taken when the save was asked for.
 import { runSaveJob } from './save-job.js';
+import { makeOffscreen } from './surface-diff.js';
 
 self.onmessage = async ({ data: { job, bitmaps } }) => {
   try {
     const bytes = await runSaveJob(job, { picture: index => bitmaps[index], pixels: index => {
       const bitmap = bitmaps[index]; bitmaps[index] = null;
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d', { willReadFrequently: true });
+      const canvas = makeOffscreen(bitmap.width, bitmap.height), context = canvas.getContext('2d');
       context.drawImage(bitmap, 0, 0); bitmap.close();
       const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
       canvas.width = canvas.height = 0;

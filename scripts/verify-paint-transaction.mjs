@@ -276,8 +276,8 @@ export async function verifyPaintTransaction(page, check) {
     const faults = {
       // The surface a brush collects its dabs on refuses to draw.
       move: () => { const proto = OffscreenCanvasRenderingContext2D.prototype, names = ['fill', 'fillRect', 'drawImage'], kept = names.map(name => proto[name]); for (const name of names) proto[name] = () => { throw new Error('Injected failure'); }; window.__repair = () => names.forEach((name, i) => { proto[name] = kept[i]; }); },
-      // The layer refuses the finished dabs after the old picture has been put back.
-      flush: () => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'), draw = c.drawImage; let calls = 0; c.drawImage = function (...args) { if (++calls > 1) throw new Error('Injected failure'); return draw.apply(this, args); }; window.__repair = () => { delete c.drawImage; }; },
+      // The layer refuses the finished dabs once, after the old picture has been put back.
+      flush: () => { const c = paintApp.doc.activeLayer.canvas.getContext('2d'), draw = c.drawImage; let calls = 0; c.drawImage = function (...args) { if (++calls === 2) throw new Error('Injected failure'); return draw.apply(this, args); }; window.__repair = () => { delete c.drawImage; }; },
     };
     for (const tool of ['sj-brush', 'pencil', 'watercolor']) for (const stage of ['start', 'move', 'flush', 'end', 'snap']) {
       await page.evaluate(tool => { paintApp.state.tool = tool; }, tool); await frame();

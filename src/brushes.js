@@ -1,5 +1,5 @@
 import { clamp } from './math.js';
-import { createKeptPixels, createSheet, reachPast, resetState } from './stroke-surfaces.js';
+import { checkSurfaces, createKeptPixels, createSheet, freeSurface, reachPast, resetState } from './stroke-surfaces.js';
 
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
@@ -37,6 +37,81 @@ export function randomSource(seed) {
   };
 }
 
+/**
+ * Free the surfaces of a stroke at once. Throws when one had no memory, because the picture is missing pixels then and the
+ * edit must be cancelled. Waiting for the graphics card takes milliseconds, so this is done at the end of a stroke, and not
+ * at all for one that is only shown on screen (`display`). `artwork` is what the stroke used from an `artworkCache`.
+ */
+export function finishSurfaces(surfaces, { display = false } = {}, artwork = null) {
+  const used = surfaces.filter(surface => surface?.canvas.width);
+  try {
+    if (display) return;
+    if (artwork) artwork.check(used); else checkSurfaces(used);
+  } finally { used.forEach(freeSurface); }
+}
+/**
+ * The { move, flush, end } of a stroke, from functions that do the work. `release` lets go of the scratch surfaces and returns
+ * them. They are freed at the end, and as soon as something fails. After that the stroke does nothing more.
+ */
+export function strokeSteps({ move, flush, end, release, artwork }, options) {
+  let open = true;
+  const step = (work, last = false) => (...values) => {
+    if (!open) return;
+    let done = false;
+    try { work(...values); done = true; }
+    finally { if (last || !done) { open = false; if (!done) artwork?.drop(); finishSurfaces(release(), done ? options : { display: true }, artwork); } }
+  };
+  return { move: step(move), end: step(end, true), ...(flush && { flush: step(flush) }) };
+}
+
+const ARTWORK_PIXELS = 16e6;
+/**
+ * Artwork that is drawn once and stamped by this stroke and later ones, up to `most` pixels and `count` pieces. The piece that
+ * was not used for longest goes first. `get` takes the `usedArtwork` of a stroke, and `make`, which returns { canvas, ... },
+ * with the artwork it was drawn from as `from`.
+ */
+export function artworkCache({ most = ARTWORK_PIXELS, count = Infinity } = {}) {
+  const kept = new Map(); let pixels = 0;
+  const drop = (key, piece) => { if (kept.get(key) === piece) { kept.delete(key); pixels -= piece.pixels; } };
+  return {
+    get(key, used, make) {
+      let piece = kept.get(key);
+      if (piece) kept.delete(key);
+      else {
+        piece = make(); piece.pixels = piece.canvas.width * piece.canvas.height; piece.drop = () => drop(key, piece);
+        pixels += piece.pixels;
+      }
+      kept.set(key, piece);
+      for (const [old, other] of kept) { if (old === key || pixels <= most && kept.size <= count) break; drop(old, other); }
+      used?.add(piece);
+      return piece;
+    },
+  };
+}
+/**
+ * The kept artwork a stroke has used that is not known to have memory. Checking one piece takes as long as checking many, so that
+ * happens at the end. What a stroke that was only shown has made is checked by the first stroke on the drawing that uses it.
+ */
+export function usedArtwork() {
+  let unchecked = new Set(), pixels = 0;
+  return {
+    add(piece) {
+      if (piece.checked || unchecked.has(piece)) return;
+      if (piece.from) this.add(piece.from);
+      unchecked.add(piece); pixels += piece.pixels;
+      // The stroke keeps these from being freed, so there is a limit.
+      if (pixels > ARTWORK_PIXELS) this.check();
+    },
+    /** Throws when a piece or one of `surfaces` has no memory. None of the artwork is used again then. */
+    check(surfaces = []) {
+      try { checkSurfaces([...surfaces, ...unchecked]); } catch (error) { this.drop(); throw error; }
+      for (const piece of unchecked) piece.from = null;
+      unchecked = new Set(); pixels = 0;
+    },
+    /** Do not use the unchecked artwork again. */
+    drop() { for (const piece of unchecked) piece.drop(); unchecked = new Set(); pixels = 0; },
+  };
+}
 function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
   context.beginPath();
   context.ellipse(x, y, radiusX, radiusY, angle, 0, TAU);
@@ -71,11 +146,10 @@ export function createStroke(ctx, tool, options = {}) {
   let lastDab;
   let distanceToDab = spacing;
   let dirty;
-  let ended = false;
 
   function initialize() {
-    kept = options.kept ?? createKeptPixels(ctx.canvas);
-    paint = createSheet(ctx, { kept });
+    kept = options.kept ?? createKeptPixels(ctx.canvas, options);
+    paint = createSheet(ctx, { kept, display: options.display });
   }
 
   function markDirty(x, y, radius) {
@@ -210,7 +284,7 @@ export function createStroke(ctx, tool, options = {}) {
   }
 
   function move(x, y, pressure = 0.5) {
-    if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
     const point = { x, y, pressure: clamp(finite(pressure, 0.5), 0, 1) };
     if (!previous) {
       initialize();
@@ -236,18 +310,13 @@ export function createStroke(ctx, tool, options = {}) {
     if (!options.batch) composite();
   }
 
+  // The surfaces go as soon as the pointer is released. Whoever passed the kept pixels still needs them.
   function end() {
-    if (ended) return;
-    ended = true;
     if (previous && lastDab && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > spacing * 0.25) {
       dab(previous.x, previous.y, previous.pressure, lastDab.angle);
     }
     composite();
-    // Free the surfaces as soon as the pointer is released. Whoever passed the kept pixels still needs them.
-    if (!options.kept) kept?.release();
-    paint?.release();
-    kept = paint = undefined;
   }
 
-  return { move, end, flush: composite };
+  return strokeSteps({ move, end, flush: composite, release() { if (!options.kept) kept?.release(); return paint?.surfaces() ?? []; } }, options);
 }

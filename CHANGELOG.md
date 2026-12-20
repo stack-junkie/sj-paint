@@ -5,7 +5,7 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 ## [0.30.0] - Unreleased
 
 - Very large pictures can be pasted, opened and saved. A picture can have up to 268 million pixels, such as 16384 x 16384, and up to 65535 pixels on a side. How much all layers may hold together depends on the computer's memory.
-- Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB.
+- Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB. Saving or opening a larger project is refused with a message.
 - Saving a picture that is too long for JPEG, WebP or PSD shows a message. Before, part of a JPEG or WebP could be cut off without one.
 - Select all, deselect, undo, dropping a paste and layer changes are faster on large pictures, because only the layer that changes is copied.
 - The newest edit can always be undone and every undo can be redone, also when they are larger than the undo memory.
@@ -16,6 +16,11 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - A recovery copy asked for while another is being written starts as soon as that one ends.
 - Drawing after a flip, rotation or skew lands where the pointer is.
 - Selection frames and handles, the magic wand outline, the lasso line, symmetry lines, rulers, the pixel grid and the handles of shapes stay sharp when the picture is zoomed in.
+- When there is not enough memory for an edit or a save, SJ Paint says so and leaves the drawing, selection and undo history as they were. A jump of several steps in History stops at the last step that fits. Before, cancelling a stroke could empty the layer.
+
+## [0.29.2] - Included in 0.30.0
+
+- The default canvas size in Image properties appears at once on Windows. Reading the screen size took several seconds the first time.
 
 ## [0.29.1] - Included in 0.30.0
 

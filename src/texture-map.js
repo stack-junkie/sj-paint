@@ -554,6 +554,7 @@ export function createTextureMap({ width, height }, brush, { radius, copies, bas
     for (const layer of chunk.layers) if (layer) readLayer(chunk, layer, x, y, count, strength);
     blendRow(chunk, x - chunk.x, y - chunk.y, count, gone);
   }
-  function release() { surface?.release(); surface = undefined; chunks.length = changed.length = 0; kept.clear(); }
+  /** Let go of everything. Returns the surfaces it used, which the caller then frees. */
+  function release() { const used = surface?.surfaces() ?? []; surface = undefined; chunks.length = changed.length = 0; kept.clear(); return used; }
   return { sweep, finish, clear, update, removeFrom, removedFrom, read, paintIn, passNow, release };
 }

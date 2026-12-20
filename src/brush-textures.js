@@ -1,4 +1,5 @@
 // Brush textures. A texture is a field over unbounded coordinates in pixels, so it never repeats as a tile does.
+import { artworkCache } from './brushes.js';
 import { makeSurface } from './stroke-surfaces.js';
 import { clamp, smooth } from './math.js';
 import { hash } from './value-noise.js';
@@ -355,12 +356,10 @@ export function paperReader(kind, scale, angle) {
 
 /** How many different squares a stamp can get, so that stamps next to each other do not show the same gaps. */
 export const TILE_PLACES = 4;
-const tiles = new Map(), TILE_PIXELS = 24e6;
+const tiles = artworkCache({ most: 24e6, count: 48 });
 /** A square of texture around one stamp, for textures that move with the tip. Its opaque pixels are removed from the stamp. `options` are those of the surface with the stamp. */
-export function textureTile(kind, strength, side, scale, place = 0, options = undefined) {
-  const key = `${kind}:${strength}:${side}:${scale}:${place}:${Boolean(options)}`;
-  let tile = tiles.get(key);
-  if (!tile) {
+export function textureTile(kind, strength, side, scale, place, options, artwork) {
+  return tiles.get(`${kind}:${strength}:${side}:${scale}:${place}:${Boolean(options)}`, artwork, () => {
     const texture = textureFor(kind, scale), { canvas, context } = makeSurface({ width: side, height: side, ownerDocument: globalThis.document }, options), image = context.createImageData(side, side), { u, v, share, removed } = batch;
     share.fill(strength);
     for (let start = 0; start < side * side; start += BATCH) {
@@ -370,9 +369,6 @@ export function textureTile(kind, strength, side, scale, place = 0, options = un
       for (let i = 0; i < count; i++) image.data[(start + i) * 4 + 3] = removed[i] * 255 + .5;
     }
     context.putImageData(image, 0, 0);
-    let kept = side * side; for (const { width } of tiles.values()) kept += width * width;
-    for (const [old, { width }] of tiles) { if (tiles.size < 48 && kept <= TILE_PIXELS) break; tiles.delete(old); kept -= width * width; }
-    tiles.set(key, tile = canvas);
-  }
-  return tile;
+    return { canvas };
+  }).canvas;
 }

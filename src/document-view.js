@@ -1,4 +1,4 @@
-import { createCanvas } from './engine.js';
+import { createDisplayCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
 import { unionBox } from './math.js';
 import { exactPen, loosePen } from './mark-pen.js';
@@ -97,7 +97,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     picture.clearRect(x, y, width, height);
     if (width * height > part.width * part.height / 2) { picture.drawImage(surface, x, y, width, height, x, y, width, height); return; }
     // All of a surface in main memory goes to the graphics card, so a small part goes there as a surface of its own.
-    const piece = createCanvas(width, height);
+    const piece = createDisplayCanvas(width, height);
     piece.getContext('2d').drawImage(surface, -x, -y); picture.drawImage(piece, x, y);
     piece.width = piece.height = 0;
   }
@@ -120,8 +120,8 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
         right: Math.min(doc.width, Math.ceil((x + width) / scale)), bottom: Math.min(doc.height, Math.ceil((y + height) / scale)) };
     },
     /**
-     * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area.
-     * Returns what must be drawn again because of that or of a scroll during a drag: 'all', only the 'marks', or null.
+     * Size the stage for the document and the zoom, and move the canvases when they no longer fill the visible area or fit the scale of
+     * the screen. Returns what must be drawn again because of that or of a scroll during a drag: 'all', only the 'marks', or null.
      */
     place() {
       Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
@@ -129,7 +129,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose(1, density);
       fine = zoom() * density > 1;
       const moved = placeMarks(...(fine ? choose(Infinity, density) : [next, visible]), density);
-      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale}`;
+      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale} ${visible ? density : ''}`;
       seen = visible;
       if (key === placed && (!visible || covers(part, visible))) return visible && drag?.view && !covers(drag.view, visible) ? 'all' : moved ? 'marks' : null;
       placed = key; part = next; endDrag(); shown = rested = null;
@@ -137,7 +137,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       resize(canvas, part);
       Object.assign(canvas.style, { left: `${part.x * unit}px`, top: `${part.y * unit}px`, width: `${part.width * unit}px`, height: `${part.height * unit}px` });
       if (!visible) surface = null;
-      else if (surface?.width !== part.width || surface?.height !== part.height) surface = createCanvas(part.width, part.height);
+      else if (surface?.width !== part.width || surface?.height !== part.height) surface = createDisplayCanvas(part.width, part.height);
       return 'all';
     },
     /**

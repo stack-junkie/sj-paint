@@ -9,7 +9,8 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, BLEND_MODES } from './engine.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, BLEND_MODES } from './engine.js';
+import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
 import { runSearch } from './search-progress.js';
 import { createDocumentView } from './document-view.js';
 import { isLarge } from './stroke-surfaces.js';
@@ -140,8 +141,10 @@ function applyTheme(){document.documentElement.dataset.theme=state.theme==='syst
 systemDark.addEventListener('change',applyTheme);applyTheme();
 
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-function report(error){console.error(error);toast(error.message||String(error));}
+function report(error){console.error(error);toast(errorMessage(error));}
 function safe(fn){return async(...args)=>{try{return await fn(...args);}catch(e){report(e);}};}
+// Text and shapes are also finished by listeners that are not wrapped in safe(). A limit that refuses them there is shown too.
+window.addEventListener('error',({error})=>{if(error instanceof RangeError)toast(errorMessage(error));});
 // A held stroke that reports its regions repaints only those, and a draft only where it was and is. Anything else that changes repaints everything.
 let stale=false,drafted=false,painted=null,shownTitle=null;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{
@@ -175,8 +178,10 @@ function render({draftOnly=false}={}){
 function drawView({draftOnly=false}={}){
   if(draftOnly&&painted)documentView.draw({region:painted});
   painted=null;
-  const draft=openDraft();
-  documentView.draw({layerPreview:draft&&{layerId:doc.activeLayerId,...draft},draftOnly});
+  // A draft there is no memory for must not keep the picture from being drawn.
+  const tried=work=>{try{return work();}catch(error){console.error(error);return null;}};
+  const draft=tried(openDraft);
+  documentView.draw({layerPreview:draft&&{layerId:doc.activeLayerId,box:draft.box,paint:c=>tried(()=>draft.paint(c))},draftOnly});
   documentView.drawOverlay(paintOverlay);
 }
 /** Draw what came into view after a scroll or a resize. Returns true when that was the picture too. */
@@ -239,7 +244,7 @@ function renderThumbnail(c,l){
   thumbnailEdits.set(c,edit);
   // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card,
   // where the picture needs it only when the layer is drawn there without a mask.
-  const reduced=documentView.partial||l.mask?createCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
+  const reduced=documentView.partial||l.mask?createDisplayCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
   cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,...box);
   if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
   if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
@@ -398,6 +403,9 @@ function cancelPointerInteraction() {
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
 viewport.addEventListener('scroll',()=>{if(documentView.follows)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
+// The scale of the screen changes when the window moves to another screen, or in the display settings. Each query sees one change.
+function watchScreenScale(){matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change',()=>{schedule();watchScreenScale();},{once:true});}
+watchScreenScale();
 // The size is known after layout, so what came into view is drawn at once and not in the next frame.
 new ResizeObserver(()=>{$('#brush-preview').hidden=true;showMoved();renderEraserCursor();renderBrushCursor();}).observe(viewport);
 // A display with another scale has other screen pixels to draw marks in.
@@ -430,10 +438,7 @@ const beginPointer=safe(async e=>{
   if(!doc.activeLayer.visible&&!['select','lasso','zoom','picker'].includes(state.tool)){toast('Show the active layer before drawing.');return;}
   if(curve){curve.controls.push(p);if(curve.controls.length===2)finishPending();else draftChanged();return;}
   if(doc.maskEditing&&(['fill','line-fill','text','gradient'].includes(state.tool)||SHAPES.includes(state.tool))){toast('Mask editing works with the brushes, pencil, pixel pen and eraser. Turn off Edit mask to use this tool.');return;}
-  if(state.tool==='polygon'){if(!polygon.length){doc.deselect();beginDraft('Polygon');}polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
-  if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
-  if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
-  if(state.tool==='picker'){const picked=doc.colorAt(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))));state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
+  // These put a selection down themselves, in the same step as their edit.
   if(state.tool==='wand'){await search('Magic wand',doc.selectByColorSteps(p[0],p[1],{tolerance:Math.round(state.tolerance*2.55),contiguous:state.wandContiguous,sampleAll:state.wandAllLayers,mode:e.ctrlKey?'subtract':e.shiftKey?'add':state.wandMode}));return;}
   if(state.tool==='line-fill'){
     const x=Math.floor(p[0]),y=Math.floor(p[1]);if(x<0||y<0||x>=doc.width||y>=doc.height){doc.deselect();return;}
@@ -441,6 +446,14 @@ const beginPointer=safe(async e=>{
     await search('Line art fill',lineFillSteps(doc,x,y,[...ink,alpha],{onlyActive:!state.fillAllLayers,tolerance:Math.round(state.tolerance*2.55),gap:state.fillGap,expand:state.fillExpand}));return;
   }
   if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
+  // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
+  orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
+});
+function pressCanvas(e,p,secondary){
+  if(state.tool==='polygon'){if(!polygon.length){doc.deselect();beginDraft('Polygon');}polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
+  if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
+  if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
+  if(state.tool==='picker'){const picked=doc.colorAt(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))));state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
   if(['select','lasso'].includes(state.tool)){
     doc.setSelectionTransparency(state.transparentSelection,state.secondary);
     if(doc.selection){const hit=e.currentTarget===selectionRotation?{kind:'rotate'}:doc.hitSelection(p,{zoom:state.zoom});if(hit){if(doc.beginSelectionTransform(hit,p))drag={kind:'selection-transform',hit};return;}doc.deselect();}
@@ -451,10 +464,11 @@ const beginPointer=safe(async e=>{
   else{
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
-    orCancel(()=>{stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);});drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
+    // The first mark is made at once. If there is no memory for it, the selection that was put down comes back.
+    stroke=makeStroke(secondary);stroke.move(...p,pressure(e),e.timeStamp);stroke.flush?.();drag={kind:'stroke',secondary,points:[p],anchor:[e.clientX,e.clientY]};armSnap();
   }
   draftChanged();
-});
+}
 overlay.addEventListener('pointerdown',beginPointer);
 selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
@@ -496,11 +510,13 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
-  if(d.kind==='stroke'){clearTimeout(snapTimer);orCancel(()=>{if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft)acceptDraft(draft,()=>{});else doc.commit();});}
+  orCancel(()=>{
+  if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft)acceptDraft(draft,()=>{});else doc.commit();}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
   if(d.kind==='selection-transform')doc.commit();
+  });
   // What changed the picture has said so.
   drag=null;draftChanged();
 }));
@@ -518,10 +534,10 @@ function beginDraft(name){draftKept=doc.beginStroke(name,{still:true});}
 /** The shape or text that is not on the layer yet, as `paint(context)` and the `box` around its pixels, null when that is not known. `accepting` leaves out the side of a polygon that follows the pointer. */
 function openDraft({accepting=false}={}){
   if(stroke?.draft)return stroke.draft;
-  const options=shapeOptions();
+  const options={...shapeOptions(),display:!accepting};
   const bent=shapePreview&&state.tool==='curve'?createCurve(shapePreview.slice(0,2),shapePreview.slice(2),{constrain:options.constrain}):curve;
   if(bent)return {box:curveBox(bent,options),paint:c=>paintCurve(c,bent,options)};
-  const shape=pendingShape;if(shape)return {box:pendingShapeBox(shape),paint:c=>paintPendingShape(c,shape)};
+  const shape=pendingShape;if(shape)return {box:pendingShapeBox(shape),paint:c=>paintPendingShape(c,shape,{display:!accepting})};
   const points=!accepting&&polygon.length&&drag?.hover?[...polygon,drag.hover]:polygon;
   if(polygon.length&&points.length<2)return null;
   const drawn=polygon.length?[points.length<3?'line':'polygon',...points[0],...points.at(-1),{...options,constrain:false,points:points.map(([x,y])=>({x,y}))}]:shapePreview&&[state.tool,...shapePreview,options];
@@ -621,7 +637,11 @@ document.addEventListener('pointercancel',()=>{textPointerFocus=null;},true);
 function commitText(){
   if(!textEditor)return;
   if(!textEditor.el.value.trim()){disposeText();doc.cancel();return;}
-  acceptDraft(openDraft({accepting:true}),disposeText);draftChanged();
+  // A refused edit is taken back, but the text stays open.
+  if(textEditor.refused){beginDraft('Text');textEditor.refused=false;}
+  const draft=openDraft({accepting:true});
+  try{acceptDraft(draft,()=>{});}catch(error){doc.cancel();textEditor.refused=true;throw error;}
+  disposeText();draftChanged();
 }
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
@@ -779,6 +799,8 @@ async function placeCanvas(image){
   if(!scale){toast('This picture has no room left for a pasted image.');return;}
   if(scale<1){
     const width=Math.max(1,Math.floor(image.width*scale)),height=Math.max(1,Math.floor(image.height*scale)),target=doc.captureEditTarget();
+    // The document only gets the smaller copy, so it cannot check this one.
+    if(typeof image.getContext==='function')assertCanvasMemory(image);
     const answer=await dialog('Paste',`<p>This image is ${image.width} × ${image.height} pixels, which is more than this picture can hold.</p><p>Paste it at ${width} × ${height} pixels instead?</p>`,'Paste smaller');
     if(!answer)return;
     if(!doc.matchesEditTarget(target)){toast('Paste canceled because the drawing changed.');return;}
@@ -1332,7 +1354,7 @@ function showMenu(name,anchor){
   if(name==='sj-brushes')brushLibrary.open();
   if(name==='brushes')for(const preview of m.querySelectorAll('.brush-preview')){
     const tool=preview.parentElement.dataset.command.slice(5),context=preview.getContext('2d');
-    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`});
+    const sample=createStroke(context,tool,{color:getComputedStyle(m).color,size:8,opacity:1,seed:`preview:${tool}`,display:true});
     for(let x=8;x<=112;x+=2)sample.move(x,20+8*Math.sin(x/25),1);sample.end();
   }
   if(name==='outline'||name==='fillStyle')for(const preview of m.querySelectorAll('button:not(.sj-outline) .shape-style-preview')){
@@ -1565,9 +1587,9 @@ window.paintDesktop?.onCloseRequested?.(async requestId=>{
       allow=doc.matchesEditTarget(approved)&&!pendingDrawing();
       if(allow)leaveAuthorization=approved;
     }else allow=false;
-  } catch(error){toast(error.message||String(error));}
+  } catch(error){toast(errorMessage(error));}
   try {await window.paintDesktop.finishClose({requestId,allow});}
-  catch(error){leaveAuthorization=null;toast(error.message||String(error));}
+  catch(error){leaveAuthorization=null;toast(errorMessage(error));}
 });
 viewport.addEventListener('dragover',e=>{
   e.preventDefault();
@@ -1577,12 +1599,12 @@ viewport.addEventListener('dragover',e=>{
 });
 viewport.addEventListener('dragleave',()=>viewport.classList.remove('drop-target'));
 viewport.addEventListener('drop',safe(async e=>{e.preventDefault();viewport.classList.remove('drop-target');const f=e.dataTransfer.files[0];if(f)await withFileOperation(()=>openDocument(()=>isProjectFile(f.name)?readProjectFile(f):readImageFile(f)));}));
-const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(error.message)});
+const canvasResize=bindCanvasResize({doc,stage,viewport,zoom:()=>state.zoom,canStart:()=>activePointerId===null,prepare:()=>{commitText();finishPending();overlay.focus({preventScroll:true});},changed,reportError:error=>toast(errorMessage(error))});
 const renderDimensions=bindDimensions({
   doc,element:$('#dimensions'),applyIcon:icon('check',14),
   canStart:()=>activePointerId===null&&!canvasResize.candidate,
   prepare:()=>{commitText();finishPending();},
-  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(error.message),
+  focusCanvas:()=>overlay.focus({preventScroll:true}),reportError:error=>toast(errorMessage(error)),
 });
 $('#pixel-perfect').addEventListener('change',e=>{state.pixelPerfect=e.target.checked;});
 $('#sj-stabilizer').addEventListener('input',e=>{state.sjStabilizer=Number(e.target.value)||0;});$('#sj-symmetry').addEventListener('change',e=>{state.sjSymmetry=e.target.value;changed();});$('#fill-gap').addEventListener('change',e=>{state.fillGap=Math.max(0,Math.min(40,Math.round(Number(e.target.value)||0)));e.target.value=state.fillGap;});$('#fill-expand').addEventListener('change',e=>{state.fillExpand=Math.max(0,Math.min(20,Math.round(Number(e.target.value)||0)));e.target.value=state.fillExpand;});$('#fill-all-layers').addEventListener('change',e=>{state.fillAllLayers=e.target.checked;});$('#gradient-type').addEventListener('change',e=>{state.gradientType=e.target.value;});$('#gradient-fade').addEventListener('change',e=>{state.gradientFade=e.target.checked;});$('#wand-contiguous').addEventListener('change',e=>{state.wandContiguous=e.target.checked;});$('#wand-all-layers').addEventListener('change',e=>{state.wandAllLayers=e.target.checked;});

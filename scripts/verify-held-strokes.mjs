@@ -66,14 +66,23 @@ export async function verifyHeldStrokes(page, check) {
   });
   check('a stroke across tiles undoes, redoes and cancels exactly, whatever joins its edit', exact.length === 0, exact);
 
-  const refused = await page.evaluate(async () => {
-    const { PaintDocument } = await import('/src/engine.js'), { error } = console, d = new PaintDocument(60, 40), c = d.activeLayer.canvas.getContext('2d');
-    d.begin('Ink'); c.fillStyle = '#c03070'; c.fillRect(5, 5, 30, 20); d.commit(); const start = d.activeLayer.canvas.toDataURL();
-    const kept = d.beginStroke('Stroke'); kept.keep({ left: 0, top: 0, right: 60, bottom: 40 }); c.clearRect(0, 0, 60, 40);
-    c.drawImage = () => { throw new Error('Injected failure'); }; console.error = () => {}; try { d.cancel(); } finally { console.error = error; }
-    return { open: Boolean(d._transaction), same: d.activeLayer.canvas.toDataURL() === start };
+  // A stroke is cancelled when there is no memory left, so that must not need any.
+  const spared = await page.evaluate(async () => {
+    const { PaintDocument } = await import('/src/engine.js'), { OffscreenCanvas: Offscreen } = window, create = document.createElement, wrong = [];
+    for (const kind of ['plain', 'alpha lock', 'over a selection', 'on a mask']) {
+      const d = new PaintDocument(1200, 700); d.begin('Ink'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#c03070b0'; c.fillRect(5, 5, 900, 600); d.commit();
+      if (kind === 'alpha lock') d.setLayer(d.activeLayerId, { lockAlpha: true });
+      if (kind === 'on a mask') { d.addLayerMask(); d.maskEditing = true; }
+      if (kind === 'over a selection') { d.selectRect(300, 200, 500, 300); d.translateSelection(40, 30); }
+      const look = () => [d.activeLayer.canvas, d.paintCanvas, d.selection?.canvas].map(canvas => canvas?.toDataURL()).join(), start = look(), kept = d.beginStroke('Stroke'), ink = d.paintCanvas.getContext('2d');
+      for (const left of [0, 450, 900]) { kept.keep({ left, top: 0, right: left + 300, bottom: 700 }); ink.clearRect(left, 0, 300, 700); }
+      let made = 0; window.OffscreenCanvas = class { constructor() { made++; throw new RangeError('No memory'); } }; document.createElement = function (name) { if (name === 'canvas') { made++; throw new RangeError('No memory'); } return create.apply(this, arguments); };
+      try { d.cancel(); } catch { wrong.push(`${kind}: threw`); } finally { window.OffscreenCanvas = Offscreen; delete document.createElement; }
+      if (made || d._transaction || look() !== start) wrong.push(`${kind}: ${made} surfaces`);
+    }
+    return wrong;
   });
-  check('cancel gives the old pixels back even when the layer itself refuses them', !refused.open && refused.same, refused);
+  check('cancel gives the old pixels back without a new surface', spared.length === 0, spared);
 
   // A locked layer shows a held stroke through its old pixels, which are put together from the kept ones.
   const locked = await page.evaluate(async () => {

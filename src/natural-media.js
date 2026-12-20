@@ -1,5 +1,5 @@
 // Natural media: brushes that simulate paint, water, particles, warping and light instead of stamping a tip.
-import { randomSource, sjStrokeOptions } from './brushes.js';
+import { randomSource, sjStrokeOptions, strokeSteps } from './brushes.js';
 import { approach, catchUp, clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 import { createMediaSurface } from './media-surface.js';
@@ -90,7 +90,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   const map = settings => brush.grain && changesPlace(brush.texture, brush.textureLock) ? texture = createTextureMap(ctx.canvas, brush, { radius: size * brush.tipSize / 200, copies: matrices, base: transform, seed, ...settings }) : null;
   const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
-  let surface, painters, previous, heading, waiting = [], last, ended = false, travel = 0, untilStep = 0, pace = 0;
+  let surface, painters, previous, heading, waiting = [], last, travel = 0, untilStep = 0, pace = 0;
 
   function follow(direction, moved) {
     let turn = atan2(sin(direction - heading), cos(direction - heading));
@@ -118,7 +118,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   const flush = () => { if (surface) texture?.update(surface.touch); surface?.flush(medium.shade, options.onPaint); };
 
   function move(x, y, pressure = .5, time) {
-    if (ended || !Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;
     const point = { x, y, pressure: clamp(Number.isFinite(pressure) ? pressure : .5, 0, 1), time };
     if (!previous) {
       surface = createMediaSurface(ctx, medium.fields, options.kept); painters = copies.map(copy => medium.begin(surface, copy));
@@ -139,8 +139,6 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     if (!options.batch) flush();
   }
   function end() {
-    if (ended) return;
-    ended = true;
     if (!surface) return;
     if (waiting) {
       // A brush that only touches the picture still leaves a short mark.
@@ -148,7 +146,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     }
     if (hypot(previous.x - last.x, previous.y - last.y) > .25) place({ ...last, x: previous.x, y: previous.y, pressure: previous.pressure, direction: atan2(previous.y - last.y, previous.x - last.x), travel });
     for (const painter of painters) painter.lift?.(last);
-    texture?.finish(); flush(); surface.release(); texture?.release(); surface = painters = undefined;
+    texture?.finish(); flush();
   }
-  return { move, end, flush };
+  return strokeSteps({ move, end, flush, release: () => [surface?.release(), ...(texture?.release() ?? [])] }, options);
 }

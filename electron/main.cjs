@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { createFileSaver } = require('./save-file.cjs');
+const { readBounded, size } = require('./read-file.cjs');
 const { createRecoveryStore } = require('./recovery-store.cjs');
 const { createRecentFiles } = require('./recent-files.cjs');
 const { FileTargets } = require('./file-targets.cjs');
@@ -22,13 +23,9 @@ const updateCheck = createUpdateCheck({ fetch: (...args) => fetch(...args), curr
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
-// These match PAINT_LIMITS.maxFileBytes and maxEncodedProjectBytes in src/engine.js. A test checks that they do.
 // Image files, .paint files and exports share the file limit; a project's JSON text and a recovery copy have the project limit.
-const MAX_FILE_BYTES = 1024 ** 3;
-const MAX_PROJECT_BYTES = 500 * 1024 * 1024;
 // SVG and palette exports are plain text and keep a smaller limit of their own.
-const MAX_TEXT_BYTES = 64 * 1024 * 1024;
-const size = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(2)} GiB` : `${+(bytes / 1024 ** 2).toFixed(2)} MiB`;
+const { maxFileBytes: MAX_FILE_BYTES, maxProjectBytes: MAX_PROJECT_BYTES, maxTextBytes: MAX_TEXT_BYTES } = PROJECT.limits;
 const recovery = createRecoveryStore(app.getPath('userData'), MAX_PROJECT_BYTES);
 // Setup programs for in-app updates live in their own folder under the app's data, never in Downloads.
 const updateInstaller = createUpdateInstaller({
@@ -81,24 +78,6 @@ async function withDialog(callback) {
   if (dialogBusy) throw new Error('Finish the current dialog first.');
   dialogBusy = true;
   try { return await callback(); } finally { dialogBusy = false; }
-}
-
-async function readBounded(filePath) {
-  const file = await fs.open(filePath, 'r');
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) throw new Error(`Choose a regular file of at most ${size(MAX_FILE_BYTES)}.`);
-    // Never pooled, so the buffer's own memory holds the file and nothing else.
-    const bytes = Buffer.allocUnsafeSlow(stat.size);
-    let total = 0;
-    while (total < bytes.length) {
-      const result = await file.read(bytes, total, bytes.length - total, total);
-      if (!result.bytesRead) break;
-      total += result.bytesRead;
-    }
-    if (total !== stat.size || (await file.read(Buffer.alloc(1), 0, 1, stat.size)).bytesRead) throw new Error('The file changed while being opened. Try again.');
-    return bytes;
-  } finally { await file.close(); }
 }
 
 async function openedFile(filePath, owner, { remember = false } = {}) {
@@ -378,7 +357,6 @@ function createWindow() {
     updateInstaller.windowClosed();
     updateDownload?.abort();
     void fontCatalog.cancel();
-    void displayMetrics.cancel();
     void localAi.releaseOwned();
     fileTargets.clear(); closeRequest = null; mainWindow = null;
   });
@@ -410,9 +388,9 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 let queryExitCancellation = null;
 app.on('before-quit', event => {
-  if (!fontCatalog.active && !displayMetrics.active) return;
+  if (!fontCatalog.active) return;
   event.preventDefault();
-  if (!queryExitCancellation) queryExitCancellation = Promise.all([fontCatalog.cancel(), displayMetrics.cancel()]).then(() => {
+  if (!queryExitCancellation) queryExitCancellation = fontCatalog.cancel().then(() => {
     queryExitCancellation = null;
     setImmediate(() => app.quit());
   });

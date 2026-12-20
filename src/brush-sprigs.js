@@ -1,5 +1,5 @@
 // Sprig brushes: small drawn pieces that grow a plant, a flock or a chain along a stroke.
-import { randomSource } from './brushes.js';
+import { randomSource, artworkCache } from './brushes.js';
 import { makeSurface } from './stroke-surfaces.js';
 import { clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
@@ -885,29 +885,27 @@ function extent(kind, variant) {
 
 // A sprig takes hundreds of paths, so each one is drawn once and stamped from then on. `look.surface` are the context options
 // of the canvas it is stamped on.
-const sprites = new Map(), SPRITE_PIXELS = 16e6;
-let spritePixels = 0;
+const sprites = artworkCache();
 function sprite(kind, variant, radius, look) {
-  const key = [kind, variant, radius, look.lit, look.hue, look.pale, look.colors, Boolean(look.surface)].join('|'), found = sprites.get(key);
-  if (found) { sprites.delete(key); sprites.set(key, found); return found; }
+  const key = [kind, variant, radius, look.lit, look.hue, look.pale, look.colors, Boolean(look.surface)].join('|');
+  return sprites.get(key, look.artwork, () => drawSprite(kind, variant, radius, look));
+}
+function drawSprite(kind, variant, radius, look) {
   const { draw } = SPRIGS[kind], [left, top, right, bottom] = extent(kind, variant), width = Math.ceil((right - left) * radius) + 4, height = Math.ceil((bottom - top) * radius) + 4;
-  const { canvas, context } = makeSurface({ width, height }, look.surface);
-  if (look.pale) {
+  const { canvas, context } = makeSurface({ width, height }, look.surface), from = look.pale ? sprite(kind, variant, radius, { ...look, pale: 0 }) : null;
+  if (from) {
     // A wash over the finished artwork, so the same drawing serves every step of paleness.
-    context.drawImage(sprite(kind, variant, radius, { ...look, pale: 0 }).canvas, 0, 0);
+    context.drawImage(from.canvas, 0, 0);
     const share = look.pale / PALE_STEPS, fill = (operation, style) => { context.globalCompositeOperation = operation; context.fillStyle = style; context.fillRect(0, 0, width, height); };
     fill('overlay', `rgb(255 255 255 / ${0.55 * share})`); fill('source-over', `rgb(247 249 244 / ${0.42 * share})`);
-    context.globalCompositeOperation = 'destination-in'; context.drawImage(sprite(kind, variant, radius, { ...look, pale: 0 }).canvas, 0, 0);
+    context.globalCompositeOperation = 'destination-in'; context.drawImage(from.canvas, 0, 0);
   } else {
     // Shape and color draw from separate sources, so a sprig keeps its shape in every tone.
     const random = randomSource(`${kind}:${variant}`), colors = randomSource(`${kind}:${variant}:${look.lit}`);
     context.translate(2 - left * radius, 2 - top * radius); context.scale(radius, radius);
     draw(artist(context, inks(look.color, { ...look, random: colors }), random, radius), variant);
   }
-  const made = { canvas, left: left * radius - 2, top: top * radius - 2, pixels: width * height };
-  sprites.set(key, made); spritePixels += made.pixels;
-  for (const [old, { pixels }] of sprites) { if (spritePixels <= SPRITE_PIXELS || old === key) break; sprites.delete(old); spritePixels -= pixels; }
-  return made;
+  return { canvas, from, left: left * radius - 2, top: top * radius - 2 };
 }
 
 /** How a sprig lies on the stroke. An upright one is mirrored where the stroke runs left. `lean` is the cosine of the heading where that starts. */
@@ -962,8 +960,8 @@ const START = 0.2, PALE_STEPS = 4, FILLER = 0.45;
  * sprigs are settled into the paint layer and cost nothing more. `length` is the distance a sprig takes to grow, or 0, and
  * `surface` the context options of the canvas they are drawn on.
  */
-export function createSprigs({ length, color, palette, scale: deviceScale, surface }) {
-  const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { color, surface, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
+export function createSprigs({ length, color, palette, scale: deviceScale, surface, artwork }) {
+  const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { color, surface, artwork, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
   const trackInks = new Map();
   let growing = [], settled = [], recent = [], last, shown, count = 0, mains = 0, aimed = false, alone = false;
   /** The share of its full size a sprig has this far from an end of the stroke. */

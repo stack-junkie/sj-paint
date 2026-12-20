@@ -1,3 +1,4 @@
+import { errorMessage } from './canvas-memory.js';
 import { renderEffect } from './effect-render.js';
 import { createCanvas } from './engine.js';
 import { isLarge } from './stroke-surfaces.js';
@@ -188,7 +189,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     worker?.terminate();
     worker = null;
     working(false);
-    status.textContent = error.message || 'The filter could not finish. Try a smaller selection.';
+    status.textContent = errorMessage(error);
   }
   const finish = form.onsubmit;
   form.onsubmit = async event => {
