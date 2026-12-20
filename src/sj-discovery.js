@@ -3,7 +3,7 @@ import { SJ_TOOLS } from './sj-tools.js';
 const aliases = {
   'black-white': 'grayscale greyscale desaturate', 'reduce-colors': 'palette quantize dither',
   'temperature': 'white balance warmth tint', 'brightness': 'lighten darken',
-  'color-to-alpha': 'transparent remove background key', 'noise': 'grain',
+  'color-to-alpha': 'transparent remove background key', 'line-art': 'scan sketch pencil ink drawing paper transparent trace lineart', 'noise': 'grain',
   'blur': 'soften', 'pixelate': 'mosaic', 'edges': 'outline contours',
   'history': 'undo redo', 'crunch-recorder': 'microphone record sound',
   'sj-customize': 'pin shortcuts quick bar favorites toolbar', 'wand': 'selection',
