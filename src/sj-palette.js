@@ -293,26 +293,29 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     if (next && (!next.name || (next.name !== previous?.name && names.includes(next.name))))
       throw Error('Choose a unique palette name.');
     busy = true;
+    let written;
     try {
-      await db.write(next, previous?.name);
-      if (restoring) undo.pop();
-      else undo.push({ next: previous, previous: next });
-      while (undo.length > 1 && undo.reduce((n, step) => n + slots(step.next?.rows || []), 0) > undoSwatches) undo.shift();
-      names = await db.names();
-      current = next || (names.length ? await db.read(names[0]) : empty());
-      failed = null;
-      find('#pal-error').replaceChildren();
-      if (!current.name) stopPicking();
-      reset(focus);
-      show();
-      if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      written = await db.write(next, previous?.name);
     } catch (error) {
       failed = () => change(next, previous, restoring, focus);
       find('#pal-error').innerHTML = esc(errorText(error)) + ' ' + button('retry', 'Retry');
       show();
+      return;
     } finally {
       busy = false;
     }
+    // Nothing after the write waits, so Retry always starts from before the change.
+    names = written.names;
+    current = written.palette || empty();
+    if (restoring) undo.pop();
+    else undo.push({ next: previous, previous: next });
+    while (undo.length > 1 && undo.reduce((n, step) => n + slots(step.next?.rows || []), 0) > undoSwatches) undo.shift();
+    failed = null;
+    find('#pal-error').replaceChildren();
+    if (!current.name) stopPicking();
+    reset(focus);
+    show();
+    if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   const unique = text => {
     const stem = (text || 'Palette').slice(0, 86);
