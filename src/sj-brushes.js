@@ -1,6 +1,6 @@
 // SJ brushes: a stamp engine driven by settings, its preset library, custom brushes and a stabilizer.
 import { randomSource, finishSurfaces, sjStrokeOptions, strokeSteps, usedArtwork } from './brushes.js';
-import { SPARE, createKeptPixels, createSheet, createTiles, makeSurface, reachPast, resetState, settle, surfaceOptions } from './stroke-surfaces.js';
+import { SPARE, createKeptPixels, createSheet, createTiles, makeSurface, reachPast, resetState, settle, surfaceOptions, tooMany } from './stroke-surfaces.js';
 import { approach, clamp, overlap, unionBox } from './math.js';
 import { hexToRgb, toHex } from './hex-color.js';
 import { createMovedStamps } from './moved-stamps.js';
@@ -332,8 +332,6 @@ function paletteSampler(rows) {
   };
 }
 
-/** How many pixels of outgrown surfaces a stroke holds until it checks and frees them. */
-const OUTGROWN_PIXELS = 16e6;
 /**
  * Paint a stroke with an SJ brush, or erase with it when its color is 'transparent'. Same contract as createStroke in brushes.js: dabs go to a
  * separate paint layer so `opacity` applies once, and the caller calls end(). `time` is optional
@@ -360,7 +358,7 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
   /** Replace a small surface by a larger one. Whether the small one had memory is checked with others, because each check takes time. */
   function renew(old, width, height, contextOptions) {
     if (old) outgrown.push(old);
-    if (options.display || outgrown.reduce((sum, { canvas }) => sum + canvas.width * canvas.height, 0) > OUTGROWN_PIXELS) finishSurfaces(outgrown.splice(0), options);
+    if (options.display || tooMany(outgrown)) finishSurfaces(outgrown.splice(0), options);
     return makeSurface({ width, height, ownerDocument }, contextOptions);
   }
   // Accelerated rasterization can give reflected subpixel splatters different coverage.

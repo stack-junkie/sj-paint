@@ -44,6 +44,8 @@ export function checkSurfaces(surfaces, options) {
 }
 /** The same, and free them all when one is refused. */
 function refuse(surfaces, options) { try { checkSurfaces(surfaces, options); } catch (error) { surfaces.forEach(freeSurface); throw error; } }
+/** Whether the surfaces a stroke has outgrown take so much memory that they have to be checked and freed before it ends. */
+export const tooMany = surfaces => surfaces.reduce((sum, { canvas }) => sum + canvas.width * canvas.height, 0) > 16e6;
 /** How far from its dabs a stroke of this size draws. Marks can stick out a little, and Chromium smooths a line close to the edge of a clip in another way. */
 export const reachPast = (size, { a, b, c, d }) => 8 + Math.ceil(size * Math.sqrt(Math.abs(a * d - b * c)) * .25);
 // Canvases that moveToCard() has moved. They stay there.
@@ -257,12 +259,15 @@ export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.can
       const left = Math.max(0, box.left - reach), top = Math.max(0, box.top - reach), right = Math.min(canvas.width, box.right + reach), bottom = Math.min(canvas.height, box.bottom + reach);
       const around = { left, top, right, bottom }, width = right - left, height = bottom - top;
       if (!(under?.canvas.width >= width && under.canvas.height >= height)) {
-        const size = { width: Math.max(width, under?.canvas.width ?? 0), height: Math.max(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
+        // A box that grew once often goes on growing, so the next surface has room for that.
+        const roomy = (length, had) => had >= length ? had : had ? Math.ceil(length / 512) * 512 : length;
+        const size = { width: roomy(width, under?.canvas.width ?? 0), height: roomy(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
         const larger = makeSurface(size, options);
         // The picture is cleared for a moment while this has its pixels. Once there is memory for them, it stays.
         if (!apart && !display) refuse([larger], { blank: true });
         if (under && !under.checked && !display) outgrown.push(under); else freeSurface(under);
         under = larger;
+        if (tooMany(outgrown)) { const old = outgrown.splice(0); refuse(old); old.forEach(freeSurface); }
       }
       const surface = apart ? under.context : ctx, x = apart ? left : 0, y = apart ? top : 0;
       const paintOn = () => {

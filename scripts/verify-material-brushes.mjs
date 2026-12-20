@@ -218,4 +218,15 @@ async function everyBrush(page, check) {
   });
   check('the library has the brushes of every new ability', found.ids.length === 21, found.ids);
   for (const [name, text] of Object.entries({ events: 'look the same for 5 pointer moves or hundreds', batch: 'paint the same pixels with one picture update per frame', round: 'keep their settings when saved', erase: 'erase with a transparent color when they can, and say when they cannot', mirror: 'paint matching mirrored copies', tap: 'leave a mark from a single touch', far: 'leave the picture alone when they pass outside it', again: 'can be taken back and painted again from the start', alpha: 'are fainter at a lower opacity' })) check(`material brushes ${text}`, !found.wrong[name].length, found.wrong[name]);
+  // The end taper redraws the last part of the stroke as one piece, and that part is long here.
+  const most = await page.evaluate(async () => {
+    const { createSjStroke } = await import('/src/sj-brushes.js'), Plain = window.OffscreenCanvas, made = [], canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 1000;
+    window.OffscreenCanvas = class extends Plain { constructor(...size) { super(...size); made.push(this); } };
+    try {
+      const stroke = createSjStroke(canvas.getContext('2d'), { spacing: 5, endTaper: 20, grain: 50, texture: 'stone', textureLock: 'tip' }, { color: '#c02080', size: 100, seed: 5, batch: true }); let most = 0;
+      for (let i = 0; i < 300; i++) { stroke.move(60 + i * 4.9, 60 + i * 2.9, .5, i * 10); stroke.flush(); most = Math.max(most, made.reduce((sum, { width, height }) => sum + width * height, 0)); }
+      stroke.end(); return { most: Math.round(most / 1.6e6), left: made.reduce((sum, { width, height }) => sum + width * height, 0) };
+    } finally { window.OffscreenCanvas = Plain; }
+  });
+  check('a long end taper with a texture that moves with the tip holds no pile of surfaces, and frees all but the texture', most.most <= 24 && most.left < 4e5, most);
 }
