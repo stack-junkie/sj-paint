@@ -42,6 +42,8 @@ npm run build
 
 `npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
 
+`npm test` stops at the first failure. `npm run test:parts` runs the same helpers on a page each, two at a time, and lists every one that fails. A part that fails is run a second time, and the list says when it passed then. The closing checks in `scripts/verify.mjs` itself run only in `npm test`.
+
 Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files. To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
 
 To check that a change to the document engine leaves every edit as it was, run `node scripts/compare-edits.mjs <commit>`. It makes the same random edits with the code of that commit and with the working tree, and compares pixels, history, undo, redo and the saved state. Add `--background` to draw whole-picture edits on a worker.
