@@ -97,7 +97,7 @@ export async function verifySjGradient(page, check) {
     });
     check('a large gradient on a layer with Lock alpha shows only where the layer has paint, also while it is worked out', locked.open && locked.seen.length > 0 && locked.empty === 0 && /^2\d\d,0,\d+,255 255,255,255,255$/.test(locked.after) && locked.seen.every(look => look.endsWith(' 255,255,255,255')), locked);
   } finally {
-    await page.evaluate(async initial => { await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
+    await page.evaluate(async initial => { delete document.querySelector('#overlay').setPointerCapture; delete window.largeGradient; delete window.dragLarge; await paintApp.doc.load(initial.project); Object.assign(paintApp.state, initial.state); paintApp.setZoom(initial.state.zoom); }, initial);
     if (initial.state.tool === 'brush') { await page.locator('[data-menu="brushes"]').click(); await page.locator('[data-command="tool:brush"]').click(); }
     await frame();
   }
