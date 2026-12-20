@@ -13,6 +13,9 @@ export async function verifySjSnapHold(page, check) {
     for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) { sum = (sum * 31 + data[i] + data[i + 1] * 3 + data[i + 2] * 7 + data[i + 3] * 11) | 0; if (data[i + 3] > 40) { painted++; box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); } }
     return { box, painted, sum, steps: d.history.index, open: Boolean(d._transaction) };
   });
+  // The graphics card can round a value of a see-through brush up one time and down the next.
+  const keep = () => page.evaluate(() => { const d = paintApp.doc; window.__kept = d.paintCanvas.getContext('2d').getImageData(0, 0, d.width, d.height).data; });
+  const asKept = () => page.evaluate(() => { const d = paintApp.doc; return d.paintCanvas.getContext('2d').getImageData(0, 0, d.width, d.height).data.every((value, i) => Math.abs(value - window.__kept[i]) <= 1); });
   const corners = [[200, 150], [400, 158], [396, 270], [204, 262], [201, 152]];
   /** Draw a wobbly line or box and leave the button down. */
   const draw = async (at, points = corners) => {
@@ -75,10 +78,10 @@ export async function verifySjSnapHold(page, check) {
 
     // The pencil and the brushes of Paint follow the hand too. Grainy ones keep their grain, so going back gives the same pixels.
     for (const [tool, size] of [['pencil', 4], ['crayon', 14], ['watercolor', 20]]) {
-      await start({ tool, size }); await draw(at); await frame(); const rough = await look(); const clean = await changed(rough);
-      await at.to(150, 122); const larger = await changed(clean); await at.to(201, 152); const back = await changed(larger); await page.mouse.up(); await frame(); const done = await look();
+      await start({ tool, size }); await draw(at); await frame(); const rough = await look(); const clean = await changed(rough); await keep();
+      await at.to(150, 122); const larger = await changed(clean); await at.to(201, 152); const back = await changed(larger), returned = await asKept(); await page.mouse.up(); await frame(); const done = await look(), ended = await asKept();
       await page.keyboard.press('Control+z'); await frame(); const undone = await look();
-      check(`a held box of the ${tool} snaps, resizes and undoes as one step`, clean.sum !== rough.sum && larger.box[0] < clean.box[0] - 30 && back.sum === clean.sum && done.sum === clean.sum && done.steps === rough.steps + 1 && undone.painted === 0, { rough, clean, larger, back, done, undone });
+      check(`a held box of the ${tool} snaps, resizes and undoes as one step`, clean.sum !== rough.sum && larger.box[0] < clean.box[0] - 30 && returned && ended && done.steps === rough.steps + 1 && undone.painted === 0, { rough, clean, larger, back, returned, done, ended, undone });
       await draw(at); await snapped(); await page.keyboard.press('Escape'); await frame(); const gone = await look(); await page.mouse.up(); await frame();
       check(`Escape takes a held box of the ${tool} back`, gone.painted === 0 && !gone.open && gone.steps === undone.steps, { gone });
     }
@@ -130,7 +133,7 @@ export async function verifySjSnapHold(page, check) {
     await at.to(170, 130); const rested = await changed(quick);
     const waits = []; for (let i = 1; i <= 8; i++) { await at.to(170 - i * 8, 130 - i * 4); await frame(); waits.push({ sum: (await look()).sum, marked: await marked() }); }
     const caught = { sum: (await changed(rested)).sum, marked: await marked() }; await page.evaluate(() => window.__quick()); await page.mouse.up(); await frame();
-    check('a slow brush shows an outline while the hand moves and paints the shape when it rests', waits.some(({ sum, marked }) => sum === rested.sum && marked) && caught.sum !== rested.sum && !caught.marked && (await look()).sum === caught.sum, { rested, waits, caught });
+    check('a slow brush shows an outline while the hand moves and paints the shape when it rests', waits.some(({ sum, marked }, i) => marked && sum === (waits[i - 1] ?? rested).sum) && caught.sum !== rested.sum && !caught.marked && (await look()).sum === caught.sum, { rested, waits, caught });
 
     // Over 33.5 million pixels the stroke keeps its surfaces in main memory.
     await start({ sjBrush: 'fineliner', size: 40, zoom: .1 }, [7000, 5000]); at = await mouse(); await draw(at, corners.map(p => p.map(n => n * 10))); await snapped();
@@ -145,7 +148,7 @@ export async function verifySjSnapHold(page, check) {
   } finally {
     await page.mouse.up(); await mirror(false);
     await page.evaluate(async ({ project, state, saved }) => {
-      window.__quick?.(); for (const name of ['__quick', '__over', '__seen', '__from', '__reading']) delete window[name];
+      window.__quick?.(); for (const name of ['__quick', '__over', '__seen', '__kept', '__from', '__reading']) delete window[name];
       await paintApp.doc.load(project); Object.assign(paintApp.state, state); paintApp.setZoom(state.zoom);
       if (saved === null) localStorage.removeItem('sj-snap'); else localStorage.setItem('sj-snap', saved);
     }, initial);
