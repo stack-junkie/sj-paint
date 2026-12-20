@@ -7,7 +7,7 @@ export async function verifyNaturalMedia(page, check) {
     const surface = (width = 300, height = 160, fill) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; const c = canvas.getContext('2d', { willReadFrequently: true }); if (fill) { c.fillStyle = fill; c.fillRect(0, 0, width, height); } return c; };
     const pixels = c => c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
     const line = (from, to, moves = 30, pressure = .5) => Array.from({ length: moves + 1 }, (_, i) => { const t = i / moves; return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, pressure, t * 400]; });
-    const draw = (c, settings, points, options) => { const stroke = createSjStroke(c, settings, { color: '#c03020', size: 50, seed: 7, ...options }); for (const p of points) stroke.move(...p); stroke.end(); return pixels(c); };
+    const draw = (c, settings, points, options) => { const stroke = createSjStroke(c, settings, { color: '#c03020', size: 50, seed: 7, cloneFrom: { dx: 25, dy: 10 }, ...options }); for (const p of points) stroke.move(...p); stroke.end(); return pixels(c); };
     const light = (data, i) => data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11;
     const region = (data, width, left, top, right, bottom, read) => { const values = []; for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) values.push(read(data, (y * width + x) * 4)); return values; };
     const mean = values => values.reduce((sum, v) => sum + v, 0) / values.length, spread = values => { const m = mean(values); return Math.sqrt(mean(values.map(v => (v - m) ** 2))); };
@@ -83,7 +83,7 @@ export async function verifyNaturalMedia(page, check) {
     // What every natural media preset keeps to: number of pointer events, see-through edges, symmetry.
     const events = {}, fringes = {}, uneven = {};
     for (const preset of presets) {
-      const picture = () => { const c = surface(); c.fillStyle = '#4080c0'; c.fillRect(60, 0, 60, 160); c.fillStyle = '#c04020'; c.fillRect(150, 30, 50, 130); return c; };
+      const picture = () => { const c = surface(); c.fillStyle = '#4080c0'; c.fillRect(60, 0, 60, 160); c.fillStyle = '#f0e0c0'; c.fillRect(90, 0, 30, 160); c.fillStyle = '#c04020'; c.fillRect(150, 30, 50, 130); return c; };
       const [few, many] = [4, 200].map(moves => draw(picture(), preset, line([40, 60], [260, 100], moves)));
       let off = 0, changed = 0; const blank = pixels(picture()); for (let i = 0; i < few.length; i += 4) { if ([0, 1, 2, 3].some(n => few[i + n] !== blank[i + n])) changed++; if ([0, 1, 2, 3].some(n => Math.abs(few[i + n] - many[i + n]) > 24)) off++; }
       events[preset.id] = changed ? off / changed : 1;
@@ -124,7 +124,7 @@ export async function verifyNaturalMedia(page, check) {
 
 /** Undo, canceling, alpha lock and masks belong to the editor, so these strokes go through it. */
 async function verifyInEditor(page, check) {
-  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'web-spider', 'curve-bent-ribbon', 'shape-outlined-panes', 'shape-speed-boxes', 'grid-crossing-fans', 'warp-twirl', 'photo-dodge', 'photo-burn'];
+  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'web-spider', 'curve-bent-ribbon', 'shape-outlined-panes', 'shape-speed-boxes', 'grid-crossing-fans', 'warp-twirl', 'photo-dodge', 'photo-burn', 'tone-color-glaze', 'tone-poster', 'mixer-mosaic', 'mixer-water-fringe'];
   const result = await page.evaluate(async ids => {
     const { doc, state } = paintApp, overlay = document.querySelector('#overlay'), kept = { ...state }, own = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'];
     overlay.setPointerCapture = overlay.releasePointerCapture = () => {}; overlay.hasPointerCapture = () => false;

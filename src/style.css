@@ -63,6 +63,14 @@
 .tool-rail output{font-size:11px}
 body.collapsed .tool-rail{display:flex}
 #brush-cursor{position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;border-radius:50%;border:1px solid #000;outline:1px solid #fff}
+#clone-mark{position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;border-radius:50%;border:1px dashed #000;outline:1px dashed #fff}
+#clone-mark::before,#clone-mark::after{content:'';position:absolute;left:50%;top:50%;background:#000;box-shadow:0 0 0 1px #fff;transform:translate(-50%,-50%)}
+#clone-mark::before{width:11px;height:1px}#clone-mark::after{width:1px;height:11px}
+.clone-options{white-space:nowrap}.sj-bar #clone-source{padding:3px 8px}
+/* Floats at the top of the workspace and takes no room, so nothing moves when it comes and goes. */
+.workspace-hint{position:relative;width:0;z-index:6;pointer-events:none}
+.workspace-hint span{position:absolute;top:5px;left:10px;padding:4px 12px;white-space:nowrap;border:1px solid var(--border);border-radius:6px;background:var(--panel);box-shadow:var(--shadow)}
+.workspace-hint span[hidden]{display:none}
 #brush-cursor.sprig{border:0;outline:0;border-radius:0}
 #brush-cursor canvas{position:absolute;left:50%;top:50%;transform-origin:0 0;will-change:transform}
 .cursor-layer{position:absolute;inset:0;overflow:clip;pointer-events:none}

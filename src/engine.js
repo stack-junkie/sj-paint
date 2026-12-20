@@ -649,12 +649,15 @@ export class PaintDocument extends EventTarget {
   /** Whether the document would save the same file as a snapshot. */
   _sameSaved(state) { return sameSavedContent(state, this._current(), surfaceDiffs(state), (rest, selection) => this._settledEntry(rest, selection)); }
   _current() { return { width: this.width, height: this.height, background: this.background, resolution: this.resolution,
-    activeLayerId: this.activeLayerId, layers: this.layers, groups: this.groups, selection: this.selection }; }
+    activeLayerId: this.activeLayerId, layers: this.layers, groups: this.groups, selection: this.selection, placement: this.placement }; }
+  /** Say that the paint is at other places in the picture than before. Whoever keeps a place compares `placement`, which an undo brings back. */
+  _moved() { this.placement = {}; }
   _restore(state, { undoing = false } = {}) {
     this.width = state.width;
     this.height = state.height;
     this.background = state.background;
     this.resolution = state.resolution;
+    this.placement = state.placement;
     this.activeLayerId = state.activeLayerId;
     this._revision = state.revision;
     const given = new Map(), give = surface => { if (!surface?.canvas) return surface; if (!given.has(surface)) given.set(surface, this._giveBack(surface, state, undoing)); return given.get(surface); };
@@ -1019,7 +1022,7 @@ export class PaintDocument extends EventTarget {
 
   newDocument(width = DEFAULT_DOCUMENT_SIZE.width, height = DEFAULT_DOCUMENT_SIZE.height) {
     const size = assertDocumentBudget(width, height, 1), canvas = createCanvas(...size);
-    [this.width, this.height] = size;
+    [this.width, this.height] = size; this._moved();
     this.background = '#ffffff';
     this.resolution = normalizeResolution();
     this.layers = [{ id: id(), name: 'Layer 1', visible: true, opacity: 1, blend: 'normal', lockAlpha: false, clip: false, tag: null, group: null, mask: null, canvas }];
@@ -1398,6 +1401,7 @@ export class PaintDocument extends EventTarget {
     this.selection = null;
     this.width = nextWidth;
     this.height = nextHeight;
+    if (offsetX || offsetY) this._moved();
     this._compositeScratch = this._maskScratch = null;
   }
 
@@ -1455,6 +1459,7 @@ export class PaintDocument extends EventTarget {
       this.layers = layers;
       this.width = width;
       this.height = height;
+      this._moved();
     });
   }
   /**
@@ -1487,7 +1492,7 @@ export class PaintDocument extends EventTarget {
     const shown = layer => layer.id === under?.id ? stamped : layer.canvas;
     return this._redraw(label, job, this.layers.flatMap(layer => [shown(layer), layer.mask]).filter(Boolean), next => {
       this.layers = this.layers.map(layer => remapLayer(layer, surface => next(surface, surface === layer.canvas ? shown(layer) : surface)));
-      this.width = job.width; this.height = job.height; this.resolution = resolution;
+      this.width = job.width; this.height = job.height; this.resolution = resolution; this._moved();
     }, { draw });
   }
   rotate(degrees, { draw } = {}) {
@@ -1549,7 +1554,7 @@ export class PaintDocument extends EventTarget {
         if (layer.mask) { mask = createCanvas(nextWidth, nextHeight); context(mask).drawImage(layer.mask, 0, 0, nextWidth, nextHeight); }
         return { ...layer, canvas: copyPicture(canvases[index]), mask };
       });
-      this.width = nextWidth; this.height = nextHeight;
+      this.width = nextWidth; this.height = nextHeight; this._moved();
     });
   }
 
@@ -2465,7 +2470,7 @@ export class PaintDocument extends EventTarget {
       }) };
   }
   _publishLoaded({ width, height, background, resolution, layers, activeLayerId, groups = [] }) {
-    this.width = width; this.height = height; this.background = background;
+    this.width = width; this.height = height; this.background = background; this._moved();
     this.resolution = resolution;
     this.groups = groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity, tag: tagOf(group.tag) }));
     this.layers = layers; this.activeLayerId = activeLayerId; this.selection = null;

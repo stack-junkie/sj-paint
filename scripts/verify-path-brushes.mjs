@@ -1,28 +1,30 @@
 // Brushes that remember their path, fill the shape they draw or paint on a grid: what each ability does under the hand.
+/** Give the page `pathBrushTools`, for painting a stroke and measuring what it left. */
+export const giveBrushTools = page => page.evaluate(() => {
+  window.pathBrushTools = {
+    surface(width = 300, height = 200) { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas.getContext('2d', { willReadFrequently: true }); },
+    /** Points along straight legs, `gap` pixels apart, at `speed` pixels per millisecond. */
+    along(corners, { gap = 5, speed = 1, pressure = .5 } = {}) {
+      const points = []; let time = 0;
+      corners.forEach(([x, y], leg) => {
+        const [fromX, fromY] = corners[leg - 1] ?? [x, y], length = Math.hypot(x - fromX, y - fromY), steps = Math.max(1, Math.round(length / gap));
+        for (let n = leg ? 1 : steps; n <= steps; n++) { points.push([fromX + (x - fromX) * n / steps, fromY + (y - fromY) * n / steps, pressure, time + length * n / steps / speed]); }
+        time += length / speed;
+      });
+      return points;
+    },
+    async stroke(c, brush, points, options) {
+      const { createSjStroke } = await import('/src/sj-brushes.js'), made = createSjStroke(c, { pressure: 0, ...brush }, { color: '#000000', size: 20, seed: 5, ...options });
+      for (const point of points) made.move(...point);
+      made.end(); return c;
+    },
+    /** How much paint a box holds, as the average cover from 0 to 1. */
+    cover(c, left, top, right, bottom) { const { data } = c.getImageData(left, top, right - left, bottom - top); let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]; return sum / 255 / (data.length / 4); },
+  };
+});
+
 export async function verifyPathBrushes(page, check) {
-  await page.evaluate(() => {
-    const tools = window.pathBrushTools = {
-      surface(width = 300, height = 200) { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas.getContext('2d', { willReadFrequently: true }); },
-      /** Points along straight legs, `gap` pixels apart, at `speed` pixels per millisecond. */
-      along(corners, { gap = 5, speed = 1, pressure = .5 } = {}) {
-        const points = []; let time = 0;
-        corners.forEach(([x, y], leg) => {
-          const [fromX, fromY] = corners[leg - 1] ?? [x, y], length = Math.hypot(x - fromX, y - fromY), steps = Math.max(1, Math.round(length / gap));
-          for (let n = leg ? 1 : steps; n <= steps; n++) { points.push([fromX + (x - fromX) * n / steps, fromY + (y - fromY) * n / steps, pressure, time + length * n / steps / speed]); }
-          time += length / speed;
-        });
-        return points;
-      },
-      async stroke(c, brush, points, options) {
-        const { createSjStroke } = await import('/src/sj-brushes.js'), made = createSjStroke(c, { pressure: 0, ...brush }, { color: '#000000', size: 20, seed: 5, ...options });
-        for (const point of points) made.move(...point);
-        made.end(); return c;
-      },
-      /** How much paint a box holds, as the average cover from 0 to 1. */
-      cover(c, left, top, right, bottom) { const { data } = c.getImageData(left, top, right - left, bottom - top); let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]; return sum / 255 / (data.length / 4); },
-    };
-    return Object.keys(tools).length;
-  });
+  await giveBrushTools(page);
   for (const part of [pathMemory, filledShapes, boxes, onGrid, cutouts, everyBrush]) await part(page, check);
 }
 
