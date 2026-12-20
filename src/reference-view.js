@@ -1,18 +1,19 @@
 // View maths for the reference window. A view is { zoom, x, y }: the zoom is screen pixels per picture pixel and
 // (x, y) is where the picture's top left corner sits in the window, in screen pixels.
+import { clamp } from './math.js';
 
 export const ZOOM_MAX = 64;
 /** How much of the picture stays inside the window when it is moved, in screen pixels. */
 const KEEP = 48;
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
+
 
 /** The zoom at which the whole picture fits the window. */
-export const fitZoom = (iw, ih, vw, vh) => Math.min(vw / iw, vh / ih);
+const fitZoom = (iw, ih, vw, vh) => Math.min(vw / iw, vh / ih);
 /** The least the picture can be zoomed out to: a quarter of the fitting zoom, and never above 1. */
 export const zoomMin = (iw, ih, vw, vh) => Math.min(1, fitZoom(iw, ih, vw, vh)) / 4;
 
 /** The picture at `zoom`, centered. */
-export function centeredView(zoom, iw, ih, vw, vh) {
+function centeredView(zoom, iw, ih, vw, vh) {
   return { zoom, x: (vw - iw * zoom) / 2, y: (vh - ih * zoom) / 2 };
 }
 export const fitView = (iw, ih, vw, vh) => centeredView(fitZoom(iw, ih, vw, vh), iw, ih, vw, vh);

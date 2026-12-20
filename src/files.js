@@ -10,7 +10,7 @@ import { saveInBackground } from './save-encode.js';
 import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
 import { readPsd } from './sj-psd.js';
 import { readOra } from './sj-ora.js';
-import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
+import { normalizeResolution, readImageResolution, writeImageResolution } from './image-metadata.js';
 
 // Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
 const MAX_BYTES = PAINT_LIMITS.maxFileBytes;

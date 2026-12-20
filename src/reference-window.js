@@ -11,7 +11,7 @@ export const referenceBody = ({ button }) => `
   <div class="ref-status" role="status"></div>`;
 
 /** A decoded open result as one flat canvas. Layered projects are drawn through a throwaway document that is freed at once. */
-export async function flattenPicture(result) {
+async function flattenPicture(result) {
   if (result?.canvas) return result.canvas;
   if (!result?.data) throw new Error('That file has no picture to show.');
   const temp = new PaintDocument(1, 1);
