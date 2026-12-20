@@ -86,10 +86,17 @@ export async function verifyFileInformationDesktop(page, check, { main, waitForF
     await key('Control+n'); await key('Control+o'); await waitTitle('desktop-density-project'); await properties(projectBytes.length);
     const before = await snapshot();
     await main(`(() => { const q=__sjPaintVerification; q.metadataSave=q.electron.dialog.showSaveDialog;
-      q.electron.dialog.showSaveDialog=async()=>({canceled:true}); })()`);
-    await saveAs('canceled-density'); await frame();
+      q.electron.dialog.showSaveDialog=async()=>{q.chooserCanceled=true;return {canceled:true};}; })()`);
+    await saveAs('canceled-density');
+    // The file is made before the chooser opens, and the app refuses another save until this one has ended. An answer to a later
+    // request comes after the chooser's, so by then it has.
+    for (const deadline = Date.now() + 15000; !await main('__sjPaintVerification.chooserCanceled === true');) {
+      if (Date.now() > deadline) throw new Error('The native chooser was not opened.');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await page.evaluate(() => window.paintDesktop.primaryDisplayMetrics()); await frame();
     check('native chooser cancellation preserves exact pixels, identity, history and size receipt', JSON.stringify(await snapshot()) === JSON.stringify(before));
-    await main('(()=>{ const q=__sjPaintVerification; q.electron.dialog.showSaveDialog=q.metadataSave; delete q.metadataSave; })()');
+    await main('(()=>{ const q=__sjPaintVerification; q.electron.dialog.showSaveDialog=q.metadataSave; delete q.metadataSave; delete q.chooserCanceled; })()');
     await fixture('unwritable-density.tiff'); await main('__sjPaintVerification.fs.mkdirSync(__sjPaintVerification.file)');
     await saveAs('unwritable-density');
     await page.locator('#toast').filter({ hasText: /EISDIR|EPERM|EACCES|directory|denied|operation not permitted/i }).waitFor();
