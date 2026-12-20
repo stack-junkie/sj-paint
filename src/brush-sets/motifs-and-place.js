@@ -103,4 +103,7 @@ export default [
   ['Stamp', 'stamp-concentric-rings', 'Concentric rings', { tip: 'ring', spacing: 115, count: 3, sizeVary: 75, pressure: 0 }],
   ['Stamp', 'stamp-tumbling-squares', 'Tumbling squares', { tip: 'square', tipSize: 75, turn: 'random', spacing: 40, sizeVary: 55, flow: 28, pressure: 0 }],
   ['Stamp', 'stamp-scattered-blocks', 'Scattered blocks', { tip: 'square', aspect: 50, turn: 'follow', angleVary: 25, tipSize: 70, spacing: 40, count: 2, scatter: 75, sizeVary: 45, flowVary: 45, pressure: 40 }],
+  ['Stamp', 'stamp-machine-parts', 'Machine part cutouts', { tip: 'machine', turn: 'random', sizeVary: 50, spacing: 18, pressure: 60 }],
+  ['Stamp', 'stamp-rounded-cutouts', 'Rounded cutouts', { tip: 'rounded', turn: 'random', sizeVary: 45, spacing: 25, pressure: 60 }],
+  ['Stamp', 'stamp-spiked-cutouts', 'Spiked cutouts', { tip: 'spiked', turn: 'random', spacing: 41, pressure: 60 }],
 ];

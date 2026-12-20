@@ -89,7 +89,7 @@ export async function verifyNaturalMedia(page, check) {
       events[preset.id] = changed ? off / changed : 1;
       // Red paint over a red square on an empty layer can only leave red, however see-through.
       const c = surface(); c.fillStyle = 'rgba(255,0,0,.9)'; c.beginPath(); c.arc(150, 80, 50, 0, 7); c.fill();
-      const plain = draw(c, { ...preset, shades: 0, relief: 0, hueVary: 0 }, line([40, 80], [260, 80]), { color: '#ff0000' }); let worst = 0;
+      const plain = draw(c, { ...preset, shades: 0, relief: 0, hueVary: 0 }, line([40, 80], [260, 80]), { color: '#ff0000', secondaryColor: '#ff0000' }); let worst = 0;
       if (preset.effect !== 'burn') for (let i = 0; i < plain.length; i += 4) if (plain[i + 3] > 24) worst = Math.max(worst, 255 - plain[i], preset.effect === 'dodge' ? 0 : Math.max(plain[i + 1], plain[i + 2]));
       fringes[preset.id] = worst;
       const twin = surface(); twin.fillStyle = '#808080'; twin.fillRect(90, 50, 120, 60); const copies = draw(twin, { ...preset, grain: 0, relief: 0 }, line([40, 60], [130, 100]), { mirrors: symmetryMatrices('vertical', 300, 160), size: 30 }); let left = 0, right = 0, apart = 0;
@@ -124,7 +124,7 @@ export async function verifyNaturalMedia(page, check) {
 
 /** Undo, canceling, alpha lock and masks belong to the editor, so these strokes go through it. */
 async function verifyInEditor(page, check) {
-  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'warp-twirl', 'photo-dodge', 'photo-burn'];
+  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'web-spider', 'curve-bent-ribbon', 'shape-outlined-panes', 'shape-speed-boxes', 'grid-crossing-fans', 'warp-twirl', 'photo-dodge', 'photo-burn'];
   const result = await page.evaluate(async ids => {
     const { doc, state } = paintApp, overlay = document.querySelector('#overlay'), kept = { ...state }, own = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'];
     overlay.setPointerCapture = overlay.releasePointerCapture = () => {}; overlay.hasPointerCapture = () => false;
@@ -149,12 +149,16 @@ async function verifyInEditor(page, check) {
         send('pointerdown', 50, 60); send('pointermove', 110, 80); send('pointermove', 170, 95); send('pointerup', 170, 95);
         if (alphas() !== cover || shot() === start) wrong.push(`${id} ${symmetry} alpha lock`);
       }
-      state.sjSymmetry = 'off'; state.sjBrush = 'thick-bristle'; doc.newDocument(240, 160); doc.addLayer(); doc.addLayerMask();
-      const mask = doc.activeLayer.mask ? 'ready' : 'none'; let masked = null;
-      if (mask === 'ready') { doc.maskEditing = true; const layer = shot(), old = shot(doc.activeLayer.mask); if (doc.paintCanvas === doc.activeLayer.mask) { send('pointerdown', 50, 60); send('pointermove', 150, 90); send('pointerup', 150, 90); masked = shot() === layer && shot(doc.activeLayer.mask) !== old; } }
-      return { wrong, mask, masked };
+      state.sjSymmetry = 'off'; const unmasked = [];
+      for (const id of ['thick-bristle', 'web-spider', 'shape-filled-loops', 'grid-crossing-fans']) {
+        state.sjBrush = id; doc.newDocument(240, 160); doc.addLayer(); doc.addLayerMask(); doc.maskEditing = true;
+        const layer = shot(), old = shot(doc.activeLayer.mask), onMask = doc.paintCanvas === doc.activeLayer.mask;
+        send('pointerdown', 50, 60); send('pointermove', 110, 70); send('pointermove', 150, 110); send('pointerup', 150, 110);
+        if (!onMask || shot() !== layer || shot(doc.activeLayer.mask) === old) unmasked.push(id);
+      }
+      return { wrong, unmasked };
     } finally { for (const name of own) delete overlay[name]; Object.assign(state, kept); }
   }, ids);
   check('a natural media stroke is one Undo, leaves nothing when canceled, and respects alpha lock, with and without symmetry', result.wrong.length === 0, result.wrong);
-  check('natural media paint on a layer mask', result.masked === true, result);
+  check('natural media paint on a layer mask', result.unmasked.length === 0, result.unmasked);
 }

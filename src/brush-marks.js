@@ -1,3 +1,5 @@
+import { cutout } from './brush-cutouts.js';
+
 // Marks use tip-local coordinates. The previous center joins adjacent stamps on curves.
 export function drawMark(c, tip, ink, index, variation, previous, accent, detail = false) {
   const [px, py] = previous || [-0.12, 0],
@@ -299,6 +301,12 @@ export function drawMark(c, tip, ink, index, variation, previous, accent, detail
         const a = (n * pi) / 6 + v;
         oval(0.74 * Math.cos(a), 0.74 * Math.sin(a), 0.28 * v + 0.06, 0.13, a, ink, 0.64);
       }
+      break;
+    case 'machine':
+    case 'rounded':
+    case 'spiked':
+      c.fillStyle = ink;
+      c.fill(cutout(tip, v), 'evenodd');
       break;
     default:
       return false;

@@ -29,8 +29,12 @@ The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own 
 _Avoid_: extra brushes, custom brush tool
 
 **Natural media brush**:
-One of the **SJ brushes** that works out how paint, water, bristles, particles or light behave along the stroke, such as oils, watercolor, pastels and warp. The other SJ brushes stamp a tip or a **Sprig**.
+One of the **SJ brushes** that works out how paint, water, bristles, particles or light behave along the stroke, such as oils, watercolor, pastels and warp. Brushes with **Path memory**, filled shapes and grid marks are natural media too. The other SJ brushes stamp a tip or a **Sprig**.
 _Avoid_: simulation brush, realistic brush
+
+**Path memory**:
+What a brush keeps of the stroke in progress, so it can draw lines from the newest point to earlier ones near it. It ends with the stroke. Most brushes that have one are in the **Brush type** of the same name.
+_Avoid_: sketch brush, history brush
 
 **Sprig**:
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. Sprig brushes build a stroke out of them.

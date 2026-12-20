@@ -6,6 +6,9 @@ import { createMediaSurface } from './media-surface.js';
 import { createBristles } from './media-bristles.js';
 import { createWatercolor } from './media-watercolor.js';
 import { createParticles } from './media-particles.js';
+import { createPathMemory } from './media-path.js';
+import { createShape } from './media-shape.js';
+import { createGrid } from './media-grid.js';
 import { createWarp } from './media-warp.js';
 import { createTone } from './media-tone.js';
 import { changesPlace } from './brush-textures.js';
@@ -19,6 +22,9 @@ const MEDIA = {
   bristles: { label: 'Real bristles', create: createBristles, settings: ['bristles', 'load', 'pickup', 'shades', 'aspect', 'angle', 'turn'], ink: true, textured: true },
   watercolor: { label: 'Watercolor', create: createWatercolor, settings: ['pooling', 'bleed'], ink: true, textured: true },
   particles: { label: 'Particles', create: createParticles, settings: ['motion', 'trails', 'trail', 'force', 'shades', 'scatter', 'sizeVary'], ink: true },
+  path: { label: 'Path memory', create: createPathMemory, settings: ['joins', 'reach', 'chance', 'fade', 'gap', 'pathLine', 'overlap', 'spacing', 'shades'], ink: true },
+  grid: { label: 'Grid rings and fans', create: createGrid, settings: ['gridMark', 'gridSize', 'spacing', 'shades'], ink: true },
+  shape: { label: 'Shape builder', create: createShape, settings: ['shape', 'smoothing', 'pathLine'], ink: true },
   warp: { label: 'Warp', create: createWarp, settings: ['warp', 'hardness'] },
   dodge: { label: 'Dodge (lighten)', create: createTone, settings: ['tones', 'hardness'], textured: true },
   burn: { label: 'Burn (darken)', create: createTone, settings: ['tones', 'hardness'], textured: true },
@@ -36,6 +42,17 @@ export const MEDIA_FIELDS = [
   { name: 'trails', label: 'Trails', min: 1, max: 100, value: 30 },
   { name: 'trail', label: 'Trail length', min: 5, max: 100, value: 50, unit: '%' },
   { name: 'force', label: 'Movement strength', min: 0, max: 100, value: 50, unit: '%' },
+  { name: 'joins', label: 'Joining lines', options: [['web', 'From point to point'], ['fur', 'Short hairs'], ['longfur', 'Long hairs'], ['curve', 'Curves through the last points']], value: 'web' },
+  { name: 'reach', label: 'Reach', min: 10, max: 800, value: 200, unit: '%' },
+  { name: 'chance', label: 'Points joined', min: 1, max: 100, value: 100, unit: '%' },
+  { name: 'fade', label: 'Far points', options: [['none', 'Join like near ones'], ['chance', 'Join less often'], ['strength', 'Join more faintly']], value: 'none' },
+  { name: 'gap', label: 'Gap at the line ends', min: 0, max: 45, value: 0, unit: '%' },
+  { name: 'pathLine', label: 'Path line', min: 0, max: 100, value: 0, unit: '%' },
+  { name: 'overlap', label: 'Where lines cross', options: [['build', 'Build up'], ['even', 'Stay even']], value: 'build' },
+  { name: 'gridMark', label: 'Grid mark', options: [['rings', 'Rings around the cell'], ['fans', 'Fans from the crossing']], value: 'rings' },
+  { name: 'gridSize', label: 'Grid size', min: 50, max: 800, value: 250, unit: '%' },
+  { name: 'shape', label: 'Shape', options: [['holes', 'Filled, empty where it crosses'], ['solid', 'Filled all through'], ['cut', 'Cut out of the picture'], ['boxes', 'Boxes along the path']], value: 'holes' },
+  { name: 'smoothing', label: 'Corner smoothing', min: 0, max: 100, value: 0, unit: '%' },
   { name: 'warp', label: 'Warp', options: [['push', 'Push'], ['pinch', 'Pinch'], ['bulge', 'Bulge'], ['twirl', 'Twirl right'], ['untwirl', 'Twirl left']], value: 'push' },
   { name: 'tones', label: 'Tones', options: [['all', 'All'], ['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']], value: 'all' },
 ];
@@ -52,7 +69,7 @@ export const placeApplies = (place, effect) => !isMedia(effect) || place === 'pa
 /** Whether a brush only changes paint that is already there. */
 export const needsPaint = brush => isMedia(brush.effect) && (!MEDIA[brush.effect].ink || 'load' in brush && brush.load === 0 && MEDIA[brush.effect].settings.includes('load'));
 
-const toRgb = hex => hexToRgb(hex, 255);
+const toRgb = hex => hexToRgb(hex, 255), isHex = value => /^#[0-9a-f]{6}$/i.test(value);
 /** Turn the hue of a color. `vivid` also gives black, white and gray a hue. */
 function turnHue([r, g, b], degrees, vivid) {
   const high = max(r, g, b), low = min(r, g, b), d = high - low;
@@ -79,6 +96,8 @@ function createInk(color, brush, sample) {
  * with each pass. It gets null when the texture lies still or the brush has none. A medium that calls it also returns
  * `touched(step)`, the { reach, inner, outer } of the paint of one step, and `shade` reads the texture from the map. The map
  * follows the path and has earlier paint shaded again where a new pass changes its look. lift() must leave nothing moving, because the edit is closed right after it.
+ * `second` is the other color in use, or null when that is transparent. A copy can also have show(), which is called before the
+ * surface is shown, for work that is cheaper once per frame than once per step.
  */
 export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   const { color, erase, size, opacity, seed } = sjStrokeOptions(ctx, options), transform = ctx.getTransform();
@@ -88,7 +107,8 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
   });
   let texture = null;
   const map = settings => brush.grain && changesPlace(brush.texture, brush.textureLock) ? texture = createTextureMap(ctx.canvas, brush, { radius: size * brush.tipSize / 200, copies: matrices, base: transform, seed, ...settings }) : null;
-  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, erase, ink: createInk(color, brush, sample), random: name => randomSource(`${seed}:${name}`) });
+  const second = options.secondaryColor ?? '#ffffff';
+  const medium = MEDIA[brush.effect].create({ map, brush, size, opacity, erase, ink: createInk(color, brush, sample), second: isHex(second) ? toRgb(second) : null, random: name => randomSource(`${seed}:${name}`) });
   const spacing = max(.75, medium.spacing), reach = max(2, size * .04);
   let surface, painters, previous, heading, waiting = [], last, travel = 0, untilStep = 0, pace = 0;
 
@@ -115,7 +135,7 @@ export function createMediaStroke(ctx, brush, options = {}, sample = null) {
     const [first] = waiting;
     if (!medium.directed || hypot(x - first.x, y - first.y) >= reach) settle(hypot(x - first.x, y - first.y) ? atan2(y - first.y, x - first.x) : 0);
   }
-  const flush = () => { if (surface) texture?.update(surface.touch); surface?.flush(medium.shade, options.onPaint); };
+  const flush = () => { if (surface) { texture?.update(surface.touch); for (const painter of painters) painter.show?.(); } surface?.flush(medium.shade, options.onPaint); };
 
   function move(x, y, pressure = .5, time) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || opacity === 0) return;

@@ -22,7 +22,7 @@ async function everyBrush(page, check) {
     const bytes = c => c.getImageData(0, 0, WIDTH, HEIGHT).data, before = bytes(picture());
     // These depend on what lies under the stroke, so they are painted on the picture. They can also lay down the color that was there.
     // Any other paint on an empty layer shows how much of each pixel the stroke covers.
-    const needsPicture = ({ effect, pickup }) => ['replace', 'darken', 'lift'].includes(effect) || ['thick', 'bristles'].includes(effect) && pickup > 0;
+    const needsPicture = ({ effect, pickup, shape }) => ['replace', 'darken', 'lift'].includes(effect) || effect === 'shape' && shape === 'cut' || ['thick', 'bristles'].includes(effect) && pickup > 0;
     function paint(brush, color, empty) {
       const c = picture(empty), stroke = createSjStroke(c, brush, { color, secondaryColor: '#ffffff', size: 26, opacity: .8, seed: `erase:${brush.id}` }); let time = 0;
       for (const [x, y] of path) stroke.move(x, y, .6, time += 60);
