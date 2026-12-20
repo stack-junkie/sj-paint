@@ -186,6 +186,8 @@ function drawView({draftOnly=false}={}){
 const rulerFrom=start=>Math.max(0,Math.floor((start-60/state.zoom)/100)*100);
 // The SJ Paint tools that fill or clear the area of a freehand outline when the button is let go.
 const OUTLINE_TOOLS=['lasso-fill','lasso-erase'],drawsOutline=()=>OUTLINE_TOOLS.includes(state.tool);
+/** Draw the outline of a Lasso fill or erase in progress, the only mark these tools put on the picture. */
+function paintOutline(oc,points){const w=Math.max(1/state.zoom,1/oc.getTransform().a);oc.save();oc.lineJoin='round';oc.beginPath();points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.lineWidth=2*w;oc.strokeStyle='#fff';oc.stroke();oc.lineWidth=w;oc.strokeStyle='#222';oc.setLineDash([4*w,4*w]);oc.stroke();oc.restore();}
 function paintOverlay(oc){
   const {left,top,right,bottom}=documentView.bounds;
   if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=1/state.zoom;oc.beginPath();for(let x=left;x<=right;x++) {oc.moveTo(x,top);oc.lineTo(x,bottom);}for(let y=top;y<=bottom;y++){oc.moveTo(left,y);oc.lineTo(right,y);}oc.stroke();oc.restore();}
@@ -201,7 +203,7 @@ function paintOverlay(oc){
   const rect=drag?.kind==='select'?box(drag.start,drag.current):null;
   if(drag?.kind==='lasso'){oc.save();oc.strokeStyle='#444';oc.lineWidth=1/state.zoom;oc.setLineDash([4/state.zoom,4/state.zoom]);oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.stroke();oc.restore();}
   // Dark dashes on a light line, so the outline shows on pale and dark pictures. The overlay can hold fewer pixels than the screen shows, so a line is at least one of its pixels wide.
-  if(drag?.kind==='outline'){const w=Math.max(1/state.zoom,1/oc.getTransform().a);oc.save();oc.lineJoin='round';oc.beginPath();drag.points.forEach((p,i)=>i?oc.lineTo(...p):oc.moveTo(...p));oc.closePath();oc.lineWidth=2*w;oc.strokeStyle='#fff';oc.stroke();oc.lineWidth=w;oc.strokeStyle='#222';oc.setLineDash([4*w,4*w]);oc.stroke();oc.restore();}
+  if(drag?.kind==='outline')paintOutline(oc,drag.points);
   if(rect){oc.save();oc.lineWidth=1/state.zoom;oc.strokeStyle='#fff';oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.strokeStyle='#333';oc.setLineDash([4/state.zoom,4/state.zoom]);oc.strokeRect(rect.x,rect.y,rect.width,rect.height);oc.restore();}
   // The outline and handles are hidden while the selection is being moved, resized or rotated.
   const geometry=drag?.kind==='selection-transform'?null:doc.getSelectionGeometry({zoom:state.zoom});
