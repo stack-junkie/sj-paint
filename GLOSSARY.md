@@ -87,3 +87,7 @@ _Avoid_: alpha mask, stencil
 **Layer group**:
 A named run of neighbouring layers with its own visibility and opacity. Groups do not contain other groups.
 _Avoid_: folder, layer set
+
+**Mirrored view**:
+The **SJ Paint tool** that shows the picture turned over left to right while the picture stays as it is. It lasts until it is turned off or the app closes.
+_Avoid_: flip, mirror mode
