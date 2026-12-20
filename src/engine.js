@@ -58,7 +58,12 @@ export function assertDocumentBudget(width, height, layerCount, selectionPixels 
  * drawing is fastest, on the graphics card when there is one. Never draw one onto a surface from `createCanvas`: that moves
  * the target there as well.
  */
-const createFrameCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+const createFrameCanvas = (width, height) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  frameCanvases.add(canvas);
+  return canvas;
+};
+const frameCanvases = new WeakSet();
 /** A canvas for something that is only shown on screen. It stays blank when there is no memory for it. */
 export function createDisplayCanvas(width, height) {
   const canvas = document.createElement('canvas');
@@ -585,6 +590,11 @@ export class PaintDocument extends EventTarget {
     if (!this._maskBoxes.has(mask)) this._maskBoxes.set(mask, differingRect(mask, null));
     return this._maskBoxes.get(mask);
   }
+  /** Whether nothing is painted on a mask, so it need not be drawn. False when that is not known. */
+  _isClear(mask) {
+    // Code outside the engine may be writing to it, unless the state from before the edit still refers to it.
+    return this._maskBoxes.get(mask) === null && (!this._transaction?.outside || refersTo(this._transaction.before, mask));
+  }
   /** Say where a new surface differs from the one it takes the place of, so that nothing has to look for it. */
   _noteChange(surface, next, rect) { for (const { near } of this._heldStates()) near.set(surface, { to: next, rect, exact: true }); }
   /** Drop what is known about a surface whose pixels change in place. */
@@ -1086,7 +1096,9 @@ export class PaintDocument extends EventTarget {
     // The graphics card keeps what it was sent until that changes, and is always sent a whole surface. So of a surface that
     // changes from frame to frame it gets the region as a surface of its own.
     const apart = region && !part && !drag && !ctx.getContextAttributes().willReadFrequently, { kept, still: inMemory } = this._transaction ?? {};
-    const changes = surface => inMemory && surface === kept?.canvas || surface === this._compositeScratch || surface === this._maskScratch;
+    const changes = surface => inMemory && surface === kept?.canvas || !frameCanvases.has(surface) && (surface === this._compositeScratch || surface === this._maskScratch);
+    const toCard = !exact && !part && !ctx.getContextAttributes().willReadFrequently;
+    const maskOf = layer => layer.mask && !this._isClear(layer.mask) ? layer.mask : null;
     const paintReduced = (target, surface, draw) => {
       place(target);
       if (scale === 1 || !skipsPixels(surface)) { draw(target); return; }
@@ -1115,14 +1127,17 @@ export class PaintDocument extends EventTarget {
      * in main memory or both on the graphics card. Drawing the layer takes the scratch surface where the layer is, and it
      * stays there, so each layer with temporary content gets a new one. Other layers share a second one. A brush outline, the
      * kind of preview without a box, takes the surface to the graphics card, so that gets a new one too.
+     * Where nothing is smoothed and the picture is shown from the graphics card, the scratch surface is on it as well: the
+     * layer is there already, and putting a layer and its mask together in main memory would send all of it there again.
      */
     const scratchFor = layer => {
-      const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name], brushed = previewOn(layer)?.box === null;
+      const own = temporary(layer), name = own ? '_compositeScratch' : '_maskScratch', held = this[name], brushed = previewOn(layer)?.box === null, selection = selectionOn(layer);
       if (drag) return drag[own || !temporary(this._clipBase(layer)) ? 'scratch' : 'second'] ??= frameCanvas(width, height);
-      if (held?.width === width && held.height === height && (!own || this._scratchLayer === layer.canvas && this._scratchBrushed === brushed)) return held;
+      const onCard = toCard && !previewOn(layer) && !this._lockedBase(layer) && (!selection || onWholePixels(selection.transform));
+      if (held?.width === width && held.height === height && frameCanvases.has(held) === onCard && (!own || onCard || this._scratchLayer === layer.canvas && this._scratchBrushed === brushed)) return held;
       if (held) held.width = held.height = 0;
       if (own) { this._scratchLayer = layer.canvas; this._scratchBrushed = brushed; }
-      return this[name] = surfaceFor(width, height);
+      return this[name] = onCard ? createFrameCanvas(width, height) : surfaceFor(width, height);
     };
     /** Draw a layer on an empty surface as it is now, with its mask applied. */
     const paintContent = (scratch, layer) => {
@@ -1147,7 +1162,7 @@ export class PaintDocument extends EventTarget {
       if (wholly) { scratch.resetTransform(); limit(scratch); }
       if (lockBase) this._showLocked(scratch, lockBase, layer.canvas, preview, drawn, { x, y, scale }, paintReduced, exact);
       scratch.globalAlpha = 1; scratch.globalCompositeOperation = 'destination-out';
-      if (layer.mask) paintSurface(scratch, layer.mask);
+      if (maskOf(layer)) paintSurface(scratch, layer.mask);
     };
     ctx.save();
     try {
@@ -1174,7 +1189,7 @@ export class PaintDocument extends EventTarget {
         ctx.globalCompositeOperation = onlyActive ? 'source-over' : blendOperation(layer.blend);
         const clipBase = onlyActive ? null : this._clipBase(layer);
         if (clipBase && !this.layerShown(clipBase)) continue;
-        if (temporary(layer) || clipBase || layer.mask) {
+        if (temporary(layer) || clipBase || maskOf(layer)) {
           // Rasterize temporary content within its layer before compositing.
           // Rotated edge coverage must be quantized before blending with lower layers,
           // even at opacity 1, exactly as it is when the selection is committed.
@@ -1189,7 +1204,7 @@ export class PaintDocument extends EventTarget {
             } else if (clipBase) {
               scratch.globalCompositeOperation = 'destination-in'; within(combined, () => paintSurface(scratch, clipBase.canvas));
               scratch.globalCompositeOperation = 'destination-out';
-              if (clipBase.mask) paintSurface(scratch, clipBase.mask);
+              if (maskOf(clipBase)) paintSurface(scratch, clipBase.mask);
             }
           } finally { scratch.restore(); }
           ctx.resetTransform();
