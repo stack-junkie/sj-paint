@@ -8,7 +8,7 @@ export const DEFAULT_SHORTCUTS = Object.freeze([
   ['P', 'tool:pencil'], ['E', 'tool:eraser'], ['S', 'tool:select']
 ].map(([shortcut, target]) => Object.freeze({ shortcut, target })));
 /** The commands a shortcut can run, by target. */
-export const COMMAND_TARGETS = Object.freeze({ 'command:hide-panels': 'Hide panels', 'command:mirror-view': 'Mirror view' });
+export const COMMAND_TARGETS = Object.freeze({ 'command:hide-panels': 'Hide panels', 'command:mirror-view': 'Mirror view', 'command:swap-color': 'Swap with the previous color' });
 const defaults = () => DEFAULT_SHORTCUTS.map(row => ({ ...row }));
 
 // Left and right click paint and the middle button pans, so only these two buttons can be assigned.

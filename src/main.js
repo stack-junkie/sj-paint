@@ -19,7 +19,7 @@ import { drawShape, shapeBox } from './shapes.js';
 import { createCurve, curveBox, paintCurve } from './curve.js';
 import { createPendingShape, paintPendingShape, pendingShapeBox, hitPendingShape, transformPendingShape } from './pending-shape.js';
 import { createStroke, BRUSHES } from './brushes.js';
-import { unionBox } from './math.js';
+import { clamp, unionBox } from './math.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
 import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
 import { bindTextFrame } from './text-frame.js';
@@ -28,6 +28,7 @@ import { icon, SHAPES } from './icons.js';
 import { SJ_TOOLS, SJ_GROUPS, SJ_DEFAULT_BAR, SJ_ICON_SIZE, loadSjLayout, saveSjLayout, normalizeSjLayout } from './sj-tools.js';
 import { setupPalette } from './sj-palette.js';
 import { createReferenceWindow, referenceBody } from './reference-window.js';
+import { createPickerLoupe } from './picker-loupe.js';
 import './reference-window.css';
 import { setupPreferences, preferencesMarkup } from './preferences.js';
 import './preferences.css';
@@ -424,6 +425,7 @@ function snapStroke(){
 function orCancel(step){try{return step();}catch(error){cancelPointerInteraction();throw error;}}
 function cancelPointerInteraction() {
   if(drag?.kind==='pan'){drag=drag.suspendedDrag;releasePointer();changed();return true;}
+  if(drag?.kind==='pick'){drag=null;colorPick.cancel();releasePointer();return true;}
   const pending=activePointerId!==null||drag||stroke||shapePreview||pendingShape||curve||polygon.length;
   if(!pending)return false;
   clearTimeout(snapTimer);
@@ -435,7 +437,7 @@ function cancelPointerInteraction() {
   changed();return true;
 }
 overlay.addEventListener('contextmenu',e=>e.preventDefault());
-viewport.addEventListener('scroll',()=>{if(documentView.follows)schedule();renderEraserCursor();renderBrushCursor();},{passive:true});
+viewport.addEventListener('scroll',()=>{if(documentView.follows)schedule();renderEraserCursor();renderBrushCursor();if(drag?.kind==='pick')orCancel(()=>colorPick.refresh());},{passive:true});
 // The scale of the screen changes when the window moves to another screen, or in the display settings. Each query sees one change.
 function watchScreenScale(){matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change',()=>{schedule();watchScreenScale();},{once:true});}
 watchScreenScale();
@@ -480,6 +482,7 @@ const beginPointer=safe(async e=>{
   }
   if(state.tool==='fill'){await search('Fill',doc.fillSteps(Math.floor(p[0]),Math.floor(p[1]),(secondary?state.secondary:state.primary)+Math.round(state.opacity*255).toString(16).padStart(2,'0'),{tolerance:Math.round(state.tolerance*2.55),putDown:true}));return;}
   if(drawsOutline()){drag={kind:'outline',secondary,erase:state.tool==='lasso-erase',points:[p]};draftChanged();return;}
+  if(state.tool==='picker'){drag={kind:'pick'};orCancel(()=>colorPick.start(e,secondary,pictureColors()));return;}
   // Dropping a selection and the edit after it are one step, so a refused edit keeps the selection.
   orCancel(()=>doc.attempt(()=>pressCanvas(e,p,secondary)));
 });
@@ -487,7 +490,6 @@ function pressCanvas(e,p,secondary){
   if(state.tool==='polygon'){if(!polygon.length){doc.deselect();beginDraft('Polygon');}polygon.push(p);drag={kind:'polygon',hover:p};draftChanged();return;}
   if(state.tool==='text'){e.preventDefault();doc.deselect();releasePointer();startText(p);return;}
   if(state.tool==='zoom'){setZoom(state.zoom*(secondary?.5:2));return;}
-  if(state.tool==='picker'){const picked=doc.colorAt(Math.max(0,Math.min(doc.width-1,Math.floor(p[0]))),Math.max(0,Math.min(doc.height-1,Math.floor(p[1]))));state[secondary?'secondary':'primary']=picked;preferences.remember(picked);updateToolState();return;}
   if(['select','lasso'].includes(state.tool)){
     doc.setSelectionTransparency(state.transparentSelection,state.secondary);
     if(doc.selection){const hit=e.currentTarget===selectionRotation?{kind:'rotate'}:doc.hitSelection(p,{zoom:state.zoom});if(hit){if(doc.beginSelectionTransform(hit,p))drag={kind:'selection-transform',hit};return;}doc.deselect();}
@@ -511,6 +513,7 @@ overlay.addEventListener('pointermove',safe(e=>{
   if(drag?.kind==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.start[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.start[1]-e.clientY;return;}
   if(curve){curve.hover=p;draftChanged();return;}
   if(!drag){updateCursor();return;}
+  if(drag.kind==='pick'){orCancel(()=>colorPick.move(e));return;}
   if(drag.kind==='stroke'){
     const samples=e.getCoalescedEvents?.();orCancel(()=>{for(const q of samples?.length?samples:[e]){stroke.move(...point(q),pressure(q),q.timeStamp);if(!drag.snapped)drag.points.push(point(q));}});
     // Small jitter does not restart the hold, so a pen or an unsteady hand can still snap.
@@ -550,6 +553,7 @@ overlay.addEventListener('pointerup',safe(e=>{
   if(!drag)return;const d=drag;
   if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
+  if(d.kind==='pick'){orCancel(()=>colorPick.finish(e));drag=null;return;}
   orCancel(()=>{
   if(d.kind==='stroke'){clearTimeout(snapTimer);if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft)acceptDraft(draft,()=>{});else doc.commit();}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
@@ -996,9 +1000,33 @@ const offPage=message=>(job,surfaces)=>needsWorker(job,surfaces)?withProgress(me
 const rotate=degrees=>doc.rotate(degrees,{draw:offPage('Rotating the picture…')}),flip=horizontal=>doc.flip(horizontal,{draw:offPage('Flipping the picture…')});
 const ui={doc,state,dialog,esc,toast};
 const sjPalette=setupPalette({ui,icon,render,safe});
-// The reference picture is never part of the drawing: picking from it changes the colors only, so no undo step is made.
-const reference=createReferenceWindow({panel:$('#reference-panel'),open:()=>openImageFile({allowProjects:true}),isPicker:()=>state.tool==='picker',
-  pick:(color,secondary)=>{state[secondary?'secondary':'primary']=color;preferences.remember(color);updateToolState();},report});
+// Picking changes Color 1 or Color 2 and nothing in the document, so there is no undo step. `lastPick` is the last pick that changed
+// one of them: which it was, its color before and the one that was picked.
+let lastPick=null;
+const colorSlot=secondary=>secondary?'secondary':'primary';
+const colorPick=createPickerLoupe({inUse:secondary=>state[colorSlot(secondary)],take:(color,secondary)=>{
+  const slot=colorSlot(secondary),before=state[slot];
+  if(color!==before.toLowerCase())lastPick={slot,before,picked:color};
+  state[slot]=color;preferences.remember(color);updateToolState();
+}});
+/** Gives the color of the picture pixel that shows at a place on screen, or of the one closest to it. */
+function pictureColors(){
+  const read=doc.colorReader();
+  return ({clientX,clientY})=>{
+    const view=viewport.getBoundingClientRect(),left=view.left+viewport.clientLeft,top=view.top+viewport.clientTop,pixel=1/devicePixelRatio;
+    const [x,y]=point({clientX:clamp(clientX,left,left+viewport.clientWidth-pixel),clientY:clamp(clientY,top,top+viewport.clientHeight-pixel)});
+    return read(clamp(Math.floor(x),0,doc.width-1),clamp(Math.floor(y),0,doc.height-1));
+  };
+}
+/** Put back the color from before the last pick, or the picked one if that is already done. Nothing happens while the pointer holds something. */
+function swapPickedColor(){
+  if(activePointerId!==null||reference.busy())return;
+  if(!lastPick){toast('Pick a color from the picture first.');return;}
+  const {slot,before,picked}=lastPick;
+  state[slot]=state[slot]===before?picked:before;updateToolState();updatePendingStyle();
+}
+// The reference picture is never part of the drawing.
+const reference=createReferenceWindow({panel:$('#reference-panel'),open:()=>openImageFile({allowProjects:true}),isPicker:()=>state.tool==='picker',colorPick,report});
 const preferences=setupPreferences({state,brushes:BRUSHES,sjBrushes,extras:SJ_TOOLS,shapes:SHAPES,label,toast});
 let customShortcuts=loadShortcuts();
 $('#size').value=$('#size-number').value=state.size;
@@ -1065,6 +1093,7 @@ const actions={
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   'hide-panels':()=>panelsView.toggle(),
   'mirror-view':toggleMirror,
+  'swap-color':swapPickedColor,
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
   ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
@@ -1171,7 +1200,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1629,7 +1658,7 @@ document.addEventListener('keydown',safe(async e=>{
     buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus();return;
   }
   const edit=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
-  if(e.key==='Escape'){if(canvasResize.cancel()){e.preventDefault();return;}if(drag?.kind==='outline'){cancelPointerInteraction();e.preventDefault();return;}if(drag?.kind==='pan'){cancelPointerInteraction();e.preventDefault();return;}const canceled=cancelPointerInteraction();if(doc.hasSelectionSession){doc.cancelSelection();e.preventDefault();return;}if(canceled){e.preventDefault();return;}if(escapeShowsPanels({hidden:panelsView.hidden(),drawing:pendingDrawing()||Boolean(textEditor),selection:Boolean(doc.selection)})){panelsView.show();e.preventDefault();return;}closeMenu();if(textEditor){disposeText();doc.cancel();}doc.deselect();changed();return;}
+  if(e.key==='Escape'){if(canvasResize.cancel()){e.preventDefault();return;}if(['outline','pan','pick'].includes(drag?.kind)){cancelPointerInteraction();e.preventDefault();return;}const canceled=cancelPointerInteraction();if(doc.hasSelectionSession){doc.cancelSelection();e.preventDefault();return;}if(canceled){e.preventDefault();return;}if(escapeShowsPanels({hidden:panelsView.hidden(),drawing:pendingDrawing()||Boolean(textEditor),selection:Boolean(doc.selection)})){panelsView.show();e.preventDefault();return;}closeMenu();if(textEditor){disposeText();doc.cancel();}doc.deselect();changed();return;}
   const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   // Save belongs to the document even while a text or numeric field has focus.
   // Editing keys such as Undo, Select All and clipboard shortcuts stay local.

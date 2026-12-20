@@ -88,6 +88,10 @@ _Avoid_: alpha mask, stencil
 A named run of neighbouring layers with its own visibility and opacity. Groups do not contain other groups.
 _Avoid_: folder, layer set
 
+**Picker loupe**:
+The **SJ Paint tool** that shows the color under the pointer beside the color in use while the Color picker's button is held. Letting go takes the color. Escape keeps the old one.
+_Avoid_: magnifier, eyedropper preview
+
 **Mirrored view**:
 The **SJ Paint tool** that shows the picture turned over left to right while the picture stays as it is. It lasts until it is turned off or the app closes.
 _Avoid_: flip, mirror mode

@@ -1,0 +1,22 @@
+/* The loupe of the Color picker, over everything but menus and messages. */
+#picker-loupe {
+  position: fixed;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 136px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+/* The two colors touch, so that a small difference shows as a line. */
+#picker-loupe .loupe-colors { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; height: 48px; margin-bottom: 4px; overflow: hidden; border: 1px solid #8888; border-radius: 4px; }
+#picker-loupe .sj-badge { width: 16px; height: 16px; margin: 0; background-size: 18px; }

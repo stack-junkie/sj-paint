@@ -13,6 +13,7 @@ export const SJ_TOOLS = [
   { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   { id: 'sj-palette', label: 'SJ Palette', group: 'Palettes', icon: 'swatches', action: 'sj-palette' },
   { id: 'palette-from-picture', label: 'Palette from picture', group: 'Palettes', icon: 'picture-colors', action: 'palette-from-picture' },
+  { id: 'swap-color', label: 'Swap with the previous color', group: 'Palettes', icon: 'swap-color', action: 'swap-color' },
   { id: 'reference', label: 'Reference window', group: 'Palettes', icon: 'reference', action: 'reference' },
   { id: 'pixel-pen', label: 'Pixel pen', group: 'Pixel art', icon: 'pixel-pen', tool: 'pixel-pen' },
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },

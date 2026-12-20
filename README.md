@@ -143,6 +143,7 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 
 **Colors**
 
+- Hold the button down with the Color picker to see the new color beside the current one, then let go to take it. Escape keeps the current color. **Swap with the previous color** goes back to the color from before the last pick, and custom shortcuts can run it.
 - **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
 - Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
 - Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
