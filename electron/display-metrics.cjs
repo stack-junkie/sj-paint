@@ -1,18 +1,3 @@
-const { execFile } = require('node:child_process');
-const path = require('node:path');
-const { createOwnedQuery } = require('./owned-query.cjs');
-
-// Read-only and independent of PowerShell's default DPI context. No renderer
-// input enters the executable, arguments, or native declarations.
-const WINDOWS_QUERY = `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class PaintDisplayMetrics {
-  [DllImport("user32.dll", SetLastError=true)] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-}
-'@; $previous=[PaintDisplayMetrics]::SetThreadDpiAwarenessContext([IntPtr](-4)); if($previous -eq [IntPtr]::Zero){throw 'Could not establish PerMonitorV2 display query context.'}; try { @{width=[PaintDisplayMetrics]::GetSystemMetrics(0);height=[PaintDisplayMetrics]::GetSystemMetrics(1)} | ConvertTo-Json -Compress } finally { [void][PaintDisplayMetrics]::SetThreadDpiAwarenessContext($previous) }`;
-
 function validateMetrics(value) {
   if (!value || !['width', 'height'].every(axis => Number.isSafeInteger(value[axis]) && value[axis] > 0 && value[axis] <= 0x7fffffff)) {
     throw new Error('The primary display dimensions could not be read.');
@@ -20,32 +5,40 @@ function validateMetrics(value) {
   return { width: value.width, height: value.height };
 }
 
-function createDisplayMetrics({ platform = process.platform, run = execFile, getPrimaryDisplay,
-  systemRoot = process.env.SystemRoot || 'C:\\Windows' } = {}) {
-  const processOwner = createOwnedQuery(run);
-  let pending = null;
-  function load() {
-    if (pending) return pending;
-    if (platform === 'linux') {
-      // Electron exposes DIP bounds, not exact native pixel extents. This is
-      // the Linux display boundary; do not represent it as a Win32 measurement.
-      return Promise.resolve().then(() => {
-        const display = getPrimaryDisplay();
-        if (!Number.isFinite(display?.scaleFactor) || display.scaleFactor <= 0) throw new Error('The primary display scale could not be read.');
-        return { ...validateMetrics({ width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }), source: 'electron-primary-display' };
-      });
-    }
-    if (platform !== 'win32') return Promise.reject(new Error('Primary display dimensions are unavailable on this platform.'));
-    const command = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    pending = processOwner.query(command, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_QUERY],
-      { windowsHide: true, encoding: 'utf8', timeout: 30000, maxBuffer: 4096 }).then(stdout => {
-      try { return { ...validateMetrics(JSON.parse(stdout.replace(/^\uFEFF/, ''))), source: 'windows-primary-pixels' }; }
-      catch (error) { throw new Error('The primary display dimensions could not be read.', { cause: error }); }
-    }, error => { throw new Error('The primary display query failed or timed out. Try Default again.', { cause: error }); })
-      .finally(() => { pending = null; });
-    return pending;
+// Chromium builds Display bounds from the physical monitor rect with
+// gfx::ScaleToEnclosingRect(screen_rect, 1 / scale) in ui/display/win/screen_win.cc
+// (CreateDisplayFromDisplayInfo), so the DIP size D is ceil(W / s) and W lies in
+// ((D - 1) * s, D * s]. At scales above 1 that range can hold several whole
+// numbers. Screen sizes are even, so take the candidate divisible by the highest
+// power of two (the largest wins a tie). screen.dipToScreenRect is not used: it
+// rounds the DIP size to 2561x1601 for a 2560x1600 display at 150%.
+function physicalExtent(dip, scale) {
+  if (!Number.isSafeInteger(dip) || dip <= 0) return 0;
+  const epsilon = 1e-4;
+  const low = Math.floor((dip - 1) * scale + epsilon) + 1;
+  const high = Math.floor(dip * scale + epsilon);
+  let best = high, bestPower = -1;
+  for (let candidate = high; candidate >= low; candidate--) {
+    let power = 0;
+    while (candidate % (2 ** (power + 1)) === 0) power++;
+    if (power > bestPower) { best = candidate; bestPower = power; }
   }
-  return { load, get active() { return processOwner.active; }, cancel: processOwner.cancel };
+  return best;
+}
+
+function createDisplayMetrics({ platform = process.platform, getPrimaryDisplay } = {}) {
+  async function load() {
+    if (platform !== 'win32' && platform !== 'linux') throw new Error('Primary display dimensions are unavailable on this platform.');
+    const display = getPrimaryDisplay();
+    if (!Number.isFinite(display?.scaleFactor) || display.scaleFactor <= 0) throw new Error('The primary display scale could not be read.');
+    const { scaleFactor } = display;
+    if (platform === 'linux') {
+      // Electron exposes DIP bounds, not exact native pixel extents.
+      return { ...validateMetrics({ width: Math.round(display.size.width * scaleFactor), height: Math.round(display.size.height * scaleFactor) }), source: 'electron-primary-display' };
+    }
+    return { ...validateMetrics({ width: physicalExtent(display.size?.width, scaleFactor), height: physicalExtent(display.size?.height, scaleFactor) }), source: 'windows-primary-pixels' };
+  }
+  return { load };
 }
 
 module.exports = { createDisplayMetrics, validateMetrics };

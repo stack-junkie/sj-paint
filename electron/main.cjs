@@ -378,7 +378,6 @@ function createWindow() {
     updateInstaller.windowClosed();
     updateDownload?.abort();
     void fontCatalog.cancel();
-    void displayMetrics.cancel();
     void localAi.releaseOwned();
     fileTargets.clear(); closeRequest = null; mainWindow = null;
   });
@@ -410,9 +409,9 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 let queryExitCancellation = null;
 app.on('before-quit', event => {
-  if (!fontCatalog.active && !displayMetrics.active) return;
+  if (!fontCatalog.active) return;
   event.preventDefault();
-  if (!queryExitCancellation) queryExitCancellation = Promise.all([fontCatalog.cancel(), displayMetrics.cancel()]).then(() => {
+  if (!queryExitCancellation) queryExitCancellation = fontCatalog.cancel().then(() => {
     queryExitCancellation = null;
     setImmediate(() => app.quit());
   });

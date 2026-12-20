@@ -17,6 +17,10 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Drawing after a flip, rotation or skew lands where the pointer is.
 - When there is not enough memory for an edit or a save, SJ Paint says so and leaves the drawing, selection and undo history as they were. Before, cancelling a stroke could empty the layer.
 
+## [0.29.2] - Unreleased
+
+- The default canvas size in Image properties appears at once on Windows. Reading the screen size took several seconds the first time.
+
 ## [0.29.1] - Unreleased
 
 - A docked panel fills the dock again when the panel beside it floats or closes. After the divider between them had been dragged, Layers could stay at part of the height with empty space below it.
