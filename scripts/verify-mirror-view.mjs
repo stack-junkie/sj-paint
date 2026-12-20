@@ -278,19 +278,20 @@ async function onScreen(page, check, sizes) {
       await page.mouse.move(5, 5); await scroll(x, 80); const shots = [];
       for (const on of [false, true]) { await set(on); await frames(); shots.push([(await page.screenshot()).toString('base64'), await page.evaluate(() => { const sight = mirror.sight(), sides = mirror.sides(); return { ...sight, from: sight.left - sides.left, to: sides.right - sight.right }; })]); }
       await page.evaluate(() => document.querySelector('#no-handles').remove());
-      found[marks ? 'marks' : 'picture'] = await page.evaluate(async ([[one, a], [two, b], marks]) => {
+      found[marks ? 'marks' : 'picture'] = await page.evaluate(async ([[one, a], [two, b], marks, rounding]) => {
         // The columns that both views show, counted from the side of the picture that is on the left without the mirror.
         const from = Math.max(a.from, b.to), width = Math.min(a.from + a.right - a.left, b.to + b.right - b.left) - from, height = Math.min(a.bottom - a.top, b.bottom - b.top);
         const plain = (await mirror.shot(one, { left: a.left + from - a.from, top: a.top, width, height })).data, turned = (await mirror.shot(two, { left: b.right - (from - b.to) - width, top: b.top, width, height })).data;
         const at = (data, x, y) => (y * width + (data === turned ? width - 1 - x : x)) * 4, alike = (i, j, most) => [0, 1, 2].every(c => Math.abs(plain[i + c] - turned[j + c]) <= most);
         const near = (data, other, x, y) => [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => { const i = at(data, x, y), u = x + dx, v = y + dy; if (u < 0 || v < 0 || u >= width || v >= height) return false; const j = at(other, u, v); return data === plain ? alike(i, j, 70) : alike(j, i, 70); }));
         let off = 0, ink = 0; const columns = new Set();
-        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { if (plain[at(plain, x, y)] < 200) ink++; if (alike(at(plain, x, y), at(turned, x, y), 3) || marks && near(plain, turned, x, y) && near(turned, plain, x, y)) continue; off++; columns.add(x); }
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { if (plain[at(plain, x, y)] < 200) ink++; if (alike(at(plain, x, y), at(turned, x, y), rounding) || marks && near(plain, turned, x, y) && near(turned, plain, x, y)) continue; off++; columns.add(x); }
         return { width, height, off, ink, columns: [...columns].slice(0, 12) };
-      }, [...shots, marks]);
+      }, [...shots, marks, Number.isInteger(zoom * dpr) ? 3 : 24]);
     }
     const { picture, marks } = found;
-    // At an uneven zoom the browser may give a row of the screen to either of two rows of the picture.
+    // At an uneven zoom the browser may give a row of the screen to either of two rows of the picture. Without a graphics card it also
+    // rounds the colors it mixes, by up to 24. A view that is one pixel beside its place differs in a fifth of the pixels or more.
     check(`The screen shows a mirror image of a ${width} x ${height} picture at ${Math.round(zoom * 100)}%, around ${x}${suffix(dpr)}`, picture.width > 50 && picture.off <= picture.width * picture.height * (Number.isInteger(zoom * dpr) ? 0 : .005) && marks.ink > 50 && marks.off <= marks.ink * .04, found);
   }
   await set(false); await page.evaluate(() => { Object.assign(paintApp.state, { sjSymmetry: 'off', grid: false, tool: 'select' }); paintApp.doc.deselect(); });
