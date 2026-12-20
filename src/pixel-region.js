@@ -42,10 +42,10 @@ export class Region {
     if (last !== -1) for (let at = stride - 1; at < bits.length; at += stride) bits[at] &= last;
     return this;
   }
-  /** Select the pixels of whole rows whose alpha is 128 or more, from their words. */
-  take(words, top, rows) {
-    const { bits, width } = this;
-    for (let row = 0, at = 0, to = top * this.stride; row < rows; row++) for (let x = 0; x < width; x += 32, to++) {
+  /** Select the pixels of a box whose alpha is 128 or more, from their words. Its `x` is a multiple of 32. */
+  take(words, { x: left, y: top, width, height }) {
+    const { bits, stride } = this;
+    for (let row = 0, at = 0; row < height; row++) for (let x = 0, to = (top + row) * stride + (left >> 5); x < width; x += 32, to++) {
       let word = 0;
       // Such a word is negative.
       for (let bit = 0, end = Math.min(32, width - x); bit < end; bit++, at++) word |= words[at] >>> 31 << bit;

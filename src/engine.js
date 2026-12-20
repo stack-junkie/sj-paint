@@ -412,16 +412,32 @@ function cropMask(mask, stride, { x, y, width, height }) {
 }
 /** Parts of a height as [top, rows]. Bytes of a whole large picture take longer to get than to look at. */
 function* bands(width, height) { const most = Math.max(1, Math.floor(2 ** 20 / width)); for (let top = 0; top < height; top += most) yield [top, Math.min(most, height - top)]; }
+/** The lowest and highest x of the sides of a polygon between two heights, or null when none is there. */
+function sidesBetween(points, top, bottom) {
+  let low = Infinity, high = -Infinity;
+  points.forEach((a, index) => {
+    const b = points[(index + 1) % points.length];
+    if (Math.max(a.y, b.y) < top || Math.min(a.y, b.y) > bottom) return;
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const x = from.y === to.y ? from.x : from.x + (Math.min(bottom, Math.max(top, from.y)) - from.y) * (to.x - from.x) / (to.y - from.y);
+      low = Math.min(low, x); high = Math.max(high, x);
+    }
+  });
+  return low > high ? null : [low, high];
+}
 /** The pixels of `area` that a polygon covers at least half of, as a region of that size. It is drawn whole, because a part of it can come out with other edge pixels. */
 function polygonArea(polygon, { x, y, width, height }) {
-  const ctx = context(createCanvas(width, height)), region = new Region(width, height);
+  const ctx = context(createCanvas(width, height)), region = new Region(width, height), points = polygon.map(point => ({ x: point.x - x, y: point.y - y }));
   ctx.beginPath();
-  polygon.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x - x, point.y - y));
+  points.forEach((point, index) => ctx[index ? 'lineTo' : 'moveTo'](point.x, point.y));
   ctx.closePath();
   ctx.fill();
   for (const [top, rows] of bands(width, height)) {
-    const { buffer } = ctx.getImageData(0, top, width, rows).data;
-    region.take(new Int32Array(buffer), top, rows); buffer.transfer?.(0);
+    // Nothing is drawn further than a pixel from the sides.
+    const sides = sidesBetween(points, top - 1, top + rows + 1), left = sides && Math.max(0, Math.floor(sides[0]) - 1 & -32), right = sides && Math.min(width, Math.ceil(sides[1]) + 1);
+    if (!sides || left >= right) continue;
+    const { buffer } = ctx.getImageData(left, top, right - left, rows).data;
+    region.take(new Int32Array(buffer), { x: left, y: top, width: right - left, height: rows }); buffer.transfer?.(0);
   }
   ctx.canvas.width = ctx.canvas.height = 0;
   return region;
