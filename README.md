@@ -135,6 +135,10 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Turn on **While held** to use the tool only until you let go. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
 
+**Quick menu**
+
+The quick menu is a circle at the pointer with your first eight favorite brushes, recent colors, zoom, **Mirror view**, **Hide panels** and **Swap with the previous color**. With no favorite it shows recent brushes. Set a key or mouse button for **Quick menu** in **Custom shortcuts…**, or open it from **SJ Paint tools**. Right-click a color or hold Shift to set Color 2. It closes on a choice, Escape or a click outside. The arrow keys, Tab and Enter work in it too.
+
 **Drawing defaults and recent colors**
 
 Open **Settings > Drawing defaults** to choose the starting tool, SJ brush, brush and eraser sizes and opacity, colors, tolerance, stabilizer and Pixel pen behavior. Choose **Use current tools and colors** to start from the current drawing setup. Changes apply at the next launch.
@@ -143,6 +147,7 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 
 **Colors**
 
+- Hold the button down with the Color picker to see the new color beside the current one, then let go to take it. Escape keeps the current color. **Swap with the previous color** goes back to the color from before the last pick, and custom shortcuts can run it.
 - **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
 - Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
 - Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.

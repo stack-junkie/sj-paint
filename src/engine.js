@@ -1047,10 +1047,16 @@ export class PaintDocument extends EventTarget {
     } };
   }
   /** The color the picture shows at a pixel, as a #rrggbb string. */
-  colorAt(x, y) {
-    let word = 0;
-    this.searchPixels().read(y, 1, words => { word = words[x]; });
-    return `#${[0, 8, 16].map(shift => (word >>> shift & 255).toString(16).padStart(2, '0')).join('')}`;
+  colorAt(x, y) { return this.colorReader()(x, y); }
+  /** `colorAt` for many pixels one after the other. What it has to draw first, which can be the whole picture, is drawn again only after an edit. */
+  colorReader() {
+    let drawn = null, pixels = null;
+    return (x, y) => {
+      if (!this.matchesEditTarget(drawn)) { drawn = this.captureEditTarget(); pixels = this.searchPixels(); }
+      let word = 0;
+      pixels.read(y, 1, words => { word = words[x]; });
+      return `#${[0, 8, 16].map(shift => (word >>> shift & 255).toString(16).padStart(2, '0')).join('')}`;
+    };
   }
 
   /** `renderTo`, exactly, with scratch surfaces that are kept in `scratch`, so that the display keeps its own, which can have another size. */
