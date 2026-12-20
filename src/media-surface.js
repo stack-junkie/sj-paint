@@ -34,6 +34,8 @@ export function createMediaSurface(ctx, fields, kept) {
     const index = row * columns + column;
     return tiles[index] ??= { x: column * TILE, y: row * TILE, source: readTile(column, row), data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
   }
+  /** One more number per pixel of a tile, number `n`, for what reaches few tiles. A tile has it from the first time it is asked for. */
+  const extra = (tile, n) => (tile.extras ??= [])[n] ??= new Float32Array(TILE * TILE);
   /** The tile of a pixel and the pixel's place in it. Pixels outside the picture count as the nearest one inside. */
   const tileOf = (x, y) => tileAt((x < 0 ? 0 : x >= width ? width - 1 : x) >> TILE_SHIFT, (y < 0 ? 0 : y >= height ? height - 1 : y) >> TILE_SHIFT);
   const placeIn = (x, y) => ((y < 0 ? 0 : y >= height ? height - 1 : y) & TILE_MASK) << TILE_SHIFT | (x < 0 ? 0 : x >= width ? width - 1 : x) & TILE_MASK;
@@ -95,7 +97,7 @@ export function createMediaSurface(ctx, fields, kept) {
   }
   /** Let go of everything. Returns the surface it used, if any, which the caller then frees. */
   function release() { const used = scratch; scratch = image = undefined; tiles.length = changed.length = 0; blocks?.clear(); return used; }
-  const surface = { width, height, each, touch, tileOf, placeIn, gather, copy, flush, release };
+  const surface = { width, height, each, touch, tileOf, extra, placeIn, gather, copy, flush, release };
   return surface;
 }
 
@@ -108,3 +110,14 @@ export function writePixel(bytes, at, r, g, b, a) {
   const scale = 255 / a;
   bytes[at] = r * scale; bytes[at + 1] = g * scale; bytes[at + 2] = b * scale; bytes[at + 3] = a * 255;
 }
+
+/** The look of a surface with four fields, premultiplied color and cover, laid over the picture or taken out of it with `erase`. */
+export const shadeCover = ({ opacity, erase }) => function shade(tile, left, top, right, bottom, bytes) {
+  const { data, source } = tile;
+  for (let y = top; y < bottom; y++) for (let x = left, n = (y * TILE + left) * 4, at = n; x < right; x++, n += 4, at += 4) {
+    if (data[n + 3] < .004) continue;
+    if (erase) { erasePixel(bytes, at, data[n + 3] * opacity); continue; }
+    const rest = (1 - data[n + 3] * opacity) * source[at + 3] / 65025;
+    writePixel(bytes, at, data[n] * opacity + source[at] * rest, data[n + 1] * opacity + source[at + 1] * rest, data[n + 2] * opacity + source[at + 2] * rest, data[n + 3] * opacity + rest * 255);
+  }
+};

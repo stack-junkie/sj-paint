@@ -66,7 +66,9 @@ const toneBars = brush => ({ shadows: '#484848', highlights: '#dddddd' })[brush.
 const PAINT_EFFECTS = { blur: sameColor, smudge: sameColor, lift: sameColor, replace: grayBars, darken: grayBars, dodge: toneBars, burn: toneBars };
 
 /** Whether a brush only changes paint that is already there, so it shows nothing on an empty layer. */
-export const changesPaint = brush => Object.hasOwn(PAINT_EFFECTS, brush.effect) || needsPaint(brush);
+export const changesPaint = brush => Object.hasOwn(PAINT_EFFECTS, brush.effect) || needsPaint(brush) || brush.effect === 'shape' && brush.shape === 'cut';
+/** Whether a brush shows what it does where the stroke meets itself. */
+const meetsItself = brush => brush.effect === 'path' || brush.effect === 'shape' && brush.shape !== 'boxes';
 
 const blends = brush => brush.effect === 'blur' || brush.effect === 'smudge';
 /** Whether a brush can erase with the color 'transparent'. One that only moves, blends or tones paint has no use for a color. */
@@ -816,6 +818,10 @@ export function drawBrushSample(context, brush, { color = '#000000', size = 10 }
   // A sample is only a few brush sizes long, so its sprigs grow sooner than they do on a picture.
   if (stampsSprigs(brush)) brush = { ...brush, taper: Math.ceil(brush.taper * .4) };
   const stroke = createSjStroke(context, brush, { color, size, opacity: 1, seed: `sample:${brush.id}`, display: true });
-  for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
+  if (meetsItself(brush)) {
+    // Loops that get closer to each other along the way, so the sample has wide and tight turns and crossings.
+    const tall = height * .34, wide = Math.min(tall, width * .14), room = width - (size + wide) * 2, loops = Math.max(2, Math.round(room / wide / 1.5)), steps = Math.ceil(loops * TAU * tall / 2);
+    for (let i = 0; i <= steps; i++) { const t = i / steps, turn = t * loops * TAU; stroke.move(size + wide + room * t * (1.45 - .45 * t) - wide * Math.sin(turn), height / 2 + tall * Math.cos(turn) * (1 - .25 * t), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
+  } else for (let x = size; x <= width - size; x += 2) { const t = (x - size) / Math.max(1, width - size * 2); stroke.move(x, height / 2 + height * .22 * Math.sin(t * TAU), .25 + .5 * Math.sin(t * Math.PI), t * 400); }
   stroke.end();
 }

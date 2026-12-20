@@ -1,5 +1,6 @@
 import { mediaCollections } from './natural-media-brushes.js';
 import { PATTERN_OPTIONS } from './brush-textures.js';
+import { CUTOUT_TIPS } from './brush-cutouts.js';
 
 // The preset label identifies the mark. Size and color still come from the drawing controls.
 export const collections = {
@@ -44,6 +45,7 @@ export const motifs = [
   ['wet', 'Pooled wet ink'],
   ['knife', 'Palette knife'],
   ['bleed', 'Ink bleed'],
+  ...CUTOUT_TIPS,
 ];
 
 export function extraBrushes(preset) {
