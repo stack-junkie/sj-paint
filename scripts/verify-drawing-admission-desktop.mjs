@@ -13,7 +13,7 @@ export async function verifyDrawingAdmissionDesktop(page, check) {
   const click = async (x, y) => { await move(x, y); await page.mouse.down(); await page.mouse.up(); };
   try {
     await page.locator('#zoom-presets').selectOption({ label: '100%' });
-    await page.waitForFunction(() => { const c = document.querySelector('#overlay'); return Math.abs(c.getBoundingClientRect().width - c.width) < 0.01; },
+    await page.waitForFunction(() => { const c = document.querySelector('#canvas'); return Math.abs(c.getBoundingClientRect().width - c.width) < 0.01; },
       null, { polling: 100 });
     await page.locator('#viewport').evaluate(viewport => { viewport.scrollTop = 0; viewport.scrollLeft = 0; });
     await tool('text'); await click(20, 20); await page.locator('.text-editor').pressSequentially('Preserved draft');

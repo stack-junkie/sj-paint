@@ -1,14 +1,16 @@
 import { memoryError } from './canvas-memory.js';
-import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
-import { LARGE_PIXELS } from './brushes.js';
+import { PAINT_LIMITS, BLEND_MODES, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
 import { checkProject } from './project-check.js';
 import PROJECT from './project-format.json' with { type: 'json' };
-import { readPaint, writePaint } from './paint-format.js';
+import { readPaint } from './paint-format.js';
 import { readTiff, writeTiff, writeTiffAsync } from './tiff.js';
 import { writeGif } from './gif.js';
+import { writeBmp } from './bmp.js';
+import { saveInBackground } from './save-encode.js';
 import { isIco, readIco, writeIco, ICO_SIZES } from './sj-ico.js';
-import { readPsd, writePsd } from './sj-psd.js';
-import { normalizeResolution, readImageResolution, writeImageResolution, resolutionPixelsPerMetre } from './image-metadata.js';
+import { readPsd } from './sj-psd.js';
+import { readOra } from './sj-ora.js';
+import { normalizeResolution, readImageResolution, writeImageResolution } from './image-metadata.js';
 
 // Image files, .paint files and exports share the file limit. A project's JSON text has its own, lower limit.
 const MAX_BYTES = PAINT_LIMITS.maxFileBytes;
@@ -31,7 +33,7 @@ function filename(name, extension) {
   let stem = String(name || 'Untitled').replace(/^.*[/\\]/, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/[. ]+$/g, '');
   const suffix = stem.slice(stem.lastIndexOf('.') + 1).toLowerCase();
-  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'svg', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
+  if (stem.includes('.') && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', 'psd', 'ora', 'svg', 'paint', ...PROJECT.readableExtensions].includes(suffix)) stem = stem.slice(0, stem.lastIndexOf('.'));
   stem = stem.replace(/[. ]+$/g, '') || 'Untitled';
   if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = `_${stem}`;
   return `${stem}.${extension}`;
@@ -94,9 +96,78 @@ function decodePsd(bytes, name, encodedBytes) {
     data: { width: psd.width, height: psd.height, resolution, background: null, layers, activeLayerId: layers.at(-1).id } };
 }
 
+// An OpenRaster file with layers opens as a layered document. One without layers, or with more than the document holds, opens
+// as its merged picture. Every layer is decoded here, so a damaged file fails before the open document changes.
+const isZip = bytes => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
+// Pictures are decoded on a worker and drawn in strips, so that a large layer does not hold up the window.
+const pause = () => new Promise(resolve => setTimeout(resolve));
+function oraDecoder() {
+  const worker = typeof Worker === 'function' ? new Worker(new URL('./ora-decode-worker.js', import.meta.url), { type: 'module' }) : null;
+  return {
+    decode: png => worker ? new Promise((resolve, reject) => {
+      worker.onerror = () => reject(new Error('A picture in this OpenRaster file could not be decoded.'));
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.bitmap);
+      const copy = png.slice();
+      worker.postMessage({ png: copy }, [copy.buffer]);
+    }) : createImageBitmap(new Blob([png], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      .catch(() => { throw new Error('A picture in this OpenRaster file could not be decoded.'); }),
+    close: () => worker?.terminate(),
+  };
+}
+async function drawInStrips(context, bitmap, x, y) {
+  for (let top = 0; top < bitmap.height; top += 256) {
+    const rows = Math.min(256, bitmap.height - top);
+    context.drawImage(bitmap, 0, top, bitmap.width, rows, x, y + top, bitmap.width, rows);
+    if (top + 256 < bitmap.height) await pause();
+  }
+}
+async function decodeOra(bytes, name, encodedBytes, picture) {
+  const fits = (width, height, count) => { try { assertDocumentBudget(width, height, count); return true; } catch { return false; } };
+  const ora = await readOra(bytes, { admit: dimensions, fits, maxLayers: PAINT_LIMITS.maxLayers, maxBytes: MAX_BYTES });
+  const resolution = normalizeResolution(ora.resolution), { width, height } = ora, canvases = [], decoder = oraDecoder();
+  const notice = ora.notes.length ? { notice: `Opened with changes: ${ora.notes.join('; ')}.` } : {};
+  try {
+    if (!ora.layers.length) {
+      const { png } = await ora.mergedImage(), bitmap = await decoder.decode(png);
+      try {
+        if (bitmap.width !== width || bitmap.height !== height) throw new Error('This OpenRaster file is damaged.');
+        const canvas = createCanvas(width, height); canvases.push(canvas);
+        await drawInStrips(canvas.getContext('2d'), bitmap, 0, 0);
+        canvases.length = 0;
+        return { canvas, name, resolution, encodedBytes, ...notice };
+      } finally { bitmap.close(); }
+    }
+    const layers = [];
+    for (let index = 0; index < ora.layers.length; index++) {
+      const item = ora.layers[index], { png, width: pictureWidth, height: pictureHeight } = await ora.layerImage(index), bitmap = await decoder.decode(png);
+      try {
+        if (bitmap.width !== pictureWidth || bitmap.height !== pictureHeight) throw new Error('This OpenRaster file is damaged.');
+        const canvas = createCanvas(width, height); canvases.push(canvas);
+        await drawInStrips(canvas.getContext('2d'), bitmap, item.x, item.y);
+        layers.push({ id: `ora-${index}`, name: item.name, visible: item.visible, opacity: item.opacity, blend: item.blend, lockAlpha: false, clip: false, group: item.group, canvas });
+      } finally { bitmap.close(); }
+    }
+    // A paste wants one picture: the visible layers with their groups. Opening a document does not, and skips the cost.
+    const flat = picture ? createCanvas(width, height) : undefined, context = flat?.getContext('2d');
+    if (flat) for (const layer of layers) {
+      const group = ora.groups.find(item => item.id === layer.group);
+      if (!layer.visible || group?.visible === false) continue;
+      context.globalAlpha = layer.opacity * (group?.opacity ?? 1);
+      context.globalCompositeOperation = BLEND_MODES.find(([id]) => id === layer.blend)?.[2] ?? 'source-over';
+      context.drawImage(layer.canvas, 0, 0);
+    }
+    canvases.length = 0;
+    return { ...(flat ? { canvas: flat } : {}), name, format: PROJECT.extension, raster: true, resolution, encodedBytes, ...notice,
+      data: { width, height, resolution, background: null, layers, groups: ora.groups, activeLayerId: layers.at(-1).id } };
+  } catch (error) {
+    for (const canvas of canvases) canvas.width = canvas.height = 0;
+    throw error;
+  } finally { decoder.close(); }
+}
+
 // With `oversize`, a picture the browser can decode but the drawing cannot hold comes back as `bitmap`, with no canvas,
 // so Paste can offer a smaller size. The caller closes the bitmap.
-async function decode(blob, name, { oversize = false } = {}) {
+async function decode(blob, name, { oversize = false, picture = false } = {}) {
   if (!blob.size || blob.size > MAX_BYTES) throw new Error(`Choose an image of at most ${describeBytes(MAX_BYTES)}.`);
   const bytes = new Uint8Array(await blob.arrayBuffer()), header = bytes;
   const tiffHeader = (header[0] === 73 && header[1] === 73 && [42, 43].includes(header[2]) && header[3] === 0) ||
@@ -109,6 +180,7 @@ async function decode(blob, name, { oversize = false } = {}) {
     return { canvas, name, format: 'tiff', resolution, encodedBytes: blob.size };
   }
   if (header[0] === 0x38 && header[1] === 0x42 && header[2] === 0x50 && header[3] === 0x53) return decodePsd(bytes, name, blob.size);
+  if (isZip(bytes)) return decodeOra(bytes, name, blob.size, picture);
   if (isIco(bytes)) {
     const icon = readIco(bytes, { admit: dimensions });
     if (icon.rgba) return { canvas: rgbaCanvas(icon.rgba, icon.width, icon.height), name, resolution: normalizeResolution(), encodedBytes: blob.size };
@@ -117,15 +189,13 @@ async function decode(blob, name, { oversize = false } = {}) {
   const resolution = readImageResolution(bytes);
   let bitmap;
   try { bitmap = await createImageBitmap(blob); }
-  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD or supported TIFF.'); }
+  catch { throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, BMP, ICO, PSD, ORA or supported TIFF.'); }
   let handedOver = false;
   try {
     if (oversize && !fitsPicture(bitmap.width, bitmap.height)) { handedOver = true; return { bitmap, name, resolution, encodedBytes: blob.size }; }
     dimensions(bitmap.width, bitmap.height);
-    // Dragging a paste draws it in every frame, which is quick only from the graphics card. Large pictures are drawn in main
-    // memory, and an opened picture becomes a layer, which belongs there too.
-    const pasted = oversize && bitmap.width * bitmap.height <= LARGE_PIXELS;
-    const canvas = pasted ? Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }) : createCanvas(bitmap.width, bitmap.height);
+    // Layers and selections are in main memory. Drawn from a canvas on the graphics card, they would be slow to read ever after.
+    const canvas = createCanvas(bitmap.width, bitmap.height);
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
     return { canvas, name, resolution, encodedBytes: blob.size };
   } finally { if (!handedOver) bitmap.close(); }
@@ -145,14 +215,15 @@ async function decodeDesktopFile(result, allowProjects, options) {
   return { ...decoded, ...(result.target ? { target: result.target, targetFormat: result.targetFormat } : {}) };
 }
 
-export async function openImageFile({ allowProjects = false, oversize = false } = {}) {
+/** Let the user choose a picture. `remember` is for one that becomes the drawing, so that the desktop lists it in Recent. */
+export async function openImageFile({ allowProjects = false, remember = false, oversize = false, picture = false } = {}) {
   if (window.paintDesktop) {
-    const result = await window.paintDesktop.openImage({ allowProjects });
-    return result ? decodeDesktopFile(result, allowProjects, { oversize }) : null;
+    const result = await window.paintDesktop.openImage({ allowProjects, remember });
+    return result ? decodeDesktopFile(result, allowProjects, { oversize, picture }) : null;
   }
   const projects = allowProjects ? `,.paint,${PROJECT.readableExtensions.map(extension => `.${extension}`).join(',')}` : '';
-  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd${projects}`);
-  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize }) : null;
+  const file = await chooseFile(`image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff,.bmp,.tif,.tiff,.ico,.psd,.ora${projects}`);
+  return file ? allowProjects && isProjectFile(file.name) ? readProjectFile(file) : readImageFile(file, { oversize, picture }) : null;
 }
 
 // The longest side each format holds. Chromium cuts a longer picture off without an error when it encodes JPEG or WebP.
@@ -163,7 +234,8 @@ function assertFormatSize({ width, height }, format) {
   if (Math.max(width, height) > limit) throw new Error(`A ${{ jpeg: 'JPEG', webp: 'WebP', psd: 'PSD' }[format]} picture can have up to ${limit} pixels per side. Save this one as PNG or as a project.`);
 }
 
-function canvasBlob(canvas, type, quality = 0.92) {
+const QUALITY = 0.92;
+function canvasBlob(canvas, type, quality = QUALITY) {
   dimensions(canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
     if (!blob) reject(memoryError());
@@ -173,48 +245,11 @@ function canvasBlob(canvas, type, quality = 0.92) {
   }, type, quality));
 }
 
-function flattenedCanvas(canvas) {
-  const flat = createCanvas(canvas.width, canvas.height);
-  const context = flat.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, flat.width, flat.height);
-  context.drawImage(canvas, 0, 0);
-  return flat;
-}
-
-export function exportBmp(canvas, { resolution: requestedResolution } = {}) {
+export function exportBmp(canvas, { resolution } = {}) {
   dimensions(canvas.width, canvas.height);
   const { width, height } = canvas;
-  const stride = Math.ceil(width * 3 / 4) * 4;
-  const imageBytes = stride * height;
-  if (54 + imageBytes > MAX_BYTES) throw new Error(`The BMP exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
-  const bytes = new Uint8Array(54 + imageBytes);
-  const view = new DataView(bytes.buffer);
-  bytes[0] = 0x42;
-  bytes[1] = 0x4d;
-  view.setUint32(2, bytes.length, true);
-  view.setUint32(10, 54, true);
-  view.setUint32(14, 40, true);
-  view.setInt32(18, width, true);
-  view.setInt32(22, height, true);
-  view.setUint16(26, 1, true);
-  view.setUint16(28, 24, true);
-  view.setUint32(34, imageBytes, true);
-  const resolution = normalizeResolution(requestedResolution);
-  view.setInt32(38, resolutionPixelsPerMetre(resolution.xDpi, 0x7fffffff), true);
-  view.setInt32(42, resolutionPixelsPerMetre(resolution.yDpi, 0x7fffffff), true);
   const rgba = canvas.getContext('2d').getImageData(0, 0, width, height).data;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const source = (y * width + x) * 4;
-      const target = 54 + (height - 1 - y) * stride + x * 3;
-      const alpha = rgba[source + 3] / 255;
-      bytes[target] = Math.round(rgba[source + 2] * alpha + 255 * (1 - alpha));
-      bytes[target + 1] = Math.round(rgba[source + 1] * alpha + 255 * (1 - alpha));
-      bytes[target + 2] = Math.round(rgba[source] * alpha + 255 * (1 - alpha));
-    }
-  }
-  return new Blob([bytes], { type: MIME.bmp });
+  return new Blob([writeBmp({ width, height, rgba }, { resolution })], { type: MIME.bmp });
 }
 
 export function exportGif(canvas) {
@@ -247,17 +282,19 @@ export async function saveImageFile(canvas, format = 'png', name = 'Untitled', {
   if (!Object.hasOwn(MIME, format)) throw new Error('Supported exports are PNG, JPEG, GIF, TIFF, WebP and BMP.');
   assertFormatSize(canvas, format);
   const resolution = normalizeResolution(requestedResolution);
-  let blob = format === 'bmp' ? exportBmp(canvas, { resolution }) : format === 'gif' ? exportGif(canvas) :
-    format === 'tiff' ? await exportTiffAsync(canvas, { resolution }) :
-    await canvasBlob(format === 'jpeg' ? flattenedCanvas(canvas) : canvas, MIME[format]);
-  if (format === 'png' || format === 'jpeg') blob = new Blob([writeImageResolution(new Uint8Array(await blob.arrayBuffer()), format, resolution)], { type: MIME[format] });
-  if (blob.size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
+  // These formats encode on a worker. The picture is captured now, before the first wait, so later edits stay out.
+  const background = ['bmp', 'gif', 'tiff', 'jpeg'].includes(format) ? saveInBackground({ format, width: canvas.width, height: canvas.height, quality: QUALITY, options: { resolution } }, [canvas]) : null;
+  let blob = null, bytes = null;
+  if (background) bytes = await background; else blob = await canvasBlob(canvas, MIME[format]);
+  if (format === 'png' || format === 'jpeg') { bytes = writeImageResolution(bytes ?? new Uint8Array(await blob.arrayBuffer()), format, resolution); blob = null; }
+  const size = bytes ? bytes.length : blob.size;
+  if (size > MAX_BYTES) throw new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format === 'jpeg' ? 'jpg' : format);
   if (window.paintDesktop) {
-    const result = await window.paintDesktop.saveImage({ bytes: new Uint8Array(await blob.arrayBuffer()), suggestedName, format, ...(target !== undefined ? { target } : {}) });
-    return result ? { ...result, encodedBytes: blob.size } : null;
+    const result = await window.paintDesktop.saveImage({ bytes: bytes ?? new Uint8Array(await blob.arrayBuffer()), suggestedName, format, ...(target !== undefined ? { target } : {}) });
+    return result ? { ...result, encodedBytes: size } : null;
   }
-  return { ...download(blob, suggestedName), encodedBytes: blob.size };
+  return { ...download(blob ?? new Blob([bytes], { type: MIME[format] }), suggestedName), encodedBytes: size };
 }
 
 /** Export SVG text. SVG is export only; the app does not open it. */
@@ -285,9 +322,20 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
 /** Export the layers as a Photoshop document. */
 export async function savePsdFile(doc, name = 'Untitled') {
   assertFormatSize(doc, 'psd');
-  const pixels = canvas => new Uint8Array(canvas.getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer);
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip, rgba: pixels(doc.layerCanvas(layer)) }));
-  return saveExport(writePsd({ width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, composite: pixels(doc.composite()) }), 'psd', name);
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip }));
+  const bytes = await saveInBackground({ format: 'psd', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers },
+    [...doc.layers.map(layer => doc.layerCanvas(layer)), doc.composite()]);
+  return saveExport(bytes, 'psd', name);
+}
+/** Export the layers and groups as an OpenRaster file. */
+export async function saveOraFile(doc, name = 'Untitled') {
+  // The merged picture is drawn in bands. The layers are captured in the same turn that it is found still to be current.
+  const merged = await doc.compositeInBands();
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, group: layer.group }));
+  const groups = doc.groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
+  const bytes = await saveInBackground({ format: 'ora', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, groups },
+    [...doc.layers.map(layer => doc.layerCanvas(layer)), merged]);
+  return saveExport(bytes, 'ora', name);
 }
 /** Save a WAV recording. */
 export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
@@ -295,7 +343,7 @@ async function saveExport(bytes, format, name) {
   if (bytes.length > MAX_BYTES) throw new Error(`The exported file exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format);
   if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes, suggestedName, format })) || null;
-  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
+  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav', ora: 'image/openraster' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
 function validateProject(data) {
@@ -363,11 +411,9 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
     ctx.fillStyle = doc.background; ctx.fillRect(0, 0, 1, 1);
     background = [...ctx.getImageData(0, 0, 1, 1).data];
   }
-  const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution),
-    background,
-    layers: doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer),
-      rgba: new Uint8Array(doc.layerCanvas(layer).getContext('2d').getImageData(0, 0, doc.width, doc.height).data.buffer) })) };
-  const bytes = await writePaint(data);
+  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer) }));
+  const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution), background, layers };
+  const bytes = await saveInBackground({ format: 'paint', width: doc.width, height: doc.height, data }, doc.layers.map(layer => doc.layerCanvas(layer)));
   const suggestedName = filename(name, 'paint');
   const result = window.paintDesktop ? await window.paintDesktop.savePaint({ bytes, suggestedName, ...(target !== undefined ? { target } : {}) }) :
     download(new Blob([bytes], { type: 'application/octet-stream' }), suggestedName);
@@ -394,7 +440,7 @@ export async function pasteImage() {
   if (!navigator.clipboard?.read) throw new Error('Use the keyboard Paste command or open an image file in this browser.');
   for (const item of await navigator.clipboard.read()) {
     const type = item.types.find(value => value.startsWith('image/'));
-    if (type) { const picture = await decode(await item.getType(type), 'Clipboard.png', { oversize: true }); return picture.canvas ?? picture.bitmap; }
+    if (type) { const picture = await decode(await item.getType(type), 'Clipboard.png', { oversize: true, picture: true }); return picture.canvas ?? picture.bitmap; }
   }
   return null;
 }

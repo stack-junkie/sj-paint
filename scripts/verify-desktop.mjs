@@ -218,11 +218,11 @@ try {
         worker.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve([...data.image.data.slice(0,4)]);
         const source = new ImageData(512,512);
         source.data.set([10,20,30,255]);
-        worker.postMessage({id:'invert',source,settings:{values:{channel:'rgb',amount:100},mix:100}}, [source.data.buffer]);
+        createImageBitmap(source).then(bitmap => worker.postMessage({id:'invert',bitmap,settings:{values:{channel:'rgb',amount:100},mix:100}}, [bitmap]), reject);
       });
     } finally { clearTimeout(timer); worker.terminate(); }
   }, workerFile);
-  check('packaged filter worker processes transferred RGBA pixels', filtered.join() === '245,235,225,255', filtered);
+  check('packaged filter worker processes a transferred picture', filtered.join() === '245,235,225,255', filtered);
   await verifyAiReleaseBoundaryDesktop(page, check);
   if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow) && process.env.SJ_PAINT_TEST_LOCAL_AI === '1') await verifyLocalAiDesktop(page, check);
   else if (!['--workflow managed-ai','--workflow managed-generation','--workflow installed-ai'].includes(workflow)) {

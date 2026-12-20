@@ -1,9 +1,12 @@
+import { PANELS_EVENT } from './hidden-panels.js';
 const storageKey = 'sj-panel-layout';
 const edges = ['left', 'right', 'top', 'bottom'];
 const horizontal = side => side === 'top' || side === 'bottom';
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
 const number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 const rect = el => el.getBoundingClientRect();
+// While the panels are hidden they have no size, so nothing is measured, saved or fitted until they return.
+const concealed = () => document.body.classList.contains('panels-hidden');
 
 export function nearEdge(x, y, bounds) {
   const gaps = [x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y];
@@ -26,6 +29,7 @@ function defaults() {
     builder: pane(1, 308, 450),
     history: pane(2, 212, 300),
     swatches: { ...pane(1, 234, 226), floating: true },
+    reference: { ...pane(3, 300, 280), floating: true },
   };
 }
 
@@ -35,7 +39,7 @@ function readLayout() {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return data;
     for (const side of edges) if (Number.isFinite(saved.sizes?.[side])) data.sizes[side] = saved.sizes[side];
-    for (const key of ['layers', 'builder', 'history', 'swatches']) {
+    for (const key of ['layers', 'builder', 'history', 'swatches', 'reference']) {
       const p = data[key],
         item = saved[key];
       if (!item || !edges.includes(item.dock)) continue;
@@ -44,7 +48,7 @@ function readLayout() {
       for (const k of ['x', 'y', 'w', 'h', 'order']) p[k] = number(item[k], p[k]);
       p.weight = clamp(number(item.weight, 1), 0.01, 100);
     }
-    for (const key of ['compact', 'paletteOpen', 'layersOpen', 'historyOpen']) data[key] = saved[key] === true;
+    for (const key of ['compact', 'paletteOpen', 'layersOpen', 'historyOpen', 'referenceOpen']) data[key] = saved[key] === true;
   } catch {}
   return data;
 }
@@ -55,16 +59,17 @@ export function panelLayout(palette, state) {
   const workspace = document.querySelector('.workspace'),
     viewport = workspace.querySelector('#viewport');
   const layers = document.querySelector('#layers-panel'),
-    history = document.querySelector('#history-panel');
+    history = document.querySelector('#history-panel'),
+    reference = document.querySelector('#reference-panel');
   const position = palette.querySelector('#pal-position');
-  const panels = [layers, palette, history],
+  const panels = [layers, palette, history, reference],
     docks = {};
   let data = readLayout(),
     compact = false,
     active;
-  const key = p => (p === layers ? 'layers' : p === history ? 'history' : compact ? 'swatches' : 'builder');
+  const key = p => (p === layers ? 'layers' : p === history ? 'history' : p === reference ? 'reference' : compact ? 'swatches' : 'builder');
   const config = p => data[key(p)];
-  const name = p => (p === layers ? 'Layers' : p === history ? 'History' : 'SJ Palette');
+  const name = p => (p === layers ? 'Layers' : p === history ? 'History' : p === reference ? 'Reference' : 'SJ Palette');
   const members = side =>
     panels
       .filter(p => !p.hidden && !config(p).floating && config(p).dock === side)
@@ -82,6 +87,7 @@ export function panelLayout(palette, state) {
           paletteOpen: !palette.hidden,
           layersOpen: !layers.hidden,
           historyOpen: !history.hidden,
+          referenceOpen: !reference.hidden,
         })
       );
     } catch {}
@@ -106,12 +112,12 @@ export function panelLayout(palette, state) {
       ? compact && members(side).length === 1 && members(side)[0] === palette
         ? 108
         : 210
-      : Math.max(...members(side).map(p => (p === palette ? (compact ? 234 : 296) : p === layers ? 238 : 196)), 180));
+      : Math.max(...members(side).map(p => (p === palette ? (compact ? 234 : 296) : p === layers ? 238 : p === reference ? 260 : 196)), 180));
 
   function floatBox(p) {
     const b = rect(workspace),
       c = config(p);
-    const width = clamp(c.w, p === history ? 180 : p === layers || compact ? 222 : 274, b.width);
+    const width = clamp(c.w, p === history || p === reference ? 180 : p === layers || compact ? 222 : 274, b.width);
     const height = clamp(c.h, 132, b.height);
     return {
       width,
@@ -124,6 +130,7 @@ export function panelLayout(palette, state) {
     for (const k of ['left', 'top', 'width', 'height']) el.style[k] = box[k] + 'px';
   }
   function fit() {
+    if (concealed()) return;
     // Reserve canvas space even when opposite edges are occupied.
     const available = workspace.offsetHeight + docks.top.offsetHeight + docks.bottom.offsetHeight;
     for (const side of edges) {
@@ -381,7 +388,7 @@ export function panelLayout(palette, state) {
       button.focus();
     };
     new ResizeObserver(() => {
-      if (!config(p).floating || p.hidden) return;
+      if (!config(p).floating || p.hidden || concealed()) return;
       const r = rect(p),
         box = floatBox(p);
       if (Math.abs(r.width - box.width) < 1 && Math.abs(r.height - box.height) < 1) return;
@@ -393,11 +400,16 @@ export function panelLayout(palette, state) {
   }
   new ResizeObserver(fit).observe(workspace);
   window.addEventListener('resize', fit);
+  document.addEventListener(PANELS_EVENT, event => {
+    if (event.detail.hidden) active?.();
+    else fit();
+  });
   position.onchange = () => place(palette, position.value);
   state.layers = !!data.layersOpen;
   layers.hidden = !state.layers;
   state.history = !!data.historyOpen;
   history.hidden = !state.history;
+  reference.hidden = data.referenceOpen !== true;
   arrange();
   const visibility = () => {
     arrange();

@@ -17,8 +17,20 @@ export const EDITS = {
     d.begin('Ink', { paint }); if (!early) canvas = d.paintCanvas;
     const c = canvas.getContext('2d'); c.fillStyle = color; if (erase) c.clearRect(...at); else c.fillRect(...at);
     if (cancel) { d.cancel(); return; }
-    const box = { left: at[0], top: at[1], right: at[0] + at[2], bottom: at[1] + at[3] };
-    d.commit(pick(2) ? { painted: box } : undefined); return 'Ink';
+    d.commit(); return 'Ink';
+  },
+  stroke(d, pick) {
+    // A stroke says where it paints. Now and then something that does not say so joins its edit.
+    const kept = d.beginStroke('Ink'), ink = (announce = true) => {
+      const [x, y, width, height] = [pick(d.width), pick(d.height), 1 + pick(9), 1 + pick(9)], c = d.paintCanvas.getContext('2d'); c.fillStyle = COLORS[pick(6)];
+      if (announce) kept.keep({ left: x, top: y, right: x + width, bottom: y + height });
+      if (pick(4)) c.fillRect(x, y, width, height); else c.clearRect(x, y, width, height);
+    };
+    ink(); ink();
+    const other = pick(6);
+    if (other === 0) { d.begin('Ink', { paint: true }); ink(false); }
+    if (other === 1) { d.setLayer(d.layers[pick(d.layers.length)].id, { opacity: .2 + pick(8) / 10 }); if (!d._transaction) return; ink(false); }
+    if (pick(4)) { d.commit(); return 'Ink'; } d.cancel();
   },
   cancelledPaint(d, pick) { EDITS.paint(d, pick, { cancel: true }); },
   paintAcrossLayers(d, pick) {
@@ -178,7 +190,7 @@ export async function verifyLargeEdits(page, check) {
     count('let go', () => d.commit()); count('drop', () => d.commitSelection()); count('undo', () => d.undo()); count('redo', () => d.redo());
     return found;
   });
-  const writes = ['fill', 'select all', 'select', 'drop'];
+  const writes = ['fill', 'select all'];
   check('an edit on one of several layers neither copies nor reads the others', Object.values(work).every(item => item.touched === 0), work);
   check('an edit copies at most the one layer it writes to', Object.entries(work).every(([name, item]) => item.copies <= (writes.includes(name) ? 1 : 0)), work);
   check('renaming, reordering, selecting everything and deselecting compare no pixels', ['rename', 'reorder', 'select all', 'deselect'].every(name => work[name].read === 0), work);

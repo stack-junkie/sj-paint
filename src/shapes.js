@@ -84,7 +84,6 @@ function shapePaint(ctx, style, color, display) {
   return pattern;
 }
 
-/** Draw a Paint-style shape in document coordinates. */
 /**
  * Forward path calls to a context and keep each subpath as a list of points.
  * Curves are flattened into short segments, which is enough for brush stamps.
@@ -129,20 +128,40 @@ function pathTracer(ctx) {
   };
 }
 
+/** Where a shape ends when Shift holds its angle or its proportions. */
+function constrainedEnd(type, x0, y0, x1, y1) {
+  if (type === 'line' || type === 'curve') {
+    const distance = Math.hypot(x1 - x0, y1 - y0);
+    const angle = Math.round(Math.atan2(y1 - y0, x1 - x0) / (Math.PI / 4)) * Math.PI / 4;
+    return [x0 + Math.cos(angle) * distance, y0 + Math.sin(angle) * distance];
+  }
+  const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  return [x0 + (x1 < x0 ? -size : size), y0 + (y1 < y0 ? -size : size)];
+}
+
+// The curves of a cloud reach past its frame by at most this share of its size.
+const OVERHANG = { 'cloud-callout': .01 };
+/**
+ * A box around everything that drawShape() paints with the same arguments, as { left, top, right, bottom }, or null when that
+ * is not known. The marks of an SJ brush outline can land far from the path.
+ */
+export function shapeBox(type, x0, y0, x1, y1, options = {}) {
+  const { lineWidth = 2, outline = 'solid', outlineBrush, constrain = false, points, controlPoints } = options;
+  if (outline.startsWith('sj-') && outlineBrush || ![x0, y0, x1, y1, lineWidth].every(Number.isFinite)) return null;
+  if (constrain) [x1, y1] = constrainedEnd(type, x0, y0, x1, y1);
+  const inside = [[x0, y0], [x1, y1], ...(type === 'polygon' && points || type === 'curve' && controlPoints || []).map(({ x, y }) => [x, y])];
+  const xs = inside.map(([x]) => x), ys = inside.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys);
+  // Two more pixels hold the smoothed rim.
+  const over = OVERHANG[type] ?? 0, edge = (outline === 'none' ? 0 : Math.max(.1, lineWidth) / 2) + 2;
+  return { left: left - (right - left) * over - edge, top: top - (bottom - top) * over - edge, right: right + (right - left) * over + edge, bottom: bottom + (bottom - top) * over + edge };
+}
+
+/** Draw a Paint-style shape in document coordinates. */
 export function drawShape(ctx, type, x0, y0, x1, y1, options = {}) {
   const { stroke = '#000000', fill = '#ffffff', lineWidth = 2,
     outline = 'solid', fillStyle = 'none', constrain = false, opacity = 1 } = options;
   if (![x0, y0, x1, y1, lineWidth].every(Number.isFinite)) return;
-  if (constrain) {
-    if (type === 'line' || type === 'curve') {
-      const distance = Math.hypot(x1 - x0, y1 - y0);
-      const angle = Math.round(Math.atan2(y1 - y0, x1 - x0) / (Math.PI / 4)) * Math.PI / 4;
-      x1 = x0 + Math.cos(angle) * distance; y1 = y0 + Math.sin(angle) * distance;
-    } else {
-      const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-      x1 = x0 + (x1 < x0 ? -size : size); y1 = y0 + (y1 < y0 ? -size : size);
-    }
-  }
+  if (constrain) [x1, y1] = constrainedEnd(type, x0, y0, x1, y1);
   // An SJ brush outline needs the outline as points, so the path is traced while it is built.
   const brushOutline = outline.startsWith('sj-') && options.outlineBrush ? options.outlineBrush : null;
   const path = brushOutline ? pathTracer(ctx) : ctx;

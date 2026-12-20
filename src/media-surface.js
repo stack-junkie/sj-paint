@@ -1,23 +1,38 @@
 // The working surface of a natural media stroke: the picture as it was, and what the stroke has laid on it, in tiles.
-import { makeSurface } from './brushes.js';
+import { isOnCard, makeSurface } from './stroke-surfaces.js';
 
 const { ceil, floor, max, min } = Math;
 export const TILE = 128;
+/** How many tiles across and down are read together from the graphics card. */
+const BLOCK = 4;
 /** Shift and mask that turn a pixel position into its tile and its place in the tile. */
 export const TILE_SHIFT = Math.log2(TILE), TILE_MASK = TILE - 1;
 
 /**
  * A stroke only works out the tiles it reaches, so its cost follows the painted area and not the size of the picture.
  * `fields` is how many numbers a stroke keeps per pixel. A tile holds them side by side in `data`, and the untouched
- * picture as bytes in `source`. A tile is read from `ctx` before anything can be written to it.
+ * picture as bytes in `source`. A tile is read from `ctx` before anything can be written to it. `kept`, when the caller needs
+ * the old pixels too, hears of each change before it is made.
  */
-export function createMediaSurface(ctx, fields) {
+export function createMediaSurface(ctx, fields, kept) {
   const { width, height } = ctx.canvas, columns = ceil(width / TILE), rows = ceil(height / TILE), tiles = [], changed = [];
   let scratch, image;
 
+  const blocks = isOnCard(ctx.canvas) ? new Map() : null;
+  /** The picture in one tile as bytes. A block is read before any of its tiles exists, so nothing has been painted there yet. */
+  function readTile(column, row) {
+    if (!blocks) return ctx.getImageData(column * TILE, row * TILE, TILE, TILE).data;
+    const side = BLOCK * TILE, over = column % BLOCK, down = row % BLOCK, number = (row - down) * columns + column - over;
+    let block = blocks.get(number);
+    if (!block) blocks.set(number, block = { left: BLOCK * BLOCK, data: ctx.getImageData((column - over) * TILE, (row - down) * TILE, side, side).data });
+    const bytes = new Uint8ClampedArray(TILE * TILE * 4);
+    for (let y = 0, from = (down * side + over) * TILE * 4; y < TILE; y++, from += side * 4) bytes.set(block.data.subarray(from, from + TILE * 4), y * TILE * 4);
+    if (!--block.left) blocks.delete(number);
+    return bytes;
+  }
   function tileAt(column, row) {
     const index = row * columns + column;
-    return tiles[index] ??= { x: column * TILE, y: row * TILE, source: ctx.getImageData(column * TILE, row * TILE, TILE, TILE).data, data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
+    return tiles[index] ??= { x: column * TILE, y: row * TILE, source: readTile(column, row), data: new Float32Array(TILE * TILE * fields), left: TILE, top: TILE, right: 0, bottom: 0 };
   }
   /** The tile of a pixel and the pixel's place in it. Pixels outside the picture count as the nearest one inside. */
   const tileOf = (x, y) => tileAt((x < 0 ? 0 : x >= width ? width - 1 : x) >> TILE_SHIFT, (y < 0 ? 0 : y >= height ? height - 1 : y) >> TILE_SHIFT);
@@ -70,6 +85,7 @@ export function createMediaSurface(ctx, fields) {
         tile.left = tile.top = TILE; tile.right = tile.bottom = 0;
         image.data.set(tile.source);
         shade(tile, left, top, left + across, top + down, image.data, surface);
+        kept?.keep({ left: x + left, top: y + top, right: x + left + across, bottom: y + top + down });
         scratch.context.putImageData(image, 0, 0, left, top, across, down);
         ctx.clearRect(x + left, y + top, across, down);
         ctx.drawImage(scratch.canvas, left, top, across, down, x + left, y + top, across, down);
@@ -78,7 +94,7 @@ export function createMediaSurface(ctx, fields) {
     } finally { ctx.restore(); changed.length = 0; }
   }
   /** Let go of everything. Returns the surface it used, if any, which the caller then frees. */
-  function release() { const used = scratch; scratch = image = undefined; tiles.length = changed.length = 0; return used; }
+  function release() { const used = scratch; scratch = image = undefined; tiles.length = changed.length = 0; blocks?.clear(); return used; }
   const surface = { width, height, each, touch, tileOf, placeIn, gather, copy, flush, release };
   return surface;
 }

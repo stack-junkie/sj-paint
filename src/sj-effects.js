@@ -7,6 +7,7 @@ import { hexToRgb } from './hex-color.js';
 import { COLOR_EFFECTS } from './sj-color-effects.js';
 import { ART_EFFECTS } from './sj-art-effects.js';
 import { SPATIAL_EFFECTS } from './sj-spatial-effects.js';
+import { LINE_ART_EFFECTS } from './sj-line-art.js';
 const clamp = value => value < 0 ? 0 : value > 255 ? 255 : value;
 const perPixel = (image, change) => {
   const { data } = image;
@@ -122,25 +123,33 @@ const store = (image, values) => {
     data[i] = a ? values[i] / a : 0; data[i + 1] = a ? values[i + 1] / a : 0; data[i + 2] = a ? values[i + 2] / a : 0; data[i + 3] = alpha;
   }
 };
-/** Box blur `values` (4 floats per pixel) `passes` times. Three passes are close to a Gaussian. */
-function blurValues(values, width, height, radius, passes = 3) {
+/** Box blur `values` (`channels` floats per pixel) `passes` times. Three passes are close to a Gaussian. */
+function blurValues(values, width, height, radius, passes = 3, channels = 4) {
   radius = Math.round(radius);
   if (radius < 1) return values;
   let source = values, target = new Float32Array(values.length);
-  const span = radius * 2 + 1;
-  const pass = (count, lines, step, lineStep) => {
-    for (let line = 0; line < lines; line++) for (let c = 0; c < 4; c++) {
-      const start = line * lineStep + c;
+  const span = radius * 2 + 1, stride = width * channels, sums = new Float64Array(stride);
+  const across = () => {
+    for (let line = 0; line < height; line++) for (let c = 0; c < channels; c++) {
+      const start = line * stride + c;
       let sum = 0;
-      for (let k = -radius; k <= radius; k++) sum += source[start + Math.max(0, Math.min(count - 1, k)) * step];
-      for (let k = 0; k < count; k++) {
-        target[start + k * step] = sum / span;
-        sum += source[start + Math.min(count - 1, k + radius + 1) * step] - source[start + Math.max(0, k - radius) * step];
+      for (let k = -radius; k <= radius; k++) sum += source[start + Math.max(0, Math.min(width - 1, k)) * channels];
+      for (let k = 0; k < width; k++) {
+        target[start + k * channels] = sum / span;
+        sum += source[start + Math.min(width - 1, k + radius + 1) * channels] - source[start + Math.max(0, k - radius) * channels];
       }
     }
-    [source, target] = [target, source];
   };
-  for (let n = 0; n < passes; n++) { pass(width, height, 4, width * 4); pass(height, width, width * 4, 4); }
+  // The columns go down side by side, one row at a time. One column at a time jumps a row ahead in memory for every pixel.
+  const down = () => {
+    sums.fill(0);
+    for (let k = -radius; k <= radius; k++) for (let i = 0, row = Math.max(0, Math.min(height - 1, k)) * stride; i < stride; i++) sums[i] += source[row + i];
+    for (let k = 0; k < height; k++) {
+      const row = k * stride, enters = Math.min(height - 1, k + radius + 1) * stride, leaves = Math.max(0, k - radius) * stride;
+      for (let i = 0; i < stride; i++) { target[row + i] = sums[i] / span; sums[i] += source[enters + i] - source[leaves + i]; }
+    }
+  };
+  for (let n = 0; n < passes; n++) for (const pass of [across, down]) { pass(); [source, target] = [target, source]; }
   return source;
 }
 function convolve(image, kernel, bias = 0) {
@@ -161,13 +170,41 @@ function convolve(image, kernel, bias = 0) {
 // Distance sliders are in picture pixels. `scale` shrinks them for a scaled-down preview.
 const px = (value, scale) => value * scale;
 
-/** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). */
+/** The two passes of the 3-4 chamfer, in place: `distance` holds 0 at seeds and a large number elsewhere. */
+function chamferPasses(distance, width, height) {
+  for (let y = 0, row = 0; y < height; y++, row += width) {
+    for (let x = 0; x < width; x++) {
+      const p = row + x;
+      let d = distance[p];
+      if (x > 0) { const v = distance[p - 1] + 3; if (v < d) d = v; }
+      if (y > 0) {
+        let v = distance[p - width] + 3; if (v < d) d = v;
+        if (x > 0) { v = distance[p - width - 1] + 4; if (v < d) d = v; }
+        if (x < width - 1) { v = distance[p - width + 1] + 4; if (v < d) d = v; }
+      }
+      distance[p] = d;
+    }
+  }
+  for (let y = height - 1, row = y * width; y >= 0; y--, row -= width) {
+    for (let x = width - 1; x >= 0; x--) {
+      const p = row + x;
+      let d = distance[p];
+      if (x < width - 1) { const v = distance[p + 1] + 3; if (v < d) d = v; }
+      if (y < height - 1) {
+        let v = distance[p + width] + 3; if (v < d) d = v;
+        if (x < width - 1) { v = distance[p + width + 1] + 4; if (v < d) d = v; }
+        if (x > 0) { v = distance[p + width - 1] + 4; if (v < d) d = v; }
+      }
+      distance[p] = d;
+    }
+  }
+}
+/** Distance from every pixel to the nearest seed pixel, in thirds of a pixel (3-4 chamfer). `seed` is a function of the pixel index. Everything is 1e9 when there is no seed. */
 export function chamfer(width, height, seed) {
   const distance = new Float32Array(width * height);
-  for (let p = 0; p < distance.length; p++) distance[p] = seed(p) ? 0 : 1e9;
-  const relax = (p, x, y, ox, oy, cost) => { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < width && ny < height) { const d = distance[ny * width + nx] + cost; if (d < distance[p]) distance[p] = d; } };
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const p = y * width + x; relax(p, x, y, -1, 0, 3); relax(p, x, y, 0, -1, 3); relax(p, x, y, -1, -1, 4); relax(p, x, y, 1, -1, 4); }
-  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) { const p = y * width + x; relax(p, x, y, 1, 0, 3); relax(p, x, y, 0, 1, 3); relax(p, x, y, 1, 1, 4); relax(p, x, y, -1, 1, 4); }
+  let any = false;
+  for (let p = 0; p < distance.length; p++) { const on = seed(p); distance[p] = on ? 0 : 1e9; if (on) any = true; }
+  if (any) chamferPasses(distance, width, height);
   return distance;
 }
 const FILTERS = [
@@ -234,11 +271,11 @@ const FILTERS = [
   { id: 'coloring-book', label: 'Coloring book', group: 'Artistic', icon: 'fx-coloring',
     params: [slider('detail', 'Detail', 1, 100, 50), slider('smoothing', 'Smoothing', 0, 20, 3, 'px'), slider('thickness', 'Line thickness', 1, 12, 2, 'px'), check('clear', 'Transparent paper', false)],
     apply(image, { detail, smoothing, thickness, clear }, scale = 1) {
-      const { data, width, height } = image, values = new Float32Array(data.length);
+      const { data, width, height } = image, values = new Float32Array(width * height);
       // Lightness over white paper, so the edge of a shape on a transparent layer is a line too.
-      for (let i = 0; i < data.length; i += 4) { const a = data[i + 3] / 255; values[i] = luma(data[i], data[i + 1], data[i + 2]) * a + 255 * (1 - a); }
-      const gray = blurValues(values, width, height, px(smoothing, scale) / 2);
-      const at = (x, y) => gray[(Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))) * 4];
+      for (let i = 0; i < data.length; i += 4) { const a = data[i + 3] / 255; values[i / 4] = luma(data[i], data[i + 1], data[i + 2]) * a + 255 * (1 - a); }
+      const gray = blurValues(values, width, height, px(smoothing, scale) / 2, 3, 1);
+      const at = (x, y) => gray[Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))];
       const edge = new Uint8Array(width * height), level = (101 - detail) * 1.2;
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
@@ -266,15 +303,15 @@ const FILTERS = [
     params: [slider('x', 'Offset right', -100, 100, 8, 'px'), slider('y', 'Offset down', -100, 100, 8, 'px'), slider('blur', 'Softness', 0, 60, 6, 'px'), slider('opacity', 'Opacity', 0, 100, 60, '%'), color('color', 'Color', '#000000')],
     apply(image, { x, y, blur, opacity, color: hex }, scale = 1) {
       const { data, width, height } = image, dx = Math.round(px(x, scale)), dy = Math.round(px(y, scale));
-      let shade = new Float32Array(width * height * 4);
+      let shade = new Float32Array(width * height);
       for (let py = 0; py < height; py++) for (let qx = 0; qx < width; qx++) {
         const sx = qx - dx, sy = py - dy;
-        if (sx >= 0 && sy >= 0 && sx < width && sy < height) shade[(py * width + qx) * 4 + 3] = data[(sy * width + sx) * 4 + 3];
+        if (sx >= 0 && sy >= 0 && sx < width && sy < height) shade[py * width + qx] = data[(sy * width + sx) * 4 + 3];
       }
-      shade = blurValues(shade, width, height, px(blur, scale) / 2);
+      shade = blurValues(shade, width, height, px(blur, scale) / 2, 3, 1);
       const [r, g, b] = hexToRgb(hex), strength = opacity / 100;
       for (let i = 0; i < data.length; i += 4) {
-        const a = data[i + 3] / 255, s = shade[i + 3] / 255 * strength * (1 - a), total = a + s;
+        const a = data[i + 3] / 255, s = shade[i / 4] / 255 * strength * (1 - a), total = a + s;
         if (!total) continue;
         data[i] = (data[i] * a + r * s) / total; data[i + 1] = (data[i + 1] * a + g * s) / total; data[i + 2] = (data[i + 2] * a + b * s) / total; data[i + 3] = Math.round(total * 255);
       }
@@ -348,6 +385,6 @@ const ADJUSTMENTS = [
 
 // Tabs of the effect list, in order.
 const GROUPS = ['Tone', 'Color', 'Blur', 'Retouch', 'Layer style', 'Transform', 'Distort', 'Artistic', 'Texture'];
-const effects = [...ADJUSTMENTS, ...FILTERS, ...COLOR_EFFECTS, ...ART_EFFECTS, ...SPATIAL_EFFECTS];
+const effects = [...ADJUSTMENTS, ...FILTERS, ...COLOR_EFFECTS, ...ART_EFFECTS, ...SPATIAL_EFFECTS, ...LINE_ART_EFFECTS];
 export const EFFECTS = GROUPS.flatMap(group => effects.filter(effect => effect.group === group));
 if (effects.length !== EFFECTS.length) throw new Error('Unrecognized SJ effect group.');

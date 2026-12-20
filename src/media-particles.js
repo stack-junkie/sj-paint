@@ -1,6 +1,6 @@
 // Particles: points that leave the brush and draw as they travel. They move only while the brush does, and land in lift().
 import { TILE, writePixel } from './media-surface.js';
-import { approach, unionBox } from './math.js';
+import { approach } from './math.js';
 import { valueNoise } from './value-noise.js';
 
 const { ceil, cos, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
@@ -16,7 +16,7 @@ export function createParticles({ brush, size, opacity, ink, random }) {
     const chance = random('particles'), alive = [];
     // Thick lines cost the most to draw. Many of them at once only cover each other, so fewer are let go.
     const most = max(4, ceil((motion === 'spring' ? 600 : 1000) / (width * place.grow)));
-    let due = 0, sx, sy, sr, sa, color, box, under = false;
+    let due = 0, sx, sy, sr, sa, color, under = false;
     function dot(tile, left, top, right, bottom) {
       const data = tile.data, cx = sx - tile.x - .5, cy = sy - tile.y - .5, edge = sr + .5;
       for (let y = top; y < bottom; y++) for (let x = left, at = (y * TILE + left) * FIELDS; x < right; x++, at += FIELDS) {
@@ -64,8 +64,8 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       for (let i = 1; i <= steps; i++) {
         const t = i / steps, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t, x = a * ax + b * p.ax + c * ex, y = a * ay + b * p.ay + c * ey;
         sx = place.a * x + place.c * y + place.e; sy = place.b * x + place.d * y + place.f;
-        surface.each(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1, dot);
-        box = unionBox(box, { left: sx, top: sy, right: sx, bottom: sy });
+        // Particles fly far apart, so each dot is noted by itself and not the box around them all.
+        surface.each(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1, dot); surface.touch(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1);
       }
     }
     function release(x, y, vx, vy, travel, extra) {
@@ -93,7 +93,6 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       }
       if (motion !== 'spring') for (let i = alive.length - 1; i >= 0; i--) if (alive[i].age >= alive[i].life) { alive[i] = alive.at(-1); alive.pop(); }
     }
-    function show() { if (box) surface.touch(box.left - width * place.grow - 3, box.top - width * place.grow - 3, box.right + width * place.grow + 3, box.bottom + width * place.grow + 3); box = undefined; }
     let wet, aim, nextColor = 0;
     /** The painted line stays as a band of wet paint, and drops gather along its lower edge. */
     function drip({ x, y, scale, moved, travel, pressure }) {
@@ -129,13 +128,12 @@ export function createParticles({ brush, size, opacity, ink, random }) {
             release(x + ox * scale, y + oy * scale, cos(turn) * push, sin(turn) * push - (motion === 'fall' ? size * .008 * chance() : 0), travel, { course: direction, lean: (chance() - .5) * .4 });
           }
         }
-        tick(at); show();
+        tick(at);
       },
       lift(at) {
         if (motion === 'drip') { for (const p of alive) while (p.gone < p.far) run(p); return; }
         if (motion === 'spring') for (let i = 0; i < 90; i++) { for (const p of alive) p.fade = (1 - i / 90) ** 1.5; tick(at); }
         else while (alive.length) tick(at);
-        show();
       },
     };
   }

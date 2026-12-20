@@ -29,6 +29,10 @@
 
 .menu button>span{display:flex;align-items:center;gap:8px}.menu [aria-checked="false"]>span>svg{visibility:hidden}.menu .brush-preview{width:120px;height:40px;flex-shrink:0}
 
+/* Shown only when the work takes a moment. Until then it already keeps the window to itself. */
+.progress-dialog{width:340px;animation:progress-dialog .15s .3s both}.progress-dialog::backdrop{animation:progress-dialog .15s .3s both}@keyframes progress-dialog{from{opacity:0}}
+.progress-dialog p{margin:0;padding:20px 24px 10px}.progress-dialog progress{display:block;width:calc(100% - 48px);margin:0 24px 22px;accent-color:var(--accent)}
+.search-progress{width:340px;animation:search-progress-shown 0s .3s both}.search-progress::backdrop{animation:search-progress-shown 0s .3s both}.search-progress p{margin:0}@keyframes search-progress-shown{from{opacity:0}}
 .background-removal-dialog{max-width:min(620px,90vw)}.background-removal-dialog footer{display:flex;justify-content:flex-end;gap:8px}.background-preview{max-height:55vh;overflow:auto;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0/16px 16px}.background-preview canvas{display:block;max-width:100%;height:auto}.background-removal-dialog p{max-width:55ch}
 .image-tools{grid-template-columns:repeat(3,32px)}.image-tools [data-action="remove-background"]{grid-column:3;grid-row:1 / span 2;align-self:center}
 .color-channels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.color-channels input{width:100%}
@@ -317,3 +321,13 @@ body.sj-left .sj-bar .sj-options{margin-left:0;padding-left:0;border-left:0}
 .menu.submenu .recent-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu.submenu .recent-folder{margin-left:auto;padding-left:12px;max-width:45%;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 .menu [data-submenu][aria-expanded=true]{background:var(--hover)}
+/* Color tags on layer and group rows */
+:root{--tag-red:#e5484d;--tag-orange:#f08c00;--tag-yellow:#e0b800;--tag-green:#2fa84f;--tag-blue:#3b82f6;--tag-purple:#9b5de5;--tag-gray:#8a8a8a}
+.tag-swatch{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:50%;vertical-align:-1px;border:1px solid #8888;background:var(--tag-color)}
+.layer,.layer-group{position:relative}
+.layer[data-tag]:not([data-tag=""])::before,.layer-group[data-tag]:not([data-tag=""])::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:5px;border-radius:3px;background:var(--tag-color);pointer-events:none}
+.layer.grouped[data-tag]:not([data-tag=""])::before{left:-1px}
+[data-tag=red]{--tag-color:var(--tag-red)}[data-tag=orange]{--tag-color:var(--tag-orange)}[data-tag=yellow]{--tag-color:var(--tag-yellow)}[data-tag=green]{--tag-color:var(--tag-green)}[data-tag=blue]{--tag-color:var(--tag-blue)}[data-tag=purple]{--tag-color:var(--tag-purple)}[data-tag=gray]{--tag-color:var(--tag-gray)}
+.tag-check{display:inline-block;width:14px;margin-right:8px;vertical-align:-2px}
+.layer-group{padding-left:9px}
+#view-label{display:flex;align-items:center;gap:4px;white-space:nowrap}

@@ -3,11 +3,11 @@ import { SJ_TOOLS } from './sj-tools.js';
 const aliases = {
   'black-white': 'grayscale greyscale desaturate', 'reduce-colors': 'palette quantize dither',
   'temperature': 'white balance warmth tint', 'brightness': 'lighten darken',
-  'color-to-alpha': 'transparent remove background key', 'noise': 'grain',
+  'color-to-alpha': 'transparent remove background key', 'line-art': 'scan sketch pencil ink drawing paper transparent trace lineart', 'noise': 'grain',
   'blur': 'soften', 'pixelate': 'mosaic', 'edges': 'outline contours',
   'history': 'undo redo', 'crunch-recorder': 'microphone record sound',
   'sj-customize': 'pin shortcuts quick bar favorites toolbar', 'wand': 'selection',
-  'selection-brush': 'custom brush', 'vectorize': 'trace',
+  'selection-brush': 'custom brush', 'lasso-fill': 'freehand outline block in flat color', 'lasso-erase': 'freehand outline clear cut out', 'vectorize': 'trace',
   'custom-shortcuts': 'keyboard key hotkey mouse button assign'
 };
 const normalize = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

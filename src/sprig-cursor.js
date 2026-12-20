@@ -22,8 +22,8 @@ export function createSprigCursor(host) {
       const turn = Math.atan2(dy, dx) - heading;
       heading = approach(heading, heading + Math.atan2(Math.sin(turn), Math.cos(turn)), moved, width * 0.3);
     },
-    /** Show the outline for a brush `width` pixels wide, or nothing without a brush. */
-    draw(brush, width) {
+    /** Show the outline for a brush `width` pixels wide, or nothing without a brush. `mirrored` turns it over left to right, like the stroke it stands for. */
+    draw(brush, width, mirrored = false) {
       host.classList.toggle('sprig', !!brush); canvas.hidden = !brush;
       if (!brush) return;
       // Twice the screen resolution keeps a thin line smooth when it is turned.
@@ -36,7 +36,7 @@ export function createSprigCursor(host) {
       }
       const at = sprigHeading(brush, heading, back), scale = radius / pixels; back = at.back;
       // The pointer is in the middle of the outline, so the outline covers the young end of the stroke.
-      canvas.style.transform = `rotate(${at.rotation}rad) scale(${at.flipX * scale},${at.flipY * scale}) translate(${-canvas.width / 2}px,${-canvas.height / 2}px)`;
+      canvas.style.transform = `${mirrored ? 'scaleX(-1) ' : ''}rotate(${at.rotation}rad) scale(${at.flipX * scale},${at.flipY * scale}) translate(${-canvas.width / 2}px,${-canvas.height / 2}px)`;
     },
   };
 }

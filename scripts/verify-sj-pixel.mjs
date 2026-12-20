@@ -39,6 +39,25 @@ export async function verifySjPixel(page, check) {
     check('Pixel scale multiplies the picture with hard edges and divides it back exactly', larger.size.join() === '96,72' && larger.soft === 0 && larger.painted === 81 && larger.corner === 255 && larger.outside === 0 && larger.undo === 'Resize' &&
       smaller.size.join() === '32,24' && smaller.cells === drawn.cells, { larger, smaller });
 
+    const scaling = await page.evaluate(async () => {
+      const { PaintDocument } = await import('/src/engine.js'), { redrawInBackground } = await import('/src/redraw-job.js');
+      const bytes = canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.join();
+      const look = d => JSON.stringify([d.width, d.height, d.revision, d.dirty, d.canUndo, d.canRedo, d.history, d.hasSelectionSession, d.activeLayerId, d.selection && [bytes(d.selection.canvas), d.selection.transform, d.selection.layerId], d.layers.map(layer => bytes(layer.canvas))]);
+      const make = moved => { const d = new PaintDocument(32, 24); d.begin('Ink'); const c = d.paintCanvas.getContext('2d'); c.fillStyle = '#ff000080'; c.fillRect(0, 0, 32, 24); c.fillStyle = '#0000ff'; c.fillRect(4, 4, 8, 8); d.commit(); d.markSaved();
+        d.selectRect(3, 3, 12, 12); if (moved) d.translateSelection(6, 5); return d; };
+      const scale = (d, draw) => d.resize(96, 72, { scale: true, target: 'document', smooth: false, draw }), result = {};
+      for (const moved of [false, true]) {
+        const d = make(moved), before = look(d), stop = new AbortController(), running = scale(d, (job, surfaces) => redrawInBackground(job, surfaces, { signal: stop.signal })), during = look(d);
+        stop.abort(); const answer = await running, after = look(d); d.cancelSelection(); const given = look(d), other = make(moved); other.cancelSelection();
+        const here = make(moved), away = make(moved); scale(here); await scale(away, (job, surfaces) => redrawInBackground(job, surfaces));
+        const pixels = item => [item.width, item.height, ...item.layers.map(layer => bytes(layer.canvas))].join(), same = pixels(here) === pixels(away) && here.history.labels.join() === away.history.labels.join(); here.undo(); away.undo();
+        result[moved ? 'moved' : 'still'] = { answer, during: during === before, after: after === before, given: given.replace(d.activeLayerId, '') === look(other).replace(other.activeLayerId, ''), same, undone: pixels(here) === pixels(away) };
+      }
+      return result;
+    });
+    check('a canceled Pixel scale leaves a floating selection, the pixels and the history as they were', Object.values(scaling).every(item => item.answer === false && item.during && item.after && item.given), scaling);
+    check('Pixel scale puts a floating selection down and gives the same picture when a worker draws it', Object.values(scaling).every(item => item.same && item.undone), scaling);
+
     await page.evaluate(() => { const d = paintApp.doc; d.newDocument(20, 10); d.begin('colors'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 20, 10); c.fillStyle = '#0000ff'; c.fillRect(10, 0, 10, 10); d.commit(); });
     await page.locator('#sj-bar [data-action="palette-from-picture"]').click(); await frame();
     await page.locator('#pal-preview .pal-loose span').first().waitFor();

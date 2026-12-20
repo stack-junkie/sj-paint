@@ -2,7 +2,32 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.30.0] - Unreleased
+## [0.31.0] - Unreleased
+
+New SJ Paint tools:
+
+- Hide panels, in the View menu, hides the ribbon, bars, panels and status bar so only the canvas shows. Escape, a button or the same command brings them back, and Custom shortcuts can run it.
+- Mirror view, in the View menu, shows the picture turned over left to right while the file, the undo history and everything saved or copied stay as they are. Custom shortcuts can run it, and the app always starts unmirrored.
+- Reference window, in the SJ menu: a floating or docked panel that shows a picture from disk beside the drawing, with zoom, move, Fit and 100%. The color picker can take colors from it.
+- Lasso fill and Lasso erase fill or clear the area of a freehand outline when the button is released.
+- Line art from scan makes the paper of a scanned drawing transparent and puts the lines on a new layer above the scan, as one undo step. The scan is hidden unless Hide the original is cleared.
+- Layer and group rows can have one of seven color tags, from their right-click menu. Tags are saved in the project and change no pixels.
+- OpenRaster (.ora) files open and save with layers, groups, visibility, opacity and blend modes. Export lists what the format cannot keep, and opening reports any change it had to make.
+
+Faster:
+
+- Drawing and dragging shapes, text, the eraser, gradients, brush outlines and selections redraws only the part that changes.
+- Magic wand, Fill, Line art fill and Invert selection take less time. On large pictures they show progress and can be canceled.
+- Most SJ brushes start and follow the pointer sooner on large pictures.
+- Saving as GIF, PSD, Paint, BMP, TIFF and JPEG, and turning, flipping, resizing and inverting a large picture, hold up the window far less.
+- Undo history keeps only the pixels an edit changes, so it holds more steps in the same memory.
+
+Fixed:
+
+- Selection frames and handles, the magic wand outline, the lasso line, symmetry lines, rulers, the pixel grid and the handles of shapes stay sharp when the picture is zoomed in.
+- Canceling Pixel scale leaves a floating selection and the undo history as they were.
+
+## [0.30.0] - Included in 0.31.0
 
 - Very large pictures can be pasted, opened and saved. A picture can have up to 268 million pixels, such as 16384 x 16384, and up to 65535 pixels on a side. How much all layers may hold together depends on the computer's memory.
 - Opened files can be up to 1 GiB and SJ Paint projects up to 500 MiB. Saving or opening a larger project is refused with a message.
@@ -15,13 +40,14 @@ Changes are grouped by version. A new heading says Unreleased until its release,
 - Saving a project no longer encodes it on the drawing thread, so the window freezes for less time. The file holds the drawing as it was when Save was chosen.
 - A recovery copy asked for while another is being written starts as soon as that one ends.
 - Drawing after a flip, rotation or skew lands where the pointer is.
+- Turning a selection and then choosing Select all or Deselect no longer changes pixels it should keep.
 - When there is not enough memory for an edit or a save, SJ Paint says so and leaves the drawing, selection and undo history as they were. A jump of several steps in History stops at the last step that fits. Before, cancelling a stroke could empty the layer.
 
-## [0.29.2] - Unreleased
+## [0.29.2] - Included in 0.30.0
 
 - The default canvas size in Image properties appears at once on Windows. Reading the screen size took several seconds the first time.
 
-## [0.29.1] - Unreleased
+## [0.29.1] - Included in 0.30.0
 
 - A docked panel fills the dock again when the panel beside it floats or closes. After the divider between them had been dragged, Layers could stay at part of the height with empty space below it.
 

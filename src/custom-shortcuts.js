@@ -1,12 +1,14 @@
 // Custom shortcuts: which key or mouse button switches to a tool or brush.
 // A shortcut is a string such as "B", "Ctrl+Shift+K" or "Alt+MouseBack": modifiers in that order, then one key or mouse button.
-// A target is a command string: `tool:<id>` or `sjbrush:<id>`.
-// A row with `hold` uses its target only while the key or button is down.
+// A target is a command string: `tool:<id>`, `sjbrush:<id>` or `command:<name>`, a command of the app listed in COMMAND_TARGETS.
+// A row with `hold` uses its tool or brush only while the key or button is down. A command has no hold: it runs on the press.
 export const SHORTCUTS_KEY = 'sj-custom-shortcuts';
 export const DEFAULT_SHORTCUTS = Object.freeze([
   ['B', 'tool:fill'], ['T', 'tool:text'], ['I', 'tool:picker'], ['Z', 'tool:zoom'],
   ['P', 'tool:pencil'], ['E', 'tool:eraser'], ['S', 'tool:select']
 ].map(([shortcut, target]) => Object.freeze({ shortcut, target })));
+/** The commands a shortcut can run, by target. */
+export const COMMAND_TARGETS = Object.freeze({ 'command:hide-panels': 'Hide panels', 'command:mirror-view': 'Mirror view' });
 const defaults = () => DEFAULT_SHORTCUTS.map(row => ({ ...row }));
 
 // Left and right click paint and the middle button pans, so only these two buttons can be assigned.
@@ -25,7 +27,7 @@ const withModifiers = (event, token) => event.metaKey || !validToken(token) ? nu
 // Mouse software can set a side button to press one of these by itself.
 const TAPS = { Control: 'Ctrl', Shift: 'Shift' };
 const validShortcut = shortcut => Object.values(TAPS).includes(shortcut) || typeof shortcut === 'string' && validToken(/^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(.*)$/s.exec(shortcut)[1]);
-const validTarget = target => typeof target === 'string' && /^(?:tool|sjbrush):./.test(target);
+const validTarget = target => typeof target === 'string' && /^(?:tool|sjbrush|command):./.test(target);
 
 /** The shortcut a key press stands for, or null when the key cannot be one. Takes the fields of a keyboard event. */
 export function keyShortcut(event) {
@@ -75,7 +77,7 @@ export function findShortcut(list, shortcut, exists) {
   return row && exists(row.target) ? row : null;
 }
 
-const plain = ({ shortcut, target, hold }) => ({ shortcut, target, ...(hold === true ? { hold } : {}) });
+const plain = ({ shortcut, target, hold }) => ({ shortcut, target, ...(hold === true && !target.startsWith('command:') ? { hold } : {}) });
 
 /** A saved list in its valid form. Anything that is not a list of well formed rows, each with its own shortcut, gives the defaults. */
 export function normalizeShortcuts(saved) {

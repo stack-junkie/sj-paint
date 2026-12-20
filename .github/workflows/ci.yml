@@ -91,7 +91,7 @@ jobs:
           if [ -n "$BASE_REF" ]; then
             git fetch --depth=1 origin "$BASE_REF"
             changed="$(git diff --name-only FETCH_HEAD HEAD)"
-            if ! grep -Eq '^(src|scripts)/.*(brush|media|texture|sprig|math|value-noise|hex-color)' <<< "$changed"; then
+            if ! grep -Eq '^(src|scripts)/.*(brush|stroke|media|texture|sprig|math|value-noise|hex-color)' <<< "$changed"; then
               echo 'No brush files changed.'
               exit 0
             fi

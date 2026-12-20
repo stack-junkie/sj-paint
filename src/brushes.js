@@ -1,5 +1,5 @@
 import { clamp } from './math.js';
-import { haveMemory, memoryError } from './canvas-memory.js';
+import { checkSurfaces, createKeptPixels, createSheet, freeSurface, reachPast, resetState } from './stroke-surfaces.js';
 
 export const BRUSHES = [
   { id: 'pencil', label: 'Pencil' },
@@ -37,18 +37,6 @@ export function randomSource(seed) {
   };
 }
 
-export function makeSurface(canvas, contextOptions) {
-  const surface = typeof OffscreenCanvas !== 'undefined'
-    ? new OffscreenCanvas(canvas.width, canvas.height)
-    : (canvas.ownerDocument ?? globalThis.document).createElement('canvas');
-  surface.width = canvas.width;
-  surface.height = canvas.height;
-  const context = surface.getContext('2d', contextOptions);
-  if (!context) throw new Error('A 2D canvas context is required to paint.');
-  // In main memory this takes no extra time. A surface on the graphics card is checked by finishSurfaces().
-  if (contextOptions?.willReadFrequently && !haveMemory([surface])) { surface.width = surface.height = 0; throw memoryError(); }
-  return { canvas: surface, context };
-}
 /**
  * Free the surfaces of a stroke at once. Throws when one had no memory, because the picture is missing pixels then and the
  * edit must be cancelled. Waiting for the graphics card takes milliseconds, so this is done at the end of a stroke, and not
@@ -58,8 +46,8 @@ export function finishSurfaces(surfaces, { display = false } = {}, artwork = nul
   const used = surfaces.filter(surface => surface?.canvas.width);
   try {
     if (display) return;
-    if (artwork) artwork.check(used); else if (used.length && !haveMemory(used.map(({ canvas }) => canvas))) throw memoryError();
-  } finally { for (const { canvas } of used) canvas.width = canvas.height = 0; }
+    if (artwork) artwork.check(used); else checkSurfaces(used);
+  } finally { used.forEach(freeSurface); }
 }
 /**
  * The { move, flush, end } of a stroke, from functions that do the work. `release` lets go of the scratch surfaces and returns
@@ -116,37 +104,14 @@ export function usedArtwork() {
     },
     /** Throws when a piece or one of `surfaces` has no memory. None of the artwork is used again then. */
     check(surfaces = []) {
-      if (!haveMemory([...surfaces, ...unchecked].map(({ canvas }) => canvas))) { this.drop(); throw memoryError(); }
-      for (const piece of unchecked) { piece.checked = true; piece.from = null; }
+      try { checkSurfaces([...surfaces, ...unchecked]); } catch (error) { this.drop(); throw error; }
+      for (const piece of unchecked) piece.from = null;
       unchecked = new Set(); pixels = 0;
     },
     /** Do not use the unchecked artwork again. */
     drop() { for (const piece of unchecked) piece.drop(); unchecked = new Set(); pixels = 0; },
   };
 }
-
-/** A picture with more pixels than this is large: too much to send to the graphics card whole. */
-export const LARGE_PIXELS = 32 * 1024 * 1024;
-// On a large picture a stroke keeps its scratch surfaces in main memory, where the layer is. On the graphics card each
-// one is sent back and forth whole until Chromium moves it to main memory itself, which stalls the start of every stroke.
-/** A scratch surface the size of `canvas` for one stroke on it. */
-export function strokeSurface(canvas, contextOptions) {
-  return makeSurface(canvas, canvas.width * canvas.height > LARGE_PIXELS ? { ...contextOptions, willReadFrequently: true } : contextOptions);
-}
-
-/**
- * A scratch surface with `canvas` as it is before a stroke. `before` is a canvas that holds the same pixels and that the
- * stroke does not write to, such as `paintedFrom` of the document. Without it the next write to `canvas` needs memory for
- * one more copy, until the drawing of the surface is done, so this makes sure that write is not lost: on a large picture by
- * drawing the surface now, otherwise by giving `canvas` its own pixels.
- */
-export function pixelsBefore(canvas, { before, display = false } = {}) {
-  const surface = strokeSurface(canvas);
-  surface.context.drawImage(before ?? canvas, 0, 0);
-  if (!before && !display && !haveMemory([canvas.width * canvas.height > LARGE_PIXELS ? surface.canvas : canvas])) { finishSurfaces([surface], { display: true }); throw memoryError(); }
-  return surface;
-}
-
 function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
   context.beginPath();
   context.ellipse(x, y, radiusX, radiusY, angle, 0, TAU);
@@ -159,6 +124,7 @@ function ellipse(context, x, y, radiusX, radiusY, angle = 0) {
  * canvas transform. The caller owns pointer capture and should call end().
  * `onPaint` receives each changed region as { left, top, right, bottom } in canvas pixels.
  * With `batch`, move() only collects dabs and flush() puts them on the canvas, so a caller can do that once per frame.
+ * `kept` holds the old pixels of the canvas when the caller needs them too. Without it the stroke keeps its own.
  */
 export function createStroke(ctx, tool, options = {}) {
   if (!BRUSHES.some((brush) => brush.id === tool)) {
@@ -173,17 +139,17 @@ export function createStroke(ctx, tool, options = {}) {
   const pressureSensitive = !['marker', 'calligraphy-pen', 'airbrush'].includes(tool);
   const spacing = Math.max(0.35, size * (tool === 'airbrush' ? 0.16 : tool === 'watercolor' ? 0.13 : 0.075));
   const pigmentOpacity = tool === 'marker' ? 0.58 : tool === 'watercolor' ? 0.28 : 1;
-  let base;
+  let kept;
   let paint;
+  let waiting = [];
   let previous;
   let lastDab;
   let distanceToDab = spacing;
   let dirty;
 
   function initialize() {
-    base = pixelsBefore(ctx.canvas, options);
-    paint = strokeSurface(ctx.canvas);
-    paint.context.setTransform(transform);
+    kept = options.kept ?? createKeptPixels(ctx.canvas, options);
+    paint = createSheet(ctx, { kept, display: options.display });
   }
 
   function markDirty(x, y, radius) {
@@ -204,9 +170,15 @@ export function createStroke(ctx, tool, options = {}) {
     } : { left, top, right, bottom };
   }
 
+  /** Collect a dab. composite() draws it. */
   function dab(x, y, pressure, angle) {
-    const context = paint.context;
     const radius = size * (pressureSensitive ? 0.45 + pressure * 1.1 : 1) / 2;
+    waiting.push({ x, y, pressure, angle, radius });
+    markDirty(x, y, radius * 1.1);
+    lastDab = { x, y, pressure, angle };
+  }
+
+  function drawDab(context, { x, y, pressure, angle, radius }) {
     const grainCount = Math.min(240, Math.max(12, Math.ceil(radius * 5)));
     context.save();
     try {
@@ -280,8 +252,6 @@ export function createStroke(ctx, tool, options = {}) {
     } finally {
       context.restore();
     }
-    markDirty(x, y, radius * 1.1);
-    lastDab = { x, y, pressure, angle };
   }
 
   function composite() {
@@ -291,26 +261,26 @@ export function createStroke(ctx, tool, options = {}) {
     const width = clamp(dirty.right, 0, ctx.canvas.width) - left;
     const height = clamp(dirty.bottom, 0, ctx.canvas.height) - top;
     dirty = undefined;
+    // Dabs beside the picture wait for the next ones, because every dab takes its share of the random numbers.
     if (width <= 0 || height <= 0) return;
+    const box = { left, top, right: left + width, bottom: top + height };
+    kept.keep(box);
+    paint.paint(box, context => {
+      context.setTransform(transform);
+      for (const mark of waiting) drawDab(context, mark);
+    }, { reach: reachPast(size, transform) });
+    waiting = [];
     ctx.save();
     try {
-      ctx.resetTransform();
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.filter = 'none';
+      resetState(ctx);
       ctx.clearRect(left, top, width, height);
-      ctx.drawImage(base.canvas, left, top, width, height, left, top, width, height);
+      kept.put(ctx, box);
       ctx.globalAlpha = opacity * pigmentOpacity;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(paint.canvas, left, top, width, height, left, top, width, height);
+      paint.put(ctx, box);
     } finally {
       ctx.restore();
     }
-    options.onPaint?.({ left, top, right: left + width, bottom: top + height });
+    options.onPaint?.(box);
   }
 
   function move(x, y, pressure = 0.5) {
@@ -340,6 +310,7 @@ export function createStroke(ctx, tool, options = {}) {
     if (!options.batch) composite();
   }
 
+  // The surfaces go as soon as the pointer is released. Whoever passed the kept pixels still needs them.
   function end() {
     if (previous && lastDab && Math.hypot(previous.x - lastDab.x, previous.y - lastDab.y) > spacing * 0.25) {
       dab(previous.x, previous.y, previous.pressure, lastDab.angle);
@@ -347,5 +318,5 @@ export function createStroke(ctx, tool, options = {}) {
     composite();
   }
 
-  return strokeSteps({ move, end, flush: composite, release: () => [base, paint] }, options);
+  return strokeSteps({ move, end, flush: composite, release() { if (!options.kept) kept?.release(); return paint?.surfaces() ?? []; } }, options);
 }

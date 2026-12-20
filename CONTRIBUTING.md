@@ -40,9 +40,13 @@ npm test
 npm run build
 ```
 
-`npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
+`npm test` runs the editor in headless Chrome and writes `output/verification.json`. Set `PAINT_CHROME_PATH` to use another Chromium, and `PAINT_TEST_NO_GPU=1` to run without a graphics card, as CI does. Run one helper with `npm run test:text -- <name>`, where `<name>` matches `scripts/verify-<name>.mjs`.
 
-Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files.
+`npm test` stops at the first failure. `npm run test:parts` runs the same helpers on a page each, two at a time, and lists every one that fails. A part that fails is run a second time, and the list says when it passed then. The closing checks in `scripts/verify.mjs` itself run only in `npm test`.
+
+Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files. To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
+
+To check that a change to the document engine leaves every edit as it was, run `node scripts/compare-edits.mjs <commit>`. It makes the same random edits with the code of that commit and with the working tree, and compares pixels, history, undo, redo and the saved state. Add `--background` to draw whole-picture edits on a worker.
 
 Run `npm run test:filters` to check SJ tool search, previews, worker cancellation and all full-size effects against a 1152 × 648 test pattern. It compares the pixels after Undo with the saved image.
 

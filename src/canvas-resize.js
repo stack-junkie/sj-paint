@@ -3,7 +3,8 @@ import { PAINT_LIMITS } from './engine.js';
 
 // The gesture owns only a candidate rectangle. Pixels and history change once,
 // on pointer release or keyboard confirmation; every preview shares this owner.
-export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare, changed, reportError }) {
+// In a mirrored view a handle stays where it is on the screen and moves the side of the picture that is shown there.
+export function bindCanvasResize({ doc, stage, viewport, view, zoom, canStart, prepare, changed, reportError }) {
   const preview = stage.querySelector('#canvas-resize-preview');
   const announcement = document.createElement('span');
   announcement.className = 'canvas-resize-announcement';
@@ -38,23 +39,26 @@ export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare
     g.dy = g.edge.includes('n') ? top : height - g.height;
     g.error = null;
     try { doc.assertCanvasSize(width, height); } catch (error) { g.error = error; }
-    Object.assign(preview.style, { left: `${left * g.zoom}px`, top: `${top * g.zoom}px`, width: `${width * g.zoom}px`, height: `${height * g.zoom}px` });
+    Object.assign(preview.style, { left: `${Math.min(view.across(left), view.across(left + width)) * g.zoom}px`, top: `${top * g.zoom}px`, width: `${width * g.zoom}px`, height: `${height * g.zoom}px` });
     preview.classList.toggle('invalid', Boolean(g.error));
     preview.hidden = false;
     if (g.mode === 'keyboard') announcement.textContent = g.error ? g.error.message : `Canvas preview: ${width} by ${height} pixels. Enter applies; Escape cancels.`;
     changed();
   }
+  /** A distance to the right on the screen as one in the picture. */
+  const inPicture = distance => view.mirrored ? -distance : distance;
+  const sideInPicture = edge => view.mirrored ? edge.replace(/[we]/, side => side === 'w' ? 'e' : 'w') : edge;
   function update(event) {
     const g = gesture;
     if (!g || g.mode !== 'pointer' || event.pointerId !== g.pointerId) return;
-    updateCandidate(Math.round((event.clientX - g.x + viewport.scrollLeft - g.scrollX) / g.zoom),
+    updateCandidate(inPicture(Math.round((event.clientX - g.x + viewport.scrollLeft - g.scrollX) / g.zoom)),
       Math.round((event.clientY - g.y + viewport.scrollTop - g.scrollY) / g.zoom));
   }
   function begin(handle, event = null) {
     if (gesture || !canStart()) return false;
     prepare();
     if (!event) handle.focus({ preventScroll: true });
-    gesture = { handle, mode: event ? 'pointer' : 'keyboard', pointerId: event?.pointerId ?? null, edge: handle.dataset.handle,
+    gesture = { handle, mode: event ? 'pointer' : 'keyboard', pointerId: event?.pointerId ?? null, edge: sideInPicture(handle.dataset.handle),
       x: event?.clientX, y: event?.clientY, width: doc.width, height: doc.height,
       zoom: zoom(), scrollX: viewport.scrollLeft, scrollY: viewport.scrollTop, dx: 0, dy: 0 };
     if (event) handle.setPointerCapture(event.pointerId);
@@ -109,7 +113,7 @@ export function bindCanvasResize({ doc, stage, viewport, zoom, canStart, prepare
       if (horizontal ? !/[we]/.test(edge) : !/[ns]/.test(edge)) return;
       if (!gesture && !begin(handle)) return;
       const step = (event.shiftKey ? 10 : 1) * (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1);
-      updateCandidate(gesture.dx + (horizontal ? step : 0), gesture.dy + (horizontal ? 0 : step));
+      updateCandidate(gesture.dx + (horizontal ? inPicture(step) : 0), gesture.dy + (horizontal ? 0 : step));
     });
     handle.addEventListener('blur', () => { if (gesture?.mode === 'keyboard' && gesture.handle === handle) cancel(); });
   }

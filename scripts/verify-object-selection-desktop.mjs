@@ -55,7 +55,7 @@ export async function verifyObjectSelectionDesktop(page, check) {
   const panel = page.getByRole('dialog', { name: 'Object select', exact: true });
   const key = async value => { await page.locator('#overlay').focus(); await page.keyboard.press(value); await frame(); };
   const clickCanvas = async (x, y) => {
-    const canvas = await page.locator('#overlay').evaluate(el => ({ width: el.width, height: el.height }));
+    const canvas = await page.locator('#canvas').evaluate(el => ({ width: el.width, height: el.height }));
     const rect = await page.locator('#overlay').boundingBox();
     await page.mouse.click(rect.x + x * rect.width / canvas.width, rect.y + y * rect.height / canvas.height); await frame();
   };

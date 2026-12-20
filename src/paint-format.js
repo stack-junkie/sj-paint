@@ -369,7 +369,11 @@ export async function writePaint(document, { deflate, resolution = document?.res
   check(overhead < MAX_FILE, `project metadata exceeds the ${describeBytes(MAX_FILE)} file limit`);
   for (let index = 0; index < pixels.length; index++) {
     const bgra = new Uint8Array(pixels[index].length), rgba = pixels[index];
-    for (let pixel = 0; pixel < rgba.length; pixel += 4) {
+    if (rgba.byteOffset % 4 === 0) {
+      // Four bytes at a time; all supported platforms are little endian.
+      const from = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.length >> 2), to = new Uint32Array(bgra.buffer);
+      for (let pixel = 0; pixel < from.length; pixel++) { const word = from[pixel]; to[pixel] = word & 0xff00ff00 | (word & 255) << 16 | word >>> 16 & 255; }
+    } else for (let pixel = 0; pixel < rgba.length; pixel += 4) {
       bgra[pixel] = rgba[pixel + 2]; bgra[pixel + 1] = rgba[pixel + 1]; bgra[pixel + 2] = rgba[pixel]; bgra[pixel + 3] = rgba[pixel + 3];
     }
     const cap = MAX_FILE - overhead - payloadBytes;

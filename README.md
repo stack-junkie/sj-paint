@@ -172,18 +172,21 @@ Drag the title bar of Layers, History or either SJ Palette view. A highlight sho
 
 **Adjustments and filters**
 
-The SJ menu has 77 adjustments and filters. They work on the selection when one is active. Otherwise they work on the active layer.
+The SJ menu has 78 adjustments and filters. They work on the selection when one is active. Otherwise they work on the active layer. Line art from scan is the exception: it needs no selection and adds its result as a new layer.
 
 | To do this | Choose a group | Try |
 | --- | --- | --- |
 | Recover shadow detail or correct a color cast | Tone, Color | Levels, Curves, Shadows and highlights, Color balance |
 | Recolor artwork or remove a background color | Color | Gradient map, Replace color, Color to alpha |
+| Turn a scanned drawing into line art on a transparent layer | Color | Line art from scan |
 | Soften the background or clean up a scan | Blur, Retouch | Iris blur, Tilt shift, Dust and scratches, Denoise |
 | Add a border or cast a shadow | Layer style | Outline, Drop shadow, Vignette |
 | Change the geometry | Transform, Distort | Perspective, Offset, Twirl, Kaleidoscope |
 | Make a print or drawing effect | Artistic, Texture | Halftone, Pencil sketch, Film grain, Canvas weave |
 
 Click **Before** to sample a color in Replace color or Color to alpha, or to position a distortion with a center control. For fine detail on large images, filters such as Blur and Pixelate offer **Actual pixels**.
+
+**Line art from scan** makes the paper transparent and keeps the lines on a new layer above the scan. The scan keeps its pixels and is hidden unless you clear **Hide the original**, and Undo brings it back together with the removal of the new layer. Threshold sets how dark a mark must be to count as a line, Softness how gradually faint marks fade out, and Even out paper how much uneven lighting and shadows are followed. Set Thickest line to the width of the widest line, in pixels. Line color keeps the color of the lines or makes them black.
 
 ![Gradient map preview on Night Toil](docs/adjustment.png)
 
@@ -203,7 +206,7 @@ Click **Before** to sample a color in Replace color or Color to alpha, or to pos
 **Files**
 
 - New layered drawings default to `.sjpaint`. This keeps hidden layers, opacity, masks, groups and blend modes editable. Choose **Save .sjpaint** from an export warning to keep them.
-- Opens PSD and ICO files. Exports PSD and ICO.
+- Opens PSD, OpenRaster (ORA) and ICO files. Exports PSD, ORA and ICO. An ORA export lists what the format cannot keep before it saves.
 - Vectorize to SVG.
 
 **Local AI**

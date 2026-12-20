@@ -1,5 +1,6 @@
 // Sprig brushes: small drawn pieces that grow a plant, a flock or a chain along a stroke.
-import { randomSource, makeSurface, artworkCache } from './brushes.js';
+import { randomSource, artworkCache } from './brushes.js';
+import { makeSurface } from './stroke-surfaces.js';
 import { clamp } from './math.js';
 import { hexToRgb } from './hex-color.js';
 
@@ -882,15 +883,16 @@ function extent(kind, variant) {
   return made;
 }
 
-// A sprig takes hundreds of paths, so each one is drawn once and stamped from then on.
+// A sprig takes hundreds of paths, so each one is drawn once and stamped from then on. `look.surface` are the context options
+// of the canvas it is stamped on.
 const sprites = artworkCache();
 function sprite(kind, variant, radius, look) {
-  const key = [kind, variant, radius, look.lit, look.hue, look.pale, look.colors].join('|');
+  const key = [kind, variant, radius, look.lit, look.hue, look.pale, look.colors, Boolean(look.surface)].join('|');
   return sprites.get(key, look.artwork, () => drawSprite(kind, variant, radius, look));
 }
 function drawSprite(kind, variant, radius, look) {
   const { draw } = SPRIGS[kind], [left, top, right, bottom] = extent(kind, variant), width = Math.ceil((right - left) * radius) + 4, height = Math.ceil((bottom - top) * radius) + 4;
-  const { canvas, context } = makeSurface({ width, height }), from = look.pale ? sprite(kind, variant, radius, { ...look, pale: 0 }) : null;
+  const { canvas, context } = makeSurface({ width, height }, look.surface), from = look.pale ? sprite(kind, variant, radius, { ...look, pale: 0 }) : null;
   if (from) {
     // A wash over the finished artwork, so the same drawing serves every step of paleness.
     context.drawImage(from.canvas, 0, 0);
@@ -955,10 +957,11 @@ const START = 0.2, PALE_STEPS = 4, FILLER = 0.45;
 /**
  * The growing end of a stroke. A sprig keeps its place and direction from the moment it appears and grows as the stroke
  * moves on, so the newest part is always the small pale tip and lifting the pen leaves the picture as it is. Fully grown
- * sprigs are settled into the paint layer and cost nothing more. `length` is the distance a sprig takes to grow, or 0.
+ * sprigs are settled into the paint layer and cost nothing more. `length` is the distance a sprig takes to grow, or 0, and
+ * `surface` the context options of the canvas they are drawn on.
  */
-export function createSprigs({ length, color, palette, scale: deviceScale, artwork }) {
-  const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { artwork, color, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
+export function createSprigs({ length, color, palette, scale: deviceScale, surface, artwork }) {
+  const colors = palette?.flatMap(row => Array.from(row, value => '#' + value.toString(16).padStart(6, '0'))), look = { color, surface, artwork, palette: colors?.length ? colors : null, colors: [color, ...(colors ?? [])].join() };
   const trackInks = new Map();
   let growing = [], settled = [], recent = [], last, shown, count = 0, mains = 0, aimed = false, alone = false;
   /** The share of its full size a sprig has this far from an end of the stroke. */
@@ -1060,11 +1063,15 @@ export function createSprigs({ length, color, palette, scale: deviceScale, artwo
   }
   return {
     add, sizeAt,
-    /** Move fully grown sprigs to the paint layer, oldest first. */
-    settle(context, mirrors, travel) {
-      while (aimed && growing.length && travel - growing[0].travel >= length) { const item = growing.shift(); drawCopies(context, mirrors, item, travel); settled.push(item); }
+    /** The sprigs that are fully grown by now, oldest first. The caller draws them on the paint layer, and they are not drawn again. */
+    settle(travel) {
+      const grown = [];
+      while (aimed && growing.length && travel - growing[0].travel >= length) grown.push(growing.shift());
+      settled.push(...grown);
+      return grown;
     },
-    drawGrowing(context, mirrors, travel) { for (const item of growing) drawCopies(context, mirrors, item, travel); },
+    /** Draw sprigs, or without `items` those that still grow. */
+    draw(context, mirrors, travel, items = growing) { for (const item of items) drawCopies(context, mirrors, item, travel); },
     /** The areas that look different from the last time this was asked. */
     changes(travel) {
       if (shown === travel && !settled.length) return [];

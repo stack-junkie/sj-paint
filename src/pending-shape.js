@@ -1,5 +1,6 @@
-import { drawShape } from './shapes.js';
+import { drawShape, shapeBox } from './shapes.js';
 import { resizeCursor } from './resize-cursor.js';
+import { loosePen } from './mark-pen.js';
 
 // Clockwise from the northwest corner: NW, N, NE, E, SE, S, SW, W.
 const HANDLES = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
@@ -52,10 +53,9 @@ export function createPendingShape(type, start, end, options = {}) {
   return { type, start, end, options: { ...options, constrain: false }, angle: 0 };
 }
 
-/** Paint into the caller's context; controls use constant CSS-pixel dimensions. */
-export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1, display = false } = {}) {
+/** Paint into the caller's context; controls use constant CSS-pixel dimensions, placed with `pen` from mark-pen.js. */
+export function paintPendingShape(ctx, shape, { handles = false, pixels = true, zoom = 1, pen = loosePen(zoomFactor(zoom)), display = false } = {}) {
   const box = bounds(shape), [cx, cy] = box.center;
-  const scale = zoomFactor(zoom);
   ctx.save();
   try {
     ctx.translate(cx, cy);
@@ -65,27 +65,40 @@ export function paintPendingShape(ctx, shape, { handles = false, pixels = true, 
     if (!handles) return;
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.lineWidth = 1 / scale;
+    // The sides of a turned shape cross the pixels of the screen, so they stay where they are.
+    const place = shape.angle ? point => point : ([x, y]) => [pen.x(x), pen.y(y)];
+    const [left, top] = place([box.left, box.top]), [right, bottom] = place([box.right, box.bottom]), [middle] = place(box.center);
+    ctx.lineWidth = pen.line;
     ctx.strokeStyle = '#0078d4';
     ctx.fillStyle = '#ffffff';
-    ctx.setLineDash([3 / scale, 3 / scale]);
-    ctx.strokeRect(box.left, box.top, box.width, box.height);
+    pen.dash(ctx, 3, 3);
+    ctx.strokeRect(left, top, right - left, bottom - top);
     ctx.setLineDash([]);
-    const rotationY = box.top - 24 / scale;
+    const rotationY = top - pen.length(24);
     ctx.beginPath();
-    ctx.moveTo(cx, box.top);
-    ctx.lineTo(cx, rotationY);
+    ctx.moveTo(middle, top);
+    ctx.lineTo(middle, rotationY);
     ctx.stroke();
-    const radius = 3 / scale;
-    for (const [x, y] of handlePoints(box)) {
+    const radius = pen.length(3);
+    for (const [x, y] of handlePoints(box).map(place)) {
       ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
       ctx.strokeRect(x - radius, y - radius, radius * 2, radius * 2);
     }
     ctx.beginPath();
-    ctx.arc(cx, rotationY, 4 / scale, 0, TAU);
+    ctx.arc(middle, rotationY, pen.length(4), 0, TAU);
     ctx.fill();
     ctx.stroke();
   } finally { ctx.restore(); }
+}
+
+/** A box around the pixels of a shape, or null when that is not known. See `shapeBox`. */
+export function pendingShapeBox(shape) {
+  const flat = shapeBox(shape.type, ...shape.start, ...shape.end, { ...shape.options, constrain: false });
+  if (!flat || !shape.angle) return flat;
+  const { center } = bounds(shape), corners = [[flat.left, flat.top], [flat.right, flat.top], [flat.right, flat.bottom], [flat.left, flat.bottom]]
+    .map(([x, y]) => { const [dx, dy] = rotateVector([x - center[0], y - center[1]], shape.angle); return [center[0] + dx, center[1] + dy]; });
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
 
 /** Hit testing uses document coordinates and the same rotated controls as painting. */

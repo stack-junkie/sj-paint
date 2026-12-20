@@ -7,10 +7,13 @@ export const SJ_TOOLS = [
   { id: 'sj-brush', label: 'SJ brushes', group: 'Draw', icon: 'sj-brush', tool: 'sj-brush' },
   { id: 'selection-brush', label: 'Make brush from selection', group: 'Draw', icon: 'selection-brush', action: 'selection-brush' },
   { id: 'gradient', label: 'Gradient', group: 'Draw', icon: 'gradient', tool: 'gradient' },
+  { id: 'lasso-fill', label: 'Lasso fill', group: 'Draw', icon: 'lasso-fill', tool: 'lasso-fill' },
+  { id: 'lasso-erase', label: 'Lasso erase', group: 'Draw', icon: 'lasso-erase', tool: 'lasso-erase' },
   { id: 'line-fill', label: 'Line art fill', group: 'Draw', icon: 'line-fill', tool: 'line-fill' },
   { id: 'snap', label: 'Snap shapes (hold still at the end of a stroke)', group: 'Draw', icon: 'snap', action: 'sj-snap' },
   { id: 'sj-palette', label: 'SJ Palette', group: 'Palettes', icon: 'swatches', action: 'sj-palette' },
   { id: 'palette-from-picture', label: 'Palette from picture', group: 'Palettes', icon: 'picture-colors', action: 'palette-from-picture' },
+  { id: 'reference', label: 'Reference window', group: 'Palettes', icon: 'reference', action: 'reference' },
   { id: 'pixel-pen', label: 'Pixel pen', group: 'Pixel art', icon: 'pixel-pen', tool: 'pixel-pen' },
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
   { id: 'ai-upscale', label: 'AI upscale', group: 'AI', icon: 'ai-upscale', action: 'ai-upscale' },
@@ -20,6 +23,7 @@ export const SJ_TOOLS = [
   { id: 'vectorize', label: 'Vectorize to SVG', group: 'Export', icon: 'vectorize', action: 'vectorize' },
   { id: 'export-ico', label: 'Export icon (ICO)', group: 'Export', icon: 'export-ico', action: 'export-ico' },
   { id: 'export-psd', label: 'Export Photoshop file (PSD)', group: 'Export', icon: 'export-psd', action: 'export-psd' },
+  { id: 'export-ora', label: 'Export OpenRaster file (ORA)', group: 'Export', icon: 'export-ora', action: 'export-ora' },
   ...EFFECTS.map(({ id, label, group, icon, description }) => ({ id, label, group, icon, description, action: `fx-${id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';

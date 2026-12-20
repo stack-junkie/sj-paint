@@ -1,16 +1,17 @@
 // The Custom shortcuts popup. custom-shortcuts.js holds the rules; this draws the list and captures a key or mouse button for a row.
 import './shortcut-dialog.css';
 import { BRUSH_FAMILIES, brushKind } from './brush-types.js';
-import { DEFAULT_SHORTCUTS, assignShortcut, completeShortcuts, keyShortcut, modifierTap, mouseShortcut, shortcutLabel } from './custom-shortcuts.js';
+import { COMMAND_TARGETS, DEFAULT_SHORTCUTS, assignShortcut, completeShortcuts, keyShortcut, modifierTap, mouseShortcut, shortcutLabel } from './custom-shortcuts.js';
 
-/** Every tool and brush a shortcut can switch to: [group label, [[target, label], ...]]. `toolGroups` holds lists of { id, label }. */
+/** Every tool, brush and command a shortcut can use: [group label, [[target, label], ...]]. `toolGroups` holds lists of { id, label }. */
 export function shortcutTargets(toolGroups, brushes) {
   const entries = list => list.map(brush => ['sjbrush:' + brush.id, brush.label]);
   const inFamily = family => brushes.filter(brush => (brushKind(brush)?.family ?? null) === family);
   return [
     ...Object.entries(toolGroups).map(([group, items]) => [group, items.map(item => ['tool:' + item.id, item.label])]),
     ...BRUSH_FAMILIES.map(family => ['SJ brushes: ' + family, entries(inFamily(family))]),
-    ['SJ brushes: Custom', entries(inFamily(null))]
+    ['SJ brushes: Custom', entries(inFamily(null))],
+    ['Commands', Object.entries(COMMAND_TARGETS)]
   ].filter(([, items]) => items.length);
 }
 
@@ -38,7 +39,9 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
     key.textContent = index === armed ? 'Press a key or mouse button' : row.shortcut ? shortcutLabel(row.shortcut) : 'Not set';
     key.classList.toggle('armed', index === armed);
     key.setAttribute('aria-label', `Shortcut for ${name(row)}: ${key.textContent}`);
-    at(index, '.shortcut-hold').setAttribute('aria-label', `Use ${name(row)} only while held`);
+    const hold = at(index, '.shortcut-hold'), command = row.target.startsWith('command:');
+    hold.disabled = command; if (command) hold.checked = false;
+    hold.setAttribute('aria-label', `Use ${name(row)} only while held`);
     at(index, '.shortcut-remove').setAttribute('aria-label', `Remove the shortcut for ${name(row)}`);
     // A shortcut needs a target before it can be saved.
     at(index, 'select').required = Boolean(row.shortcut);
@@ -46,8 +49,8 @@ export async function editShortcuts({ dialog, esc, icon, element, shortcuts, tar
   function draw() {
     list.innerHTML = rows.map((row, index) => {
       const missing = row.target && !labels.has(row.target);
-      const first = !row.target ? '<option value="">Choose a tool or brush</option>' : missing ? `<option value="${esc(row.target)}">Missing tool or brush</option>` : '';
-      return `<div class="shortcut-row" data-row="${index}"><select aria-label="Tool or brush">${first}${options}</select>` +
+      const first = !row.target ? '<option value="">Choose a tool, brush or command</option>' : missing ? `<option value="${esc(row.target)}">Missing tool or brush</option>` : '';
+      return `<div class="shortcut-row" data-row="${index}"><select aria-label="Tool, brush or command">${first}${options}</select>` +
         `<button type="button" class="shortcut-key"></button><label title="Use this tool only while the key or button is down"><input type="checkbox" class="shortcut-hold">While held</label><button type="button" class="shortcut-remove" title="Remove shortcut">${icon('trash', 15)}</button></div>`;
     }).join('');
     rows.forEach((row, index) => { at(index, 'select').value = row.target; at(index, '.shortcut-hold').checked = row.hold === true; refresh(index); });
