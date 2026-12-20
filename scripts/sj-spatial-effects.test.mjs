@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPATIAL_EFFECTS } from '../src/sj-spatial-effects.js';
+import { blendPart, radialBlurShared } from '../src/radial-blur.js';
 
 function grid(width, height, pixel = (x, y) => [1 + x + y * width, 0, 0, 255]) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -145,5 +146,44 @@ test('every effect handles thin selections deterministically without mixing in i
         if (data[i + 3]) assert.deepEqual([...data.slice(i, i + 3)], [240, 96, 0], id);
       }
     }
+  }
+});
+
+// The plain way to do a pass: one sample at a time, in color multiplied by alpha, with the sides extended.
+function plainPass({ data, width, height }, { cx, cy }, copies) {
+  const source = data.slice(), ox = (width - 1) * cx / 100, oy = (height - 1) * cy / 100, limit = (value, most) => Math.max(0, Math.min(value, most));
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+    let alpha = source[i + 3];
+    const sums = [0, 1, 2].map(k => source[i + k] * alpha);
+    for (const [ax, bx, ay, by] of copies) {
+      const sx = limit(ox + ax * (x - ox) + bx * (y - oy), width - 1), sy = limit(oy + ay * (x - ox) + by * (y - oy), height - 1);
+      const left = Math.floor(sx), top = Math.floor(sy), right = Math.min(left + 1, width - 1), bottom = Math.min(top + 1, height - 1), u = sx - left, v = sy - top;
+      const places = [[top, left], [top, right], [bottom, left], [bottom, right]].map(([row, column]) => (row * width + column) * 4), parts = [[1 - u, 1 - v], [u, 1 - v], [1 - u, v], [u, v]];
+      const weights = places.map((at, index) => source[at + 3] * parts[index][0] * parts[index][1]);
+      alpha += weights[0] + weights[1] + weights[2] + weights[3];
+      for (const k of [0, 1, 2]) sums[k] += source[places[0] + k] * weights[0] + source[places[1] + k] * weights[1] + source[places[2] + k] * weights[2] + source[places[3] + k] * weights[3];
+    }
+    data[i + 3] = alpha / (copies.length + 1);
+    const factor = data[i + 3] ? 1 / alpha : 0;
+    for (const k of [0, 1, 2]) data[i + k] = sums[k] * factor;
+  }
+}
+
+test('zoom and spin blur give the same bytes a sample at a time, in one go and shared over workers', async () => {
+  let seed = 7;
+  const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  const noise = (width, height) => grid(width, height, () => [random() * 256, random() * 256, random() * 256, random() < .3 ? 0 : random() < .5 ? 255 : random() * 256]);
+  // Workers that answer later and in the opposite order.
+  const workers = count => Array.from({ length: count }, (_, index) => ({ postMessage({ part }) { setTimeout(() => this.onmessage({ data: { rows: blendPart(part) } }), (count - index) * 2); } }));
+  for (const [width, height, count] of [[97, 61, 5], [40, 130, 3], [64, 3, 8], [1, 9, 2]]) for (const [id, values] of [
+    ['zoom-blur', { amount: 60, cx: 50, cy: 50 }], ['zoom-blur', { amount: 12, cx: 0, cy: 100 }],
+    ['spin-blur', { angle: 45, cx: 50, cy: 50 }], ['spin-blur', { angle: 8, cx: 100, cy: 20 }], ['spin-blur', { angle: 0, cx: 50, cy: 50 }],
+  ]) {
+    const image = noise(width, height), copy = () => ({ ...image, data: image.data.slice() }), effect = SPATIAL_EFFECTS.find(item => item.id === id), passes = effect.passes(image, values), name = `${id} ${JSON.stringify(values)} at ${width} x ${height}`;
+    const plain = copy(), whole = run(id, copy(), values), shared = copy();
+    for (const copies of passes) plainPass(plain, values, copies);
+    await radialBlurShared(shared, values, passes, workers(count));
+    assert.deepEqual(whole.data, plain.data, name);
+    assert.deepEqual(shared.data, plain.data, `${name}, shared`);
   }
 });
