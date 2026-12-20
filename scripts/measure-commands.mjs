@@ -401,7 +401,7 @@ function verdict(row) {
   const misses = [];
   const check = (what, value, limit) => { if (value !== undefined && value > limit) misses.push({ what, value, limit, ratio: value / limit }); };
   if (row.error) return [{ what: `error: ${row.error}`, value: 0, limit: 1, ratio: 99 }];
-  if (row.kind === 'drag') { check('pen down', row.down, T.down); check('frame median', row.fMed, T.frame); check('frame p95', row.fP95, T.p95); check('pen up', row.up, T.quick); check('block', row.block, T.block); }
+  if (row.kind === 'drag') { check('pen down', row.down, T.down); check('frame median', row.fMed, T.frame); check('frame p95', row.fP95, T.p95); if (row.progress === undefined) check('pen up', row.up, T.quick); check('block', row.block, T.block); }
   // With a progress message a command may take longer, as long as the window responds.
   else if (row.progress !== undefined) check('block', row.block, T.block);
   else if (row.kind === 'tap') check('click until result', row.down ?? row.ms, T.quick);
