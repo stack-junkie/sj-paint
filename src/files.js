@@ -1,3 +1,4 @@
+import { memoryError } from './canvas-memory.js';
 import { PAINT_LIMITS, assertDocumentBudget, createCanvas, describeBytes } from './engine.js';
 import { LARGE_PIXELS } from './brushes.js';
 import PROJECT from './project-format.json' with { type: 'json' };
@@ -164,7 +165,8 @@ function assertFormatSize({ width, height }, format) {
 function canvasBlob(canvas, type, quality = 0.92) {
   dimensions(canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
-    if (!blob || blob.type !== type) reject(new Error(`This browser cannot encode ${type}.`));
+    if (!blob) reject(memoryError());
+    else if (blob.type !== type) reject(new Error(`This browser cannot encode ${type}.`));
     else if (blob.size > MAX_BYTES) reject(new Error(`The encoded image exceeds the ${describeBytes(MAX_BYTES)} file limit.`));
     else resolve(blob);
   }, type, quality));

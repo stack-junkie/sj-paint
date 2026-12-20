@@ -1,7 +1,7 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import { aiValue, ensureAiReady, withAiUi } from './ai-setup.js';
 import { copyCanvas, saveImageFile } from './files.js';
-import { assertCanvasMemory } from './engine.js';
+import { assertCanvasMemory, errorMessage, memoryError } from './canvas-memory.js';
 
 const titles = Object.fromEntries(Object.entries(releaseCapabilities.generation).map(([mode, value]) => [mode, value.title]));
 const progressLabels = { loading: 'Loading local AI', 'torch-import': 'Loading local AI',
@@ -10,7 +10,8 @@ const progressLabels = { loading: 'Loading local AI', 'torch-import': 'Loading l
   denoise: 'Generating image', blend: 'Blending selection', encode: 'Preparing the preview' };
 const makeCanvas = (width, height) => assertCanvasMemory(Object.assign(document.createElement('canvas'), { width, height }));
 const encode = canvas => new Promise((resolve, reject) => canvas.toBlob(async blob => {
-  if (!blob || blob.size > 8 * 1024 ** 2) { reject(new Error('The AI input must fit within 8 MiB.')); return; }
+  if (!blob) { reject(memoryError()); return; }
+  if (blob.size > 8 * 1024 ** 2) { reject(new Error('The AI input must fit within 8 MiB.')); return; }
   try { resolve(new Uint8Array(await blob.arrayBuffer())); } catch (error) { reject(error); }
 }, 'image/png'));
 
@@ -95,7 +96,7 @@ async function runGeneration(doc, mode) {
     try {
       if (operationId) { const result = await bridge.localAiCancel({ id: operationId }); if (!result.ok && result.error?.code !== 'NOT_FOUND') aiValue(result); }
       resolveDone();
-    } catch (error) { closed = false; status.textContent = error.message; updateButtons(); }
+    } catch (error) { closed = false; status.textContent = errorMessage(error); updateButtons(); }
   };
   buttons.close.onclick = () => void close();
   panel.oncancel = event => { event.preventDefault(); void close(); };
@@ -105,7 +106,7 @@ async function runGeneration(doc, mode) {
   const withCandidate = async callback => {
     if (!selected || actionBusy || running || closed) return;
     actionBusy = true; updateButtons();
-    try { await callback(selected); } catch (error) { status.textContent = error.message; }
+    try { await callback(selected); } catch (error) { status.textContent = errorMessage(error); }
     finally { actionBusy = false; updateButtons(); }
   };
   buttons.copy.onclick = () => void withCandidate(async candidate => { await copyCanvas(candidate.displayCanvas); status.textContent = 'Copied image.'; });
@@ -163,7 +164,7 @@ async function runGeneration(doc, mode) {
         button.onclick = () => { if (valid() && !running && !closed && !actionBusy) renderCandidate(item); }; return button;
       }));
       renderCandidate(candidate); status.textContent = 'Candidate ready. Check the preview before applying.';
-    } catch (error) { if (!closed && valid()) status.textContent = error.message; }
+    } catch (error) { if (!closed && valid()) status.textContent = errorMessage(error); }
     finally { operationId = null; running = false; progress.hidden = true; updateButtons(); }
   };
   doc.addEventListener('change', changed); doc.addEventListener('preview', changed);

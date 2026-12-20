@@ -1,5 +1,5 @@
 // Gradient: drag from the first color to the second across the active layer.
-import { pixelsBefore, finishSurfaces } from './brushes.js';
+import { pixelsBefore, strokeSteps } from './brushes.js';
 
 export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mirror', 'Reflected']];
 
@@ -8,10 +8,10 @@ export const GRADIENT_TYPES = [['linear', 'Linear'], ['radial', 'Radial'], ['mir
  * the pointer is down, then end(). Each move repaints from the pixels the drag started with.
  */
 export function createGradientStroke(ctx, { from = '#000000', to = '#ffffff', type = 'linear', fade = false, opacity = 1, before } = {}) {
-  let start, base, ended = false;
+  let start, base;
   const alpha = Math.max(0, Math.min(1, opacity)), target = fade ? `${from}00` : to;
   function move(x, y) {
-    if (ended || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!start) { start = [x, y]; base = pixelsBefore(ctx.canvas, { before }); return; }
     const { width, height } = ctx.canvas, [sx, sy] = start, length = Math.hypot(x - sx, y - sy);
     ctx.save();
@@ -25,6 +25,5 @@ export function createGradientStroke(ctx, { from = '#000000', to = '#ffffff', ty
       ctx.globalAlpha = alpha; ctx.fillStyle = paint; ctx.fillRect(0, 0, width, height);
     } finally { ctx.restore(); }
   }
-  function end() { ended = true; const used = base; base = undefined; finishSurfaces([used]); }
-  return { move, end };
+  return strokeSteps({ move, end() {}, release: () => [base] });
 }

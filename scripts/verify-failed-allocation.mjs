@@ -1,10 +1,17 @@
 // What happens when there is no memory for a canvas. Chromium then throws nothing: it ignores what is drawn on the canvas and
 // reads it back transparent. Here the canvases a step needs fail one at a time, and nothing of the drawing may be lost.
 
-/** Runs in the page. Adds `failing`, which makes chosen canvases or pixel reads fail. */
+/**
+ * Runs in the page. Adds `failing`, which makes chosen canvases, pixel reads or copies fail. Chromium puts off what is drawn on a
+ * canvas until that canvas is read or drawn somewhere. What it draws on a canvas needs a copy of that canvas if another one still
+ * has to draw from it, and is lost when there is no memory for the copy.
+ */
 function installFailures() {
   const dead = new WeakSet(), seen = new WeakSet(), area = canvas => canvas.width * canvas.height;
   const plan = { kind: null, at: 0, rest: false, count: 0, least: 100, hit: false };
+  // For each canvas, what it still has to draw from, what still has to draw from it, and what it held before the draws put off.
+  let sources = new WeakMap(), waiting = new WeakMap(), held = new WeakMap(), made = [];
+  const linked = (map, canvas) => map.get(canvas) ?? map.set(canvas, new Set()).get(canvas);
   const due = kind => {
     if (plan.kind !== kind) return false;
     plan.count++;
@@ -12,8 +19,18 @@ function installFailures() {
     plan.hit ||= fails;
     return fails;
   };
+  const carryOut = canvas => {
+    const before = held.get(canvas), targets = linked(waiting, canvas);
+    if (before && targets.size) {
+      if (area(canvas) >= plan.least && due('copy')) before.put();
+      else { for (const target of targets) linked(sources, target).delete(canvas); targets.clear(); }
+    }
+    held.delete(canvas);
+    for (const source of linked(sources, canvas)) linked(waiting, source).delete(canvas);
+    sources.delete(canvas);
+  };
   for (const [Canvas, Context] of [[HTMLCanvasElement, CanvasRenderingContext2D], [OffscreenCanvas, OffscreenCanvasRenderingContext2D]]) {
-    const getContext = Canvas.prototype.getContext, read = Context.prototype.getImageData;
+    const getContext = Canvas.prototype.getContext, read = Context.prototype.getImageData, write = Context.prototype.putImageData;
     // A canvas that gets another size asks for memory again.
     for (const side of ['width', 'height']) {
       const { get, set } = Object.getOwnPropertyDescriptor(Canvas.prototype, side);
@@ -21,33 +38,46 @@ function installFailures() {
     }
     Canvas.prototype.getContext = function(...args) {
       const context = getContext.apply(this, args);
-      if (!seen.has(this) && area(this) >= plan.least) { seen.add(this); if (due('canvas')) dead.add(this); }
+      if (!seen.has(this) && area(this) >= plan.least) { seen.add(this); made.push(this); if (due('canvas')) dead.add(this); }
       return context;
     };
     for (const name of ['drawImage', 'putImageData', 'fillRect', 'clearRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'strokeText']) {
       const draw = Context.prototype[name];
-      Context.prototype[name] = function(...args) { if (!dead.has(this.canvas)) return draw.apply(this, args); };
+      Context.prototype[name] = function(...args) {
+        const source = name === 'drawImage' && args[0]?.getContext && args[0] !== this.canvas ? args[0] : null;
+        if (source) carryOut(source);
+        if (dead.has(this.canvas)) return;
+        if (plan.kind === 'copy' && !held.has(this.canvas) && linked(waiting, this.canvas).size) {
+          const pixels = read.call(this, 0, 0, this.canvas.width, this.canvas.height);
+          held.set(this.canvas, { put: () => write.call(this, pixels, 0, 0) });
+        }
+        if (source) { linked(sources, this.canvas).add(source); linked(waiting, source).add(this.canvas); }
+        return draw.apply(this, args);
+      };
     }
     Context.prototype.getImageData = function(x, y, width, height, ...rest) {
       if (width * height >= plan.least && due('read')) throw new RangeError("Failed to execute 'getImageData': Out of memory at ImageData creation");
+      carryOut(this.canvas);
       return read.call(this, x, y, width, height, ...rest);
     };
   }
   const toBlob = HTMLCanvasElement.prototype.toBlob;
   HTMLCanvasElement.prototype.toBlob = function(done, ...args) { if (dead.has(this)) setTimeout(() => done(null)); else toBlob.call(this, done, ...args); };
   window.failing = {
-    /** Let the `at`-th canvas or read from now on fail, or that one and all later ones with `rest`. */
-    start(kind, at, { rest = false, least = 100 } = {}) { Object.assign(plan, { kind, at, rest, least, count: 0, hit: false }); },
+    /** Let the `at`-th canvas, read or copy from now on fail, or that one and all later ones with `rest`. */
+    start(kind, at, { rest = false, least = 100 } = {}) { sources = new WeakMap(); waiting = new WeakMap(); held = new WeakMap(); made = []; Object.assign(plan, { kind, at, rest, least, count: 0, hit: false }); },
     /** Whether something failed since start(). */
     stop() { plan.kind = null; return plan.hit; },
     dead: canvas => dead.has(canvas),
+    /** The scratch surfaces of a stroke since start() that still hold memory. */
+    get held() { return made.filter(canvas => canvas instanceof OffscreenCanvas && area(canvas) >= plan.least).length; },
   };
 }
 
 /** Runs in the page. Takes every operation through every failure and returns what went wrong. */
 async function tryEverything() {
   const { PaintDocument, createCanvas } = await import('/src/engine.js'), { createStroke } = await import('/src/brushes.js');
-  const { createSjStroke, SJ_BRUSHES } = await import('/src/sj-brushes.js'), { createGradientStroke } = await import('/src/sj-gradient.js');
+  const { createSjStroke, SJ_BRUSHES } = await import('/src/sj-brushes.js'), { createGradientStroke } = await import('/src/sj-gradient.js'), { drawShape } = await import('/src/shapes.js');
   const W = 60, H = 40;
   const bytes = canvas => { if (!canvas) return null; const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let hash = 2166136261, filled = 0; for (let i = 0; i < data.length; i++) { hash = Math.imul(hash ^ data[i], 16777619); if (i % 4 === 3 && data[i]) filled++; } return `${canvas.width}x${canvas.height}:${hash >>> 0}:${filled}`; };
   // Everything a user could see or get back, without the random ids.
@@ -85,7 +115,14 @@ async function tryEverything() {
   const stroke = (d, make, finish = () => d.commit()) => painted(d, () => {
     d.begin('Stroke', { paint: true });
     const s = make(d.paintCanvas.getContext('2d'), d.paintedFrom); let last;
-    try { s.move(10, 10, .5, 0); s.move(40, 22, .5, 16); s.flush?.(); } finally { try { s.end(); } catch (error) { last = error; } }
+    const c = d.paintCanvas.getContext('2d');
+    // The editor shows the layer after each flush, which carries out what was drawn on it.
+    try { s.move(10, 10, .5, 0); s.move(30, 18, .5, 10); s.flush?.(); c.getImageData(0, 0, 1, 1); s.move(40, 22, .5, 16); s.flush?.(); c.getImageData(0, 0, 1, 1); s.move(50, 30, .5, 30); }
+    finally {
+      let thrown = false;
+      try { s.end(); } catch (error) { last = error; thrown = true; }
+      try { s.end(); } catch { throw new Error(`end() threw again after ${thrown}`); }
+    }
     if (last) throw last;
     finish();
   });
@@ -98,8 +135,16 @@ async function tryEverything() {
     'Paint brush': [{}, d => stroke(d, (c, before) => createStroke(c, 'brush', { color: '#ffff00', size: 9, seed: 3, batch: true, before }))],
     'Paint brush that is cancelled': [{}, d => stroke(d, (c, before) => createStroke(c, 'oil', { color: '#ffff00', size: 9, seed: 3, batch: true, before }), () => d.cancel())],
     'SJ brush': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES[0], { color: '#ffff00', size: 9, seed: 3, opacity: 1, batch: true, before }))],
-    'SJ brush with a texture': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.grain > 0 && !brush.effect), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush with a texture': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.grain > 0 && brush.effect === 'paint' && brush.textureLock === 'picture'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush with a texture that moves with the tip': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.id === 'graphite-2b'), { color: '#ffff00', size: 14, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush with details': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.tip === 'wet'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush that blurs': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.effect === 'blur'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    'SJ brush that darkens': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.effect === 'darken'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
     gradient: [{}, d => stroke(d, (c, before) => createGradientStroke(c, { from: '#ffff00', to: '#00ffff', before }))],
+    'natural media brush': [{}, d => stroke(d, (c, before) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.effect === 'thick'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, before }))],
+    'shape outlined with a brush': [{}, d => painted(d, () => { d.begin('Shape', { paint: true }); drawShape(d.paintCanvas.getContext('2d'), 'triangle', 5, 5, 50, 35, { stroke: '#ffff00', lineWidth: 6, outline: 'sj-brush', outlineBrush: SJ_BRUSHES[0] }); d.commit(); })],
+    'shape filled with a texture': [{}, d => painted(d, () => { d.begin('Shape', { paint: true }); drawShape(d.paintCanvas.getContext('2d'), 'rectangle', 5, 5, 50, 35, { stroke: '#ffff00', fill: '#00ffff', fillStyle: 'crayon' }); d.commit(); })],
+    'a document method inside an open edit': [{}, d => painted(d, () => { d.begin('Stroke', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = '#ffff00'; c.fillRect(2, 2, 10, 10); d.fill(50, 35, '#abcdef'); c.fillRect(30, 25, 10, 10); d.commit(); })],
     fill: [{}, d => d.fill(50, 35, '#abcdef')],
     'fill a selection': [{ select: true }, d => d.fill(10, 10, '#abcdef')],
     'change pixels': [{}, d => d.invertColors()],
@@ -144,22 +189,50 @@ async function tryEverything() {
     const build = () => { const d = fixture(options); prepare?.(d); return d; };
     const done = build(); step(done); then?.(done); const before = trail(build()), after = trail(done);
     let count = 0;
-    for (const kind of ['canvas', 'read']) for (const rest of [false, true]) for (let at = 1; at < 60; at++) {
+    for (const kind of ['canvas', 'read', 'copy']) for (const rest of [false, true]) for (let at = 1; at < 60; at++) {
       const d = build(), revision = d.revision, note = problem => wrong.push(`${name}: ${kind} ${at}${rest ? ' and later' : ''}: ${problem}`);
       let error = null;
-      failing.start(kind, at, { rest });
+      // A copy smaller than the picture is not tried: a brush whose texture moves with the tip needs one the size of a stamp for
+      // each stamp, and nothing tells when that small one fails.
+      failing.start(kind, at, { rest, least: kind === 'copy' ? W * H : 100 });
       try { step(d); } catch (caught) { error = caught; }
       if (!failing.stop()) break;
       count++;
       if (holdsDead(d)) note('a canvas without memory became part of the document');
       if (error && !plain.test(error.message)) note(`message "${error.message}"`);
       if (error && d.revision !== revision) note('the revision changed');
+      if (error && /brush|gradient/.test(name) && failing.held) note(`${failing.held} surfaces of the stroke still hold memory`);
       if (!error) { try { then?.(d); } catch (caught) { note(`then ${caught.message}`); } }
       if (trail(d) !== (error ? before : after)) note(error ? 'refused, but the drawing, selection or history changed' : 'went through, but the result is not the one with enough memory');
     }
     runs[name] = count;
   }
   return { wrong: wrong.slice(0, 60), total: wrong.length, runs };
+}
+
+/**
+ * Runs in the page. Paints with brushes that keep their artwork for later strokes, with the `at`-th canvas of each stroke failing
+ * when `fail` is set. Every stroke has another size, so it needs artwork of its own. Then it paints the same stroke again.
+ */
+async function tryArtwork(fail) {
+  const { PaintDocument } = await import('/src/engine.js'), { createSjStroke, SJ_BRUSHES } = await import('/src/sj-brushes.js');
+  const look = d => { const { data } = d.activeLayer.canvas.getContext('2d').getImageData(0, 0, d.width, d.height); let hash = 2166136261; for (const value of data) hash = Math.imul(hash ^ value, 16777619); return hash; };
+  const paint = (d, brush, size, options, at) => {
+    d.begin('Stroke', { paint: true }); const before = d.paintedFrom;
+    if (at) failing.start('canvas', at);
+    const stroke = createSjStroke(d.paintCanvas.getContext('2d'), brush, { color: '#205010', size, seed: 5, opacity: 1, batch: true, before, ...options });
+    try { for (let x = 20; x <= 220; x += 20) stroke.move(x, 60, .5, x); stroke.end(); d.commit(); return null; } catch (error) { try { stroke.end(); } catch { d.cancel(); return 'end() threw again'; } d.cancel(); return error.message; }
+  };
+  const strokes = [];
+  for (const [id, base] of [['sprig-fern', 30], ['graphite-2b', 40]]) for (const display of [false, true]) for (let at = 1; at <= 16; at++) {
+    const brush = SJ_BRUSHES.find(item => item.id === id || item.tip === id), size = base + (display ? 170 : 0) + at * 10, d = new PaintDocument(240, 120), empty = look(d);
+    const error = paint(d, brush, size, { display }, fail && at), hit = fail && failing.stop(), refused = look(d) === empty && !d.canUndo;
+    if (d.canUndo) d.undo();
+    // A stroke that was only shown may have left artwork without memory. The next one is then refused, and the one after that is right.
+    const second = paint(d, brush, size); if (second && display) paint(d, brush, size);
+    strokes.push({ id, display, at, size, hit, error, refused, second, look: look(d) });
+  }
+  return strokes;
 }
 
 /** Runs in the page. Saves and exports with every canvas they need failing in turn. */
@@ -210,13 +283,41 @@ async function verifyFailures(page, check) {
   const edits = await page.evaluate(tryEverything);
   check('every edit that runs out of memory is refused whole, and the drawing, selection, undo, redo and saved state stay as they were', edits.total === 0, { total: edits.total, first: edits.wrong.slice(0, 25) });
   check('every edit was tried with each of its canvases and reads failing', Object.values(edits.runs).filter(Boolean).length >= 45, edits.runs);
+  // The other page never runs out, so its strokes show how each one should look.
+  const other = await page.context().newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.paintApp);
+  const right = await other.evaluate(tryArtwork, false), strokes = await page.evaluate(tryArtwork, true); await other.close();
+  const spoiled = strokes.filter(({ display, hit, error, refused, second, look }, index) => look !== right[index].look || right[index].error || right[index].second || !display && (hit ? !refused || !/not enough memory/.test(error) : error) || second && !(display && /not enough memory/.test(second)));
+  check('a stroke whose kept artwork has no memory is refused, and that artwork is not used again', spoiled.length === 0 && strokes.filter(stroke => stroke.hit).length > 20, { hits: strokes.filter(stroke => stroke.hit).length, total: spoiled.length, spoiled: spoiled.slice(0, 12) });
+  const inside = await page.evaluate(async () => {
+    const { PaintDocument } = await import('/src/engine.js'), d = new PaintDocument(60, 40), at = (x, y) => [...d.activeLayer.canvas.getContext('2d').getImageData(x, y, 1, 1).data].join();
+    const start = () => { d.begin('Ink', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 10, 10); return c; }, shown = () => [at(5, 5), at(25, 5), at(50, 30)];
+    const c = start(), held = d.paintCanvas; d.fill(50, 30, '#00ff00'); const same = d.paintCanvas === held; c.fillRect(20, 0, 10, 10); d.commit(); const both = shown(); d.undo(); const undone = shown();
+    // The fill goes through and something after it fails, so the document gets the copy from before the fill back.
+    const old = start(); let message = ''; try { d.attempt(() => { d.fill(50, 30, '#00ff00'); failing.start('canvas', 1); d.addLayer(); }); } catch (error) { message = error.message; } failing.stop();
+    const kept = shown(), swapped = d.paintCanvas !== old.canvas; old.fillRect(40, 20, 20, 20); const next = d.paintCanvas.getContext('2d'); next.fillStyle = '#ff0000'; next.fillRect(20, 0, 10, 10); d.commit(); const after = shown(); d.undo();
+    return { same, both, undone, message, kept, swapped, after, back: shown() };
+  });
+  const red = '255,0,0,255', green = '0,255,0,255', none = '0,0,0,0';
+  check('code that paints in an open edit keeps its canvas when a document method runs in between', inside.same && inside.both.join(' ') === [red, red, green].join(' ') && inside.undone.join(' ') === [none, none, none].join(' '), inside);
+  check('after a refusal inside an open edit the paint so far is kept, and the edit goes on with the canvas the document has now', /not enough memory/.test(inside.message) && inside.kept.join(' ') === [red, none, none].join(' ') && inside.after.join(' ') === [red, red, none].join(' ') && inside.back.join(' ') === [none, none, none].join(' '), inside);
+  const jump = await page.evaluate(async () => {
+    const { PaintDocument } = await import('/src/engine.js'), ends = [];
+    const build = () => { const d = new PaintDocument(60, 40); for (const [x, color] of [[0, '#ff0000'], [10, '#00ff00'], [20, '#0000ff'], [30, '#ffff00']]) { d.begin(color); const c = d.paintCanvas.getContext('2d'); c.fillStyle = color; c.fillRect(x, 0, 10, 40); d.commit(); } return d; };
+    const look = d => d.activeLayer.canvas.getContext('2d').getImageData(0, 0, 60, 40).data.join(), steps = [], d = build();
+    for (let index = 4; index >= 0; index--) { d.historyJump(index); steps[index] = look(d); }
+    for (let at = 1; at <= 4; at++) {
+      const d = build(); let message = ''; failing.start('read', at); try { d.historyJump(0); } catch (error) { message = error.message; } failing.stop();
+      const { index, labels } = d.history; ends.push({ index, labels: labels.length, right: look(d) === steps[index], message });
+    }
+    return ends;
+  });
+  check('a jump in the history without enough memory stops at a step of the history', jump.map(({ index }) => index).join() === '4,3,2,1' && jump.every(({ labels, right, message }) => labels === 4 && right && message), jump);
   const saves = await page.evaluate(trySaving);
   check('a save, export or recovery copy without enough memory is refused, never written with pixels missing', saves.wrong.length === 0 && Object.values(saves.runs).every(Boolean), saves);
 
   // The check must leave the pixel it uses as it was, for every color a canvas can hold, whatever the state of its context.
   const kept = await page.evaluate(async () => {
-    const { assertCanvasMemory } = await import('/src/engine.js');
-    if (!assertCanvasMemory) return 'missing';
+    const { assertCanvasMemory } = await import('/src/canvas-memory.js');
     const changed = [];
     for (const [kind, make] of Object.entries({ memory: () => document.createElement('canvas'), offscreen: () => new OffscreenCanvas(2, 2) })) {
       const canvas = make(); canvas.width = canvas.height = 2;
@@ -255,6 +356,17 @@ async function verifyFailures(page, check) {
   check('a refused stroke keeps the selection that it would have dropped', selected.selection && !selected.busy && told.test(selected.toast), selected);
   const next = await page.evaluate(() => { paintApp.doc.cancelSelection(); paintApp.state.tool = 'brush'; document.querySelector('#toast').hidden = true; return shown(); }), drawn = await drag();
   check('the next stroke works once there is memory', next.red === editor.red && drawn.red < editor.red && drawn.dirty && !drawn.toast && drawn.undo === `${editor.undo},Brush`, { next, drawn });
+
+  const unencoded = await page.evaluate(async () => {
+    const { saveImageFile } = await import('/src/files.js'), canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    canvas.getContext('2d'); canvas.toBlob = done => setTimeout(() => done(null)); window.paintDesktop = { saveImage: () => null };
+    try { await saveImageFile(canvas, 'png'); return 'saved'; } catch (error) { return error.message; } finally { delete window.paintDesktop; }
+  });
+  check('a picture that cannot be encoded is refused with the reason', told.test(unencoded), unencoded);
+  await page.locator('[data-menu="sj"]').click(); await page.locator('#menu [data-command="fx-brightness"]').click(); await page.locator('#dialog input[data-for="brightness"]').fill('20');
+  const filtering = await page.evaluate(() => { const was = shown(); failing.start('read', 1, { rest: true, least: 2000 }); document.querySelector('#dialog form').requestSubmit(); failing.stop(); return { was, now: shown(), status: document.querySelector('.fx-status').textContent }; });
+  await page.locator('#dialog-cancel').click();
+  check('a filter that runs out of memory says so in plain words and leaves the drawing alone', told.test(filtering.status) && JSON.stringify(filtering.was) === JSON.stringify(filtering.now), filtering);
 
   // The text controls take room, so the drawing moves.
   const click = async (x, y) => { const box = await page.locator('#overlay').boundingBox(); await page.mouse.click(box.x + x / 300 * box.width, box.y + y / 200 * box.height); };

@@ -24,5 +24,5 @@ self.onmessage = async ({ data: { project, items, limit, message } }) => {
       if (layer.mask !== undefined) layer.mask = images[layer.mask];
     }
     self.postMessage({ text: JSON.stringify(project), blobs });
-  } catch (error) { self.postMessage({ error: errorMessage(error) || 'Could not encode this drawing.' }); }
+  } catch (error) { self.postMessage({ error: errorMessage(error) }); }
 };

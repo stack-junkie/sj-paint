@@ -1,3 +1,4 @@
+import { memoryError } from './canvas-memory.js';
 import { maskedCanvas } from './engine.js';
 import { ensureAiReady, withAiUi } from './ai-setup.js';
 
@@ -55,7 +56,7 @@ async function runBackgroundRemoval(doc) {
     }
     if (source.width * source.height > bounds.maxPixels) throw new Error(`Local background removal supports at most ${bounds.maxPixels.toLocaleString()} pixels.`);
     if (cancelled) return;
-    const blob = await new Promise((resolve, reject) => source.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the layer.')), 'image/png'));
+    const blob = await new Promise((resolve, reject) => source.toBlob(value => value ? resolve(value) : reject(memoryError()), 'image/png'));
     if (blob.size > bounds.maxPngBytes) throw new Error('The encoded layer exceeds the local worker limit.');
     const png = new Uint8Array(await blob.arrayBuffer());
     if (cancelled || !doc.matchesEditTarget(target)) return;

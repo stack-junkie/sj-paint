@@ -3,7 +3,6 @@ import { assertCanvasMemory } from './canvas-memory.js';
 import { normalizeResolution } from './image-metadata.js';
 import { matrix, translation, multiply, inverse, mapPoint, around, rotation, selectionGeometry, hitSelectionGeometry, gestureTransform, paintSelection, ownsDocumentPoint } from './selection-transform.js';
 
-export { assertCanvasMemory };
 // Pixel memory follows the memory of the computer: a quarter of it for the layers and the floating selection together,
 // from 1 to 8 GiB, and an eighth of that for undo history. Chromium reports at most 32 GB. Without a report, assume 8.
 const MEMORY_GIB = Math.min(32, Math.max(4, globalThis.navigator?.deviceMemory ?? 8));
@@ -134,6 +133,7 @@ const shownCanvas = layer => {
 // Snapshots refer to surfaces, they do not copy them. A surface that a snapshot refers to never changes, so one surface
 // found in two states has the same pixels in both. `_writable` and `_handOver` keep it that way.
 const SURFACES = ['canvas', 'mask'];
+const surfacesOf = layers => layers.flatMap(layer => SURFACES.map(key => layer[key])).filter(Boolean);
 const refersTo = (state, surface) => state.selection?.canvas === surface || state.layers.some(layer => SURFACES.some(key => layer[key] === surface));
 // History keeps each state as its differences from the state next to it. A surface is unchanged (`same`),
 // changed inside one rectangle (`data`), or kept whole (`canvas`) when all of it changed or there is none to compare.
@@ -507,12 +507,15 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * The surface an engine edit writes to. When something else refers to the layer's surface, the layer gets a copy of
-   * its own and the original stays as it is. `area` holds every pixel the edit may change, null for all of them.
+   * its own and the original stays as it is. In an edit that outside code began the layer keeps its surface, because that
+   * code may hold it, and everything else gets the copy. `area` holds every pixel the edit may change, null for all of them.
    * Pass `keep: false` when the edit replaces them all. What the surface holds is then not defined.
    * Throws before anything changes when there is no memory, also when a bitmap still shares the pixels of the surface.
    */
   _writable(layer, key, area = null, { keep = true, exact = false } = {}) {
-    const current = layer[key], states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
+    const current = layer[key];
+    if (this._transaction?.handed?.has(current)) this._detach([current]);
+    const states = this._heldStates(), rect = area ?? { x: 0, y: 0, width: current.width, height: current.height };
     if (this.selection?.canvas === current || states.some(state => refersTo(state, current))) layer[key] = keep ? copy(current) : createCanvas(current.width, current.height);
     else assertCanvasMemory(current);
     const next = layer[key], later = states.map(state => [...state.near].filter(([, known]) => known.to === current));
@@ -524,21 +527,20 @@ export class PaintDocument extends EventTarget {
     }
     return next;
   }
-  /**
-   * Let code outside the engine write to the surfaces of these layers until the open edit ends. That code may already
-   * hold them, so the layers keep them and everything else that refers to one gets a copy. All copies are made first.
-   */
+  /** Let code outside the engine write to the surfaces of these layers until the open edit ends. */
   _handOver(layers) {
+    const handed = this._transaction.handed ??= new Set(), surfaces = surfacesOf(layers).filter(surface => !handed.has(surface));
+    this._detach(surfaces);
+    for (const surface of surfaces) { this._touch(surface); handed.add(surface); }
+  }
+  /** Give everything but the layers that refers to one of these surfaces a copy of it. All copies are made first. */
+  _detach(surfaces) {
     const states = this._heldStates(), copies = new Map();
-    for (const layer of layers) for (const key of SURFACES) {
-      const surface = layer[key];
-      if (!surface) continue;
+    for (const surface of surfaces) {
       copies.set(surface, this.selection?.canvas === surface || states.some(state => refersTo(state, surface)) ? copy(surface) : null);
       assertCanvasMemory(surface);
     }
     for (const [surface, kept] of copies) {
-      this._touch(surface);
-      (this._transaction.handed ??= new Set()).add(surface);
       const replaced = selection => selection?.canvas === surface ? makeSelection({ ...selection, canvas: kept }) : selection;
       this.selection = replaced(this.selection);
       for (const state of states) {
@@ -607,10 +609,19 @@ export class PaintDocument extends EventTarget {
   }
   /**
    * Run document methods that belong together. If one fails, for example because there is no memory for a copy, all of it is
-   * put back. That takes no memory: every surface the document has now is kept, and changes are made to copies. When code
-   * outside the engine paints in an edit that is already open, call `_handOverAll` first, so that its canvases come back too.
+   * put back. That takes no memory: every surface the document has now is kept, or a copy of it, and nothing is drawn.
+   *
+   * In an open edit that `begin` started, code outside the engine keeps the canvas it paints on while document methods run.
+   * After a failure the document may have a copy in its place, with what was painted before the methods ran. The old canvas is
+   * then no longer part of the document: get `paintCanvas` again, or cancel the edit. What that code itself paints inside
+   * `callback`, in an edit that was open already, is not put back.
    */
   attempt(callback) {
+    if (this._transaction?.outside) {
+      // The document methods may change any layer, and after them outside code may too.
+      this._handOver(this.layers);
+      this._transaction.strokeOnly = false;
+    }
     const outer = this._settlement ?? null, session = this._selectionSession, transaction = this._transaction;
     const held = this._settlement = { outer, before: this._snapshot(), session, changed: session?.changed, settled: session?.settled, label: session?.label,
       transaction, stage: { ...transaction }, undo: this._undo.slice(), redo: this._redo.slice(), maskEditing: this._maskEditing };
@@ -627,6 +638,7 @@ export class PaintDocument extends EventTarget {
         if (session) Object.assign(session, { changed: held.changed, settled: held.settled, label: held.label });
         this._transaction = transaction;
         if (transaction) Object.assign(transaction, held.stage);
+        if (transaction?.outside) for (const surface of surfacesOf(this.layers)) { this._touch(surface); transaction.handed.add(surface); }
         this._undo = held.undo; this._redo = held.redo; this._maskEditing = held.maskEditing;
         this._letGo();
         this._editEpoch++;
@@ -640,7 +652,6 @@ export class PaintDocument extends EventTarget {
     for (const { near } of this._heldStates()) for (const [surface, known] of near) if (!refersTo(current, known.to)) near.delete(surface);
   }
   _edit(label, callback, { selection = false, finishSelection = false, paint = false } = {}) {
-    this._handOverAll();
     return this.attempt(() => {
       if (!selection && this._selectionSession) this.commitSelection();
       const ownTransaction = !this._transaction;
@@ -677,12 +688,6 @@ export class PaintDocument extends EventTarget {
       selectionUpdated: false, changed: this._selectionSession?.changed };
     this._editEpoch++;
   }
-  /** Call before a document method changes anything. In an edit that outside code began, that code may then write to any layer. */
-  _handOverAll() {
-    if (!this._transaction?.outside) return;
-    this._handOver(this.layers);
-    this._transaction.strokeOnly = false;
-  }
   _refreshSelectionRevision(before) {
     const session = this._selectionSession;
     if (!session) return;
@@ -712,7 +717,7 @@ export class PaintDocument extends EventTarget {
     if (outside) {
       for (const layer of this.layers) for (const key of SURFACES) this._forget(layer[key]);
       // Outside code wrote to these until now.
-      for (const surface of this._transaction.handed ?? []) this._touch(surface);
+      for (const surface of this._transaction.handed) this._touch(surface);
     }
     assertDocumentBudget(this.width, this.height, this._surfaces, this.selection ? this.selection.canvas.width * this.selection.canvas.height : 0);
     const differing = surfaceDiffs(before);
@@ -779,7 +784,6 @@ export class PaintDocument extends EventTarget {
     this._changed();
   }
   _startSelection(label, callback) {
-    this._handOverAll();
     return this.attempt(() => {
       this.commitSelection();
       if (this._transaction) this.commit();
@@ -879,7 +883,7 @@ export class PaintDocument extends EventTarget {
     const label = entry => entry.label ?? 'Edit';
     return { labels: [...this._undo.map(label), ...this._redo.map(label).reverse()], index: this._undo.length };
   }
-  /** Undo or redo until `index` edits are applied. */
+  /** Undo or redo until `index` edits are applied. Without memory for a step it throws and stays at the last one that fitted, a state from the history like any other. */
   historyJump(index) {
     const total = this._undo.length + this._redo.length;
     if (!Number.isInteger(index) || index < 0 || index > total) throw new RangeError('History step is out of range');
@@ -1596,12 +1600,13 @@ export class PaintDocument extends EventTarget {
   layerCanvas(layer) { return shownCanvas(layer); }
   selectLayer(layerId) {
     if (!this.layers.some(layer => layer.id === layerId) || this.activeLayerId === layerId) return;
-    this._handOverAll();
-    if (this.selection) this.deselect();
-    this._maskEditing = false;
-    this.activeLayerId = layerId;
-    this._editEpoch++;
-    this._changed();
+    this.attempt(() => {
+      if (this.selection) this.deselect();
+      this._maskEditing = false;
+      this.activeLayerId = layerId;
+      this._editEpoch++;
+      this._changed();
+    });
   }
   setBackground(colorOrNull) {
     if (colorOrNull !== null && (typeof colorOrNull !== 'string' || !CSS.supports('color', colorOrNull))) throw new TypeError('Invalid background color.');

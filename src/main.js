@@ -9,8 +9,8 @@ import { bindColorInputs, colorDialogMarkup } from './color-inputs.js';
 import PROJECT from './project-format.json' with { type: 'json' };
 import { VERSION } from './version.js';
 import { bindCanvasResize, bindDimensions } from './canvas-resize.js';
-import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, assertCanvasMemory, BLEND_MODES } from './engine.js';
-import { errorMessage } from './canvas-memory.js';
+import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, BLEND_MODES } from './engine.js';
+import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
 import { createDocumentView } from './document-view.js';
 import { removeBackground } from './background-removal.js';
 import { selectObject } from './object-selection.js';
@@ -756,6 +756,7 @@ async function placeCanvas(image){
   if(!scale){toast('This picture has no room left for a pasted image.');return;}
   if(scale<1){
     const width=Math.max(1,Math.floor(image.width*scale)),height=Math.max(1,Math.floor(image.height*scale)),target=doc.captureEditTarget();
+    // The document only gets the smaller copy, so it cannot check this one.
     if(typeof image.getContext==='function')assertCanvasMemory(image);
     const answer=await dialog('Paste',`<p>This image is ${image.width} × ${image.height} pixels, which is more than this picture can hold.</p><p>Paste it at ${width} × ${height} pixels instead?</p>`,'Paste smaller');
     if(!answer)return;

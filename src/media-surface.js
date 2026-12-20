@@ -77,7 +77,8 @@ export function createMediaSurface(ctx, fields) {
       }
     } finally { ctx.restore(); changed.length = 0; }
   }
-  function release() { if (scratch) scratch.canvas.width = scratch.canvas.height = 0; scratch = image = undefined; tiles.length = changed.length = 0; }
+  /** Let go of everything. Returns the surface it used, if any, which the caller then frees. */
+  function release() { const used = scratch; scratch = image = undefined; tiles.length = changed.length = 0; return used; }
   const surface = { width, height, each, touch, tileOf, placeIn, gather, copy, flush, release };
   return surface;
 }

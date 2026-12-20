@@ -1,5 +1,6 @@
 import './object-selection.css';
 import { ensureAiReady, withAiUi } from './ai-setup.js';
+import { memoryError } from './canvas-memory.js';
 
 const unwrap = result => {
   if (!result?.ok) {
@@ -283,7 +284,7 @@ async function runObjectSelection(doc) {
       for (const name of ['x', 'y', 'x1', 'y1', 'x2', 'y2']) input(name).max = (name.startsWith('x') ? width : height) - 1;
       input('x2').value = width - 1; input('y2').value = height - 1;
       if (!cancelled && validTarget()) {
-        const blob = await new Promise((resolve, reject) => prepared.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the preview.')), 'image/png'));
+        const blob = await new Promise((resolve, reject) => prepared.toBlob(value => value ? resolve(value) : reject(memoryError()), 'image/png'));
         if (blob.size > bounds.maxPngBytes) throw new Error('The encoded preview exceeds the local selection limit.');
         const png = new Uint8Array(await blob.arrayBuffer());
         if (!cancelled && validTarget()) {

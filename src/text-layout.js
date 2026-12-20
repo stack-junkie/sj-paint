@@ -1,4 +1,5 @@
-import { createCanvas, assertCanvasMemory } from './engine.js';
+import { createCanvas } from './engine.js';
+import { assertCanvasMemory } from './canvas-memory.js';
 
 // The browser owns text wrapping for both the live textarea and its raster output.
 // Range probes only read the mirror after its single layout; line boundaries use
