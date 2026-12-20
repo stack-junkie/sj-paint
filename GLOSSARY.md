@@ -36,6 +36,14 @@ _Avoid_: simulation brush, realistic brush
 What a brush keeps of the stroke in progress, so it can draw lines from the newest point to earlier ones near it. It ends with the stroke. Most brushes that have one are in the **Brush type** of the same name.
 _Avoid_: sketch brush, history brush
 
+**Clone source**:
+The spot in the picture that clone brushes copy from, set with a click. They read the active layer, or its **Layer mask** while that is being edited, as it was when the stroke began. All clone brushes share one clone source. It is forgotten when the picture is flipped, turned, cropped, scaled or replaced.
+_Avoid_: sample point, stamp source
+
+**Normal map brush**:
+One of the **SJ brushes** that paints the direction of the stroke as a color, which a 3D program reads as the way a surface faces. It ignores Color 1 and Color 2.
+_Avoid_: bump brush, tangent brush
+
 **Sprig**:
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. Sprig brushes build a stroke out of them.
 _Avoid_: stamp, motif

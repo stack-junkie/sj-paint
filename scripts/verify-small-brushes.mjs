@@ -5,7 +5,7 @@ export async function verifySmallBrushes(page, check) {
     for (const brush of SJ_BRUSHES) {
       // Half the canvas has paint with an edge in it, for brushes that work on paint that is already there.
       const canvas = new OffscreenCanvas(120, 50), c = canvas.getContext('2d', { willReadFrequently: true }); c.fillStyle = '#806040'; c.fillRect(60, 0, 30, 50); c.fillStyle = '#c0d0e0'; c.fillRect(90, 0, 30, 50);
-      const before = c.getImageData(0, 0, 120, 50).data, stroke = createSjStroke(c, brush, { color: '#2060ff', size: 16, opacity: 1, seed: 'one' });
+      const before = c.getImageData(0, 0, 120, 50).data, stroke = createSjStroke(c, brush, { color: '#2060ff', size: 16, opacity: 1, seed: 'one', cloneFrom: { dx: -20, dy: 0 } });
       for (let x = 10; x <= 110; x += 5) stroke.move(x, 25, .6, x * 4);
       stroke.end();
       if (c.getImageData(0, 0, 120, 50).data.every((v, i) => v === before[i])) idle.push(brush.id);

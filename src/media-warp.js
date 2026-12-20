@@ -1,7 +1,7 @@
 // Warp: the brush moves the place each pixel of the picture is read from, so a long stroke still reads the picture once.
 import { TILE, TILE_MASK, TILE_SHIFT, writePixel } from './media-surface.js';
 
-const { abs, ceil, floor, max, min, sqrt } = Math;
+const { abs, ceil, floor, max, min, round, sqrt } = Math;
 // Per pixel: how far away in the picture its paint comes from, across and down.
 const FIELDS = 2;
 
@@ -72,6 +72,17 @@ export function createWarp({ brush, size, opacity }) {
     for (let i = 0; i < 4; i++) { const px = ix + (i & 1), py = iy + (i >> 1); tiles[i] = surface.tileOf(px, py).source; places[i] = surface.placeIn(px, py) * 4; }
     for (let i = 0; i < 4; i++) add(tiles[i], places[i], (i & 1 ? tx : 1 - tx) * (i > 1 ? ty : 1 - ty) * weight);
   }
+  /** Give each pixel the color of the one it came from, so no color is made that was not in the picture. */
+  function shadeWhole(tile, left, top, right, bottom, bytes, surface) {
+    const { data } = tile, words = new Uint32Array(bytes.buffer);
+    for (let y = top; y < bottom; y++) for (let x = left, at = y * TILE + left; x < right; x++, at++) {
+      const dx = round(data[at * FIELDS]), dy = round(data[at * FIELDS + 1]);
+      if (!dx && !dy) continue;
+      const px = min(surface.width - 1, max(0, tile.x + x + dx)), py = min(surface.height - 1, max(0, tile.y + y + dy));
+      if (px >> TILE_SHIFT !== column || py >> TILE_SHIFT !== row) enter(surface, px, py);
+      words[at] = nearWords[(py & TILE_MASK) << TILE_SHIFT | px & TILE_MASK];
+    }
+  }
   function shade(tile, left, top, right, bottom, bytes, surface) {
     const { data } = tile, words = new Uint32Array(bytes.buffer), ROW = TILE * FIELDS, { width, height } = surface;
     for (let y = top; y < bottom; y++) for (let x = left, n = (y * TILE + left) * FIELDS, at = y * TILE + left, flipY = y < TILE - 1 ? 1 : -1, below = flipY * ROW; x < right; x++, n += FIELDS, at++) {
@@ -103,5 +114,5 @@ export function createWarp({ brush, size, opacity }) {
       writePixel(bytes, at * 4, mixed[0], mixed[1], mixed[2], mixed[3]);
     }
   }
-  return { fields: FIELDS, spacing, directed: false, begin, shade };
+  return { fields: FIELDS, spacing, directed: false, begin, shade: brush.moves === 'whole' ? shadeWhole : shade };
 }
