@@ -44,9 +44,22 @@ npm run build
 
 `npm test` stops at the first failure. `npm run test:parts` runs the same helpers on a page each, two at a time, and lists every one that fails. A part that fails is run a second time, and the list says when it passed then. The closing checks in `scripts/verify.mjs` itself run only in `npm test`.
 
-Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for pull requests that change brush files. To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
+Run `npm run test:brushes` when you change a brush or the brush engine. It paints with the built-in brushes and is not part of `npm test`. CI runs it for manual runs and for pull requests that change files the brush parts use (see below). To check that a change leaves every brush stroke as it was, run `node scripts/compare-strokes.mjs <commit>`. It paints with the code of that commit and with the working tree and compares all pixels, which takes several minutes.
 
 To check that a change to the document engine leaves every edit as it was, run `node scripts/compare-edits.mjs <commit>`. It makes the same random edits with the code of that commit and with the working tree, and compares pixels, history, undo, redo and the saved state. Add `--background` to draw whole-picture edits on a worker.
+
+### Which checks a pull request runs
+
+A pull request runs only the drawing and brush parts its files affect. `scripts/select-tests.mjs` reads the changed files and prints the choice, which the CI steps use:
+
+- Only `docs/` or `*.md` files: no drawing parts, no brush parts, no packaged app.
+- `scripts/verify-<name>.mjs` of a part: that part, and no packaged app.
+- A file under `src/` listed in `scripts/test-map.json`: the parts the map lists for it, and the packaged app.
+- A file under `src/` missing from the map, and anything else (`electron/`, `package.json`, `index.html`, Vite config, styles, shared test helpers, `.github/workflows/`): every part and the packaged app.
+
+When unsure, it runs everything. A push to `main` and a manual run run every drawing part. The cheap checks run on every pull request. To see the choice for your branch, run `node scripts/select-tests.mjs --base origin/main`, or pass `--files <file...>`. Run the chosen parts with `npm run test:parts -- <names>`.
+
+`scripts/test-map.json` lists, for each file under `src/`, the parts in which a function of that file other than its top-level code ran. `npm run test:map` makes it: it runs every drawing and brush part on a fresh page, records the page's JavaScript coverage and writes the file. It takes a long time, so run it with low priority. Files that run only in workers do not show up, so a change to them runs everything. Run `npm run test:map` and commit the result when a part starts to use a file it did not use before, when you add or remove a part, and when you add a file under `src/` that parts use.
 
 Run `npm run test:filters` to check SJ tool search, previews, worker cancellation and all full-size effects against a 1152 × 648 test pattern. It compares the pixels after Undo with the saved image.
 
