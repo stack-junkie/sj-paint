@@ -11,14 +11,17 @@ import { brushPartsOf, drawingPartsOf } from './test-parts.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const documentation = file => file.startsWith('docs/') || file.endsWith('.md');
+// Files that hold only the version number. A version bump changes no part.
+const VERSION_FILES = ['VERSION', 'src/version.js'];
 const partFile = file => /^scripts\/verify-([a-z-]+)\.mjs$/.exec(file)?.[1];
 
-export const selectTests = (changed, { map, drawing, brush }) => {
+export const selectTests = (changed, { map, drawing, brush, versionOnly = [] }) => {
   const files = changed.map(file => file.replaceAll('\\', '/')).filter(Boolean);
   const parts = new Set(), notes = [];
   let everything = '', packaged = false;
   for (const file of files) {
     if (documentation(file)) continue;
+    if (VERSION_FILES.includes(file) || versionOnly.includes(file)) { packaged = true; continue; }
     const name = partFile(file);
     if (name && (drawing.includes(name) || brush.includes(name))) { parts.add(name); continue; }
     packaged = true;
@@ -35,6 +38,13 @@ export const selectTests = (changed, { map, drawing, brush }) => {
   return { ...chosen, why };
 };
 
+// package.json and package-lock.json count as a version bump when nothing but their version fields changed since <base>.
+const withoutVersion = text => { const data = JSON.parse(text); delete data.version; if (data.packages?.['']) delete data.packages[''].version; return JSON.stringify(data); };
+const changedOnlyInVersion = (base, file) => {
+  try { return withoutVersion(execFileSync('git', ['show', `${base}:${file}`], { cwd: root, encoding: 'utf8' })) === withoutVersion(fs.readFileSync(path.join(root, file), 'utf8')); }
+  catch { return false; }
+};
+
 const readJson = file => { try { return JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')); } catch { return null; } };
 
 const main = () => {
@@ -45,7 +55,8 @@ const main = () => {
   else throw new Error('Use --base <ref> or --files <file...>.');
   const drawing = drawingPartsOf(fs.readFileSync(path.join(root, 'scripts', 'verify.mjs'), 'utf8'));
   const brush = brushPartsOf(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const choice = selectTests(changed, { map: readJson('scripts/test-map.json') ?? {}, drawing, brush });
+  const versionOnly = flag === '--base' ? ['package.json', 'package-lock.json'].filter(file => changed.includes(file) && changedOnlyInVersion(args[1], file)) : [];
+  const choice = selectTests(changed, { map: readJson('scripts/test-map.json') ?? {}, drawing, brush, versionOnly });
   const word = list => list === 'all' ? 'all' : list.length ? list.join(' ') : 'none';
   const lines = [`drawing=${word(choice.drawing)}`, `brush=${word(choice.brush)}`, `package=${choice.package}`, `why=${choice.why}`];
   console.log(lines.join('\n'));

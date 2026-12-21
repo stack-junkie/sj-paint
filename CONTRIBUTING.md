@@ -53,6 +53,7 @@ To check that a change to the document engine leaves every edit as it was, run `
 A pull request runs only the drawing and brush parts its files affect. `scripts/select-tests.mjs` reads the changed files and prints the choice, which the CI steps use:
 
 - Only `docs/` or `*.md` files: no drawing parts, no brush parts, no packaged app.
+- A version bump (`VERSION`, `src/version.js`, and `package.json` or `package-lock.json` when only their version changed): no parts, and the packaged app.
 - `scripts/verify-<name>.mjs` of a part: that part, and no packaged app.
 - A file under `src/` listed in `scripts/test-map.json`: the parts the map lists for it, and the packaged app.
 - A file under `src/` missing from the map, and anything else (`electron/`, `package.json`, `index.html`, Vite config, styles, shared test helpers, `.github/workflows/`): every part and the packaged app.

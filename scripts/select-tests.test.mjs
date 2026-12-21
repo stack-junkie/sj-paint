@@ -80,3 +80,12 @@ test('the command line takes a file list', () => {
 });
 
 function choiceWhy(file) { return pick(file).why; }
+
+test('a version bump changes no part, and package files that change more than the version run everything', () => {
+  const bump = ['VERSION', 'src/version.js', 'package.json', 'package-lock.json'];
+  const choice = selectTests([...bump, 'src/only-gamma.js', 'CHANGELOG.md'], { ...known, versionOnly: ['package.json', 'package-lock.json'] });
+  assert.deepEqual([choice.drawing, choice.brush, choice.package], [['gamma'], [], true]);
+  const alone = selectTests(bump, { ...known, versionOnly: ['package.json', 'package-lock.json'] });
+  assert.deepEqual([alone.drawing, alone.brush, alone.package], [[], [], true]);
+  assert.equal(selectTests(['package.json', 'src/only-gamma.js'], known).drawing, 'all');
+});
