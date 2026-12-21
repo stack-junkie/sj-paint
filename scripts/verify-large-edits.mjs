@@ -47,6 +47,11 @@ export const EDITS = {
     d.begin('Ink'); ink(); d.translateSelection(1 + pick(3), pick(3)); ink(); d.commit();
   },
   fill(d, pick) { d.fill(pick(d.width), pick(d.height), COLORS[pick(6)], [0, 0, 30, 255][pick(4)]); return 'Fill'; },
+  outline(d, pick) {
+    // Some outlines reach past the picture, cross themselves or cover most of it.
+    const corners = Array.from({ length: 3 + pick(5) }, () => [pick(d.width * 8 + 33) / 8 - 2, pick(d.height * 8 + 33) / 8 - 2]), color = [null, [200, 30, 90, 255], [0, 120, 255, 90]][pick(3)];
+    for (const _ of d.outlineSteps('Outline', corners, color)) { /* Each step is run at once. */ }
+  },
   selectAll(d) { d.selectAll(); },
   selectRect(d, pick) { d.selectRect(pick(d.width), pick(d.height), 1 + pick(14), 1 + pick(12), { transparent: pick(3) === 0, color: COLORS[pick(6)] }); },
   selectPolygon(d, pick) { d.selectPolygon([0, 1, 2, 3].map(() => [pick(d.width + 1), pick(d.height + 1)])); },
@@ -188,12 +193,15 @@ export async function verifyLargeEdits(page, check) {
     count('pick up', () => d.beginSelectionTransform({ kind: 'move' }, [45, 35]));
     count('move', () => { for (let i = 1; i < 9; i++) d.updateSelectionTransform([45 + i, 35 + i]); });
     count('let go', () => d.commit()); count('drop', () => d.commitSelection()); count('undo', () => d.undo()); count('redo', () => d.redo());
+    d.selectRect(10, 10, 40, 30); count('invert selection', () => d.invertSelection()); count('invert back', () => d.invertSelection()); count('put down', () => d.deselect());
     return found;
   });
-  const writes = ['fill', 'select all'];
+  const writes = ['fill', 'select all', 'invert selection', 'invert back', 'put down'];
   check('an edit on one of several layers neither copies nor reads the others', Object.values(work).every(item => item.touched === 0), work);
   check('an edit copies at most the one layer it writes to', Object.entries(work).every(([name, item]) => item.copies <= (writes.includes(name) ? 1 : 0)), work);
   check('renaming, reordering, selecting everything and deselecting compare no pixels', ['rename', 'reorder', 'select all', 'deselect'].every(name => work[name].read === 0), work);
+
+  check('inverting a selection that was not moved, and putting it down, compare no pixels', ['invert selection', 'invert back', 'put down'].every(name => work[name].read < .1), work);
 
   const exact = await page.evaluate(async () => {
     const { PaintDocument } = await import('/src/engine.js');
@@ -207,6 +215,29 @@ export async function verifyLargeEdits(page, check) {
   });
   check('inverting a turned selection leaves the picture unedited', exact.turned[0] === exact.turned[1], exact);
   check('ink lands where it is drawn after a flip or a rotation', exact.flipped === 255 && exact.rotated === 255, exact);
+
+  const outlined = await page.evaluate(async () => {
+    const { PaintDocument, createCanvas } = await import('/src/engine.js'), { polygonRegion, finish } = await import('/src/pixel-region.js'), { seeded } = await import('/scripts/verify-large-edits.mjs');
+    const random = seeded(11), wrong = [];
+    for (let round = 0; round < 60; round++) {
+      const width = 1 + Math.floor(random() * 200), height = 1 + Math.floor(random() * 120), points = Array.from({ length: 3 + Math.floor(random() * 9) }, () => ({ x: random() * (width + 40) - 20, y: random() * (height + 40) - 20 }));
+      if (round % 3 === 0) for (const point of points) { point.x = Math.round(point.x); point.y = Math.round(point.y); }
+      const canvas = createCanvas(width, height), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.beginPath(); points.forEach(({ x, y }, index) => ctx[index ? 'lineTo' : 'moveTo'](x, y)); ctx.closePath(); ctx.fill();
+      const { data } = ctx.getImageData(0, 0, width, height), region = finish(polygonRegion(points, width, height, createCanvas));
+      let off = 0; for (let y = 0, at = 3; y < height; y++) for (let x = 0; x < width; x++, at += 4) if (Boolean(region.bits[y * region.stride + (x >> 5)] >>> (x & 31) & 1) !== data[at] >= 128) off++;
+      if (off) wrong.push({ round, width, height, off });
+    }
+    // Most of a picture, filled in steps. Until the last one the document stays as it is.
+    const d = new PaintDocument(400, 300); d.begin('Ink'); const c = d.activeLayer.canvas.getContext('2d'); c.fillStyle = '#336699'; c.fillRect(0, 0, 200, 300); d.commit();
+    const shot = () => JSON.stringify([d.serialize(), d.history, d.revision]), before = shot(), bytes = d._retainedSnapshotBytes().history;
+    const steps = d.outlineSteps('Outline', [[10, 10], [390, 10], [390, 290], [10, 290]], [255, 0, 0, 255]), states = [];
+    for (let step = steps.next(); !step.done; step = steps.next()) states.push(shot());
+    const after = shot(), added = d._retainedSnapshotBytes().history - bytes; d.undo(); const undone = shot(); d.redo();
+    return { wrong, steps: states.length, early: states.filter(state => state !== before).length, changed: after !== before, added, undone: JSON.parse(undone)[0].layers[0].canvas === JSON.parse(before)[0].layers[0].canvas, redone: shot() === after };
+  });
+  check('an outline covers the same pixels as when all of it is read', outlined.wrong.length === 0, outlined);
+  check('an outline over most of a picture changes it in its last step, and undo keeps only its area', outlined.steps > 3 && outlined.early === 0 && outlined.changed && outlined.added === 380 * 280 * 4 && outlined.redone, outlined);
 
   const random = await page.evaluate(async () => {
     const { PaintDocument } = await import('/src/engine.js'), { randomEdits } = await import('/scripts/verify-large-edits.mjs');

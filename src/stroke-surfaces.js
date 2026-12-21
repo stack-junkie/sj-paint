@@ -44,6 +44,8 @@ export function checkSurfaces(surfaces, options) {
 }
 /** The same, and free them all when one is refused. */
 function refuse(surfaces, options) { try { checkSurfaces(surfaces, options); } catch (error) { surfaces.forEach(freeSurface); throw error; } }
+/** Whether the surfaces a stroke has outgrown take so much memory that they have to be checked and freed before it ends. */
+export const tooMany = surfaces => surfaces.reduce((sum, { canvas }) => sum + canvas.width * canvas.height, 0) > 16e6;
 /** How far from its dabs a stroke of this size draws. Marks can stick out a little, and Chromium smooths a line close to the edge of a clip in another way. */
 export const reachPast = (size, { a, b, c, d }) => 8 + Math.ceil(size * Math.sqrt(Math.abs(a * d - b * c)) * .25);
 // Canvases that moveToCard() has moved. They stay there.
@@ -85,10 +87,10 @@ export function settle({ canvas, context }, options) {
 const SIDE = 512;
 // Chromium mixes a canvas that is drawn whole with other rounding than a part of one. With a spare pixel it is always a part.
 export const SPARE = 1;
-// How many tiles are made at a time on the graphics card: at the start of a stroke, and once it needs more than those. A check
-// takes milliseconds there, for one as for many, so a stroke does not wait for one in every frame that reaches a new tile. A
-// short stroke makes few tiles, whatever the size of the picture.
-const FIRST = 4, AHEAD = 16;
+// How many tiles are made at a time on the graphics card, and how many a stroke has ready once it needs more than the first
+// ones. A check takes milliseconds there, for one as for many, so the tiles for later are made between the frames. A short
+// stroke makes few tiles, whatever the size of the picture.
+const BATCH = 4, AHEAD = 8;
 /**
  * A surface the size of `picture` that only exists where something is on it. With `fill(tile)` every tile starts with the
  * pixels that puts on its `context`, which has the origin at the tile's `x` and `y` in the picture. `check` says that the
@@ -96,15 +98,26 @@ const FIRST = 4, AHEAD = 16;
  */
 export function createTiles(picture, { fill = null, check = false, options = surfaceOptions(picture) } = {}) {
   const { width, height, ownerDocument } = picture, columns = Math.ceil(width / SIDE), tiles = new Map(), ahead = [];
+  let waiting = 0;
   const blank = count => Array.from({ length: count }, () => makeSurface({ width: SIDE + SPARE, height: SIDE + SPARE, ownerDocument }, options));
   /** Have `count` tiles ready that are checked, and some for the next time if there is memory for them. */
   function prepare(count) {
     const missing = count - ahead.length, most = columns * Math.ceil(height / SIDE) - tiles.size - ahead.length;
     if (missing <= 0) return;
-    for (const more of new Set([Math.min(most, Math.max(missing, tiles.size ? AHEAD : FIRST)), missing])) {
+    for (const more of new Set([Math.min(most, Math.max(missing, BATCH)), missing])) {
       const made = blank(more);
       try { refuse(made, { blank: true }); ahead.push(...made); return; } catch (error) { if (more === missing) throw error; }
     }
+  }
+  /** Make more tiles for later, a few at a time. Where there is no memory for them, the stroke makes those it needs itself, and fails if it cannot. */
+  function prepareLater() {
+    if (waiting || ahead.length >= AHEAD || tiles.size + ahead.length <= BATCH) return;
+    waiting = setTimeout(() => {
+      waiting = 0;
+      const had = ahead.length;
+      try { prepare(Math.min(AHEAD, had + BATCH)); } catch { return; }
+      if (ahead.length > had) prepareLater();
+    });
   }
   /** Add the tiles that are missing at these places, all of them or none. */
   function add(places) {
@@ -117,6 +130,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
       }
     } catch (error) { for (const [, tile] of made) freeSurface(tile); throw error; }
     for (const [key, tile] of made) tiles.set(key, tile);
+    if (early) prepareLater();
   }
   /** Call `visit(tile, x, y, width, height)` for the part of a box in each tile, in pixels of the picture. `make` adds the tiles that are missing. */
   function each(box, make, visit) {
@@ -148,7 +162,7 @@ export function createTiles(picture, { fill = null, check = false, options = sur
     },
     all: () => tiles.values(),
     surfaces: () => [...tiles.values()],
-    release() { for (const tile of [...tiles.values(), ...ahead.splice(0)]) freeSurface(tile); tiles.clear(); },
+    release() { clearTimeout(waiting); for (const tile of [...tiles.values(), ...ahead.splice(0)]) freeSurface(tile); tiles.clear(); },
   };
 }
 
@@ -167,8 +181,8 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     context.drawImage(canvas, x, y, across, down, 0, 0, across, down);
     settle(tile, options);
   } });
-  // The area that was read last. Its pixels are old, so they stay right, and the end of an edit reads them twice.
-  let last;
+  // What was read last, as blocks of the same columns. Those pixels are old, so they stay right, and the end of an edit reads them twice.
+  let last = [];
   /** Put the old pixels on a context that shows the canvas as it is now, with its origin at (left, top) of the canvas. */
   function cover(context, left = 0, top = 0) {
     for (const { canvas: kept, x, y, across, down } of tiles.all()) {
@@ -196,17 +210,28 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     get bytes() { let bytes = 0; for (const tile of tiles.all()) bytes += tile.canvas.width * tile.canvas.height * 4; return bytes; },
     /** The old pixels of an area as ImageData. */
     read(x, y, across, down) {
-      if (last && x >= last.x && y >= last.y && x + across <= last.x + last.data.width && y + down <= last.y + last.data.height) {
-        const { data, width: wide } = last.data, part = new ImageData(across, down);
-        for (let row = 0, from = ((y - last.y) * wide + x - last.x) * 4; row < down; row++, from += wide * 4) part.data.set(data.subarray(from, from + across * 4), row * across * 4);
-        return part;
+      const held = last.filter(block => x >= block.x && x + across <= block.x + block.data.width && y < block.y + block.data.height && block.y < y + down).sort((a, b) => a.y - b.y);
+      if (!held.length) {
+        const block = { x, y, data: readOld(x, y, across, down) };
+        last = last[0]?.x === x && last[0].data.width === across ? [...last, block] : [block];
+        return block.data;
       }
-      last = { x, y, data: readOld(x, y, across, down) };
-      return last.data;
+      const part = new ImageData(across, down), put = ({ x: left, y: top, data }, from, to) => {
+        if (left === x && data.width === across) { part.data.set(data.data.subarray((from - top) * across * 4, (to - top) * across * 4), (from - y) * across * 4); return; }
+        for (let row = from; row < to; row++) { const at = ((row - top) * data.width + x - left) * 4; part.data.set(data.data.subarray(at, at + across * 4), (row - y) * across * 4); }
+      };
+      let row = y;
+      for (const block of held) {
+        const from = Math.max(row, block.y), to = Math.min(y + down, block.y + block.data.height);
+        if (from > row) put({ x, y: row, data: readOld(x, row, across, from - row) }, row, from);
+        if (to > from) { put(block, from, to); row = to; }
+      }
+      if (row < y + down) put({ x, y: row, data: readOld(x, row, across, y + down - row) }, row, y + down);
+      return part;
     },
     /** Put the old pixels back on the canvas. */
     restore() { live.save(); try { resetState(live); cover(live); } finally { live.restore(); } },
-    release() { tiles.release(); last = undefined; },
+    release() { tiles.release(); last = []; },
   };
 }
 
@@ -234,12 +259,15 @@ export function createSheet(ctx, { kept = null, options = surfaceOptions(ctx.can
       const left = Math.max(0, box.left - reach), top = Math.max(0, box.top - reach), right = Math.min(canvas.width, box.right + reach), bottom = Math.min(canvas.height, box.bottom + reach);
       const around = { left, top, right, bottom }, width = right - left, height = bottom - top;
       if (!(under?.canvas.width >= width && under.canvas.height >= height)) {
-        const size = { width: Math.max(width, under?.canvas.width ?? 0), height: Math.max(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
+        // A box that grew once often goes on growing, so the next surface has room for that.
+        const roomy = (length, had) => had >= length ? had : had ? Math.ceil(length / 512) * 512 : length;
+        const size = { width: roomy(width, under?.canvas.width ?? 0), height: roomy(height, under?.canvas.height ?? 0), ownerDocument: canvas.ownerDocument };
         const larger = makeSurface(size, options);
         // The picture is cleared for a moment while this has its pixels. Once there is memory for them, it stays.
         if (!apart && !display) refuse([larger], { blank: true });
         if (under && !under.checked && !display) outgrown.push(under); else freeSurface(under);
         under = larger;
+        if (tooMany(outgrown)) { const old = outgrown.splice(0); refuse(old); old.forEach(freeSurface); }
       }
       const surface = apart ? under.context : ctx, x = apart ? left : 0, y = apart ? top : 0;
       const paintOn = () => {

@@ -1,6 +1,7 @@
 import './sj-palette.css';
 import './panel-layout.css';
 import { panelLayout } from './panel-layout.js';
+import { arrangeSwatches, firstRows, firstRowsNote } from './palette-arrange.js';
 import { pictureColors } from './palette-picture.js';
 import { brushColorMode } from './palette-brush-mode.js';
 import {
@@ -16,18 +17,33 @@ import {
   removeSwatches,
   shadePreview,
   insertShades,
+  addColor,
+  addSlot,
+  EMPTY,
+  MATCHING_SETS,
+  matchingColors,
+  slots,
+  swatchName,
 } from './palette.js';
 import { importPalette, serializePalette } from './palette-import.js';
 import { paletteStore } from './palette-store.js';
+import { PANELS_EVENT } from './hidden-panels.js';
 
 const pageSize = 120;
+// How many swatches the undo steps of a palette hold in all. The last step is always kept.
+const undoSwatches = 4e6;
 const empty = () => ({ name: '', rows: [] });
 const button = (id, label) => '<button type="button" data-pal="' + id + '">' + label + '</button>';
 const number = (key, label, value, max = 128) =>
   '<label>' + label + '<input type="number" name="' + key + '" min="0" max="' + max + '" value="' + value + '" required></label>';
+const matchRow = ({ id, label, turns }) =>
+  `<span id="pal-suggest-${id}">${label}</span><span role="group" aria-labelledby="pal-suggest-${id}">` +
+  turns.map(() => '<button type="button" class="pal-swatch"></button>').join('') +
+  `</span><button type="button" data-pal="add-match" data-match="${id}" aria-label="Add ${label.toLowerCase()} colors to the palette">Add</button>`;
+const skippedText = n => 'Skipped ' + n + ' duplicate color' + (n === 1 ? '.' : 's.');
 const errorText = e => e?.message || 'Could not save this palette.';
 
-export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, render, safe }) {
+export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, render, safe, settleDraft }) {
   const panel = document.createElement('aside');
   panel.id = 'sj-palette';
   panel.hidden = true;
@@ -42,7 +58,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     <div id="pal-more" hidden>
       <div class="pal-line" id="pal-filters"><input type="search" aria-label="Search palette" placeholder="Name or hex" id="pal-search"><label><input type="checkbox" id="pal-bases"> Originals only</label></div>
       <div class="pal-line" id="pal-paint"><label for="pal-mode">Brush colors</label><select id="pal-mode"><option value="paint">Current color</option><option value="family">Shade family</option><option value="all">Whole palette</option><option value="picked">Selected colors</option></select></div>
-      ${button('select', 'Select multiple')}${button('remove', 'Delete color')}
+      ${button('select', 'Select multiple')}${button('arrange', 'Arrange colors…')}${button('slot', 'Add empty slot')}${button('remove', 'Delete color')}
       ${button('new', 'New palette')}${button('rename', 'Rename')}${button('duplicate', 'Duplicate')}${button('export', 'Export')}${button('delete', 'Delete palette')}
     </div>
     <div class="pal-line" id="pal-toolbar">
@@ -50,7 +66,12 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       <span id="pal-count" role="status"></span>
       <button type="button" aria-label="Undo palette edit" title="Undo palette edit" data-pal="undo">${icon('undo', 16)}</button>
     </div>
-    <div id="pal-sources" hidden>${button('add', 'Enter or paste colors…')}${button('import', 'Import palette…')}${button('picture', 'From picture…')}</div>
+    <div id="pal-sources" hidden>${button('add', 'Enter or paste colors…')}${button('import', 'Import palette…')}${button('picture', 'From picture…')}${button('pick', 'Color picker')}${button('match', 'Matching colors')}</div>
+    <div class="pal-line" id="pal-picking" hidden><span>Click the picture to add colors</span>${button('pick-done', 'Done')}</div>
+    <div id="pal-suggest" role="group" aria-label="Matching colors" hidden>
+      <div class="pal-line"><span>Goes with <span id="pal-suggest-chip"></span> <span id="pal-suggest-color"></span></span>
+      <button type="button" data-pal="match-close" title="Close matching colors" aria-label="Close matching colors">${icon('close', 14)}</button></div>
+      ${MATCHING_SETS.map(matchRow).join('')}</div>
     <input type="file" hidden id="pal-file" accept=".zip,.json,.gpl,.ase,.css,.txt,.hex">
     <button type="button" data-pal="unfilter" hidden>Clear filter</button>
     <div class="pal-line" id="pal-selection" hidden><span></span>${button('clear', 'Cancel')}</div>
@@ -78,8 +99,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     current = empty(),
     selection,
     start = 0,
-    undo,
+    undo = [],
     selecting = false,
+    picking = false,
+    picks = Promise.resolve(),
     busy = false,
     failed;
   const ready = paletteStore()
@@ -99,6 +122,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     });
   function show(value = true) {
     panel.hidden = !value;
+    if (!value) stopPicking();
     layout.visibility();
     render();
   }
@@ -114,7 +138,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       const i = Math.min(focus[0], current.rows.length - 1),
         j = Math.min(focus[1], current.rows[i].colors.length - 1);
       selection = [i, j];
-      start = Math.floor((total(current.rows.slice(0, i)) + j) / pageSize) * pageSize;
+      start = Math.floor((slots(current.rows.slice(0, i)) + j) / pageSize) * pageSize;
     }
     list.innerHTML = names.map(option).join('') || '<option>New palette</option>';
     if (current.name) list.value = current.name;
@@ -125,12 +149,14 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   }
   function status() {
     const row = selection && current.rows[selection[0]];
-    const color = row ? hex(row.colors[selection[1]]) : '';
-    const n = picked.size;
+    const value = row ? row.colors[selection[1]] : EMPTY,
+      color = row ? swatchName(value) : '';
+    const n = picked.size,
+      used = pickedColors().length;
     const multi = selecting && !layout.compact();
     const visible = !!find('.pal-row [data-pos], .pal-loose [data-pos]');
     const shown = row && !!find('[data-pos="' + selection.join() + '"]');
-    const hasColors = current.rows.length > 0;
+    const hasColors = total(current.rows) > 0;
     panel.classList.toggle('pal-selecting', multi);
     find('#pal-count').textContent = grid.dataset.count;
     find('#pal-selection').hidden = !multi;
@@ -138,20 +164,22 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     find('#pal-toolbar').hidden = multi;
     find('#pal-actions').hidden = !multi && !shown;
     find('#pal-paint').hidden = multi || !hasColors;
-    find('#pal-chip').style.backgroundColor = color;
+    find('#pal-chip').style.backgroundColor = value === EMPTY ? '' : color;
     find('#pal-value').textContent = color;
     cmd('done').disabled = !hasColors;
     cmd('done').hidden = multi;
     cmd('select').hidden = multi || !visible;
     cmd('edit').hidden = multi;
+    cmd('edit').disabled = value === EMPTY;
     cmd('use').hidden = !multi;
-    cmd('use').disabled = !n;
+    cmd('use').disabled = !used;
     cmd('remove').hidden = multi || !shown;
-    cmd('remove').textContent = 'Delete ' + color;
+    cmd('remove').textContent = 'Delete ' + (value === EMPTY ? 'empty slot' : color);
+    cmd('slot').hidden = multi || !shown;
     cmd('remove-many').hidden = !multi;
     cmd('remove-many').textContent = n ? 'Delete ' + n : 'Delete';
     cmd('remove-many').disabled = !n;
-    cmd('shades').disabled = multi ? !n : !shown;
+    cmd('shades').disabled = multi ? !used : !shown || value === EMPTY;
     brush.sync(row, hasColors);
     for (const b of grid.querySelectorAll('[data-pos]')) {
       const checked = multi && picked.has(b.dataset.pos);
@@ -161,6 +189,11 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       b.classList.toggle('picked', checked);
       b.setAttribute('aria-pressed', String(checked || chosen));
     }
+  }
+  const positionOf = pos => pos.split(',').map(Number);
+  /** The checked positions that hold a color. */
+  function pickedColors() {
+    return Array.from(picked, positionOf).filter(([i, j]) => current.rows[i].colors[j] !== EMPTY);
   }
   function stopSelecting() {
     picked.clear();
@@ -173,11 +206,17 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       query = search.value.trim().toLowerCase();
     const html = [];
     let offset = 0,
+      empties = 0,
       visible = 0;
     rows.forEach((r, i) => {
       const groupMatch = !query || r.name.toLowerCase().includes(query);
       let items = '';
       const add = j => {
+        visible++;
+        if (r.colors[j] === EMPTY) {
+          items += `<button type="button" class="pal-slot" data-pos="${i},${j}" title="Empty slot" aria-label="Empty slot"></button>`;
+          return;
+        }
         const value = hex(r.colors[j]),
           title = (r.labels?.[j] || r.name || '') + ' ' + value + (j === r.base ? ' (original)' : '');
         items +=
@@ -196,7 +235,6 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
           '">' +
           (j === r.base ? '●' : '') +
           '</button>';
-        visible++;
       };
       if (bases.checked) {
         if (
@@ -209,8 +247,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       } else if (groupMatch) {
         for (let j = Math.max(0, start - offset); j < r.colors.length && visible < pageSize; j++) add(j);
         offset += r.colors.length;
+        empties += r.colors.length - total([r]);
       } else {
         for (let j = 0; j < r.colors.length; j++) {
+          if (r.colors[j] === EMPTY) continue;
           if (!(r.labels?.[j] || '').toLowerCase().includes(query) && !hex(r.colors[j]).toLowerCase().includes(query)) continue;
           if (offset++ >= start && visible < pageSize) add(j);
         }
@@ -233,7 +273,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     grid.scrollTop = 0;
     cmd('unfilter').hidden = !(query || bases.checked);
     grid.dataset.count =
-      (query || bases.checked ? offset.toLocaleString() + ' of ' : '') +
+      (query || bases.checked ? (offset - empties).toLocaleString() + ' of ' : '') +
       size.toLocaleString() +
       (size === 1 ? ' color' : ' colors');
     find('#pal-filters').hidden = !size;
@@ -242,8 +282,9 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     find('#pal-pages span').textContent = start + 1 + ' - ' + (start + visible);
     cmd('prev').disabled = !start;
     cmd('next').disabled = start + visible >= offset;
+    cmd('arrange').disabled = slots(rows) < 2;
     for (const id of ['rename', 'duplicate', 'delete', 'export']) cmd(id).disabled = !current.name;
-    cmd('undo').hidden = cmd('undo').disabled = !undo;
+    cmd('undo').hidden = cmd('undo').disabled = !undo.length;
     status();
   }
   async function change(next, previous, restoring = false, focus) {
@@ -252,23 +293,29 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     if (next && (!next.name || (next.name !== previous?.name && names.includes(next.name))))
       throw Error('Choose a unique palette name.');
     busy = true;
+    let written;
     try {
-      await db.write(next, previous?.name);
-      undo = restoring ? null : { next: previous, previous: next };
-      names = await db.names();
-      current = next || (names.length ? await db.read(names[0]) : empty());
-      failed = null;
-      find('#pal-error').replaceChildren();
-      reset(focus);
-      show();
-      if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      written = await db.write(next, previous?.name);
     } catch (error) {
       failed = () => change(next, previous, restoring, focus);
       find('#pal-error').innerHTML = esc(errorText(error)) + ' ' + button('retry', 'Retry');
       show();
+      return;
     } finally {
       busy = false;
     }
+    // Nothing after the write waits, so Retry always starts from before the change.
+    names = written.names;
+    current = written.palette || empty();
+    if (restoring) undo.pop();
+    else undo.push({ next: previous, previous: next });
+    while (undo.length > 1 && undo.reduce((n, step) => n + slots(step.next?.rows || []), 0) > undoSwatches) undo.shift();
+    failed = null;
+    find('#pal-error').replaceChildren();
+    if (!current.name) stopPicking();
+    reset(focus);
+    show();
+    if (focus) find('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   const unique = text => {
     const stem = (text || 'Palette').slice(0, 86);
@@ -278,25 +325,25 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   };
   const nameField = name => '<label>Name<input name="title" maxlength="100" required value="' + esc(name) + '"></label>';
   const preview = rows => {
-    const count = total(rows);
-    let left = 80,
-      html = '<p>' + count.toLocaleString() + ' colors</p>';
-    for (const row of rows) {
-      if (!left) break;
-      const slice = row.colors.subarray(0, left);
-      left -= slice.length;
-      if (row.name) html += '<strong>' + esc(row.name) + '</strong>';
-      html +=
-        '<div class="' +
-        (row.base < 0 ? 'pal-loose' : 'pal-row') +
-        '">' +
-        Array.from(
-          slice,
-          (v, i) => '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
-        ).join('') +
-        '</div>';
-    }
-    return html + (count > 80 ? '<p>Showing the first 80 colors.</p>' : '');
+    const note = firstRowsNote(rows),
+      html = firstRows(rows)
+        .map(
+          row =>
+            (row.name ? '<strong>' + esc(row.name) + '</strong>' : '') +
+            '<div class="' +
+            (row.base < 0 ? 'pal-loose' : 'pal-row') +
+            '">' +
+            Array.from(
+              row.colors,
+              (v, i) =>
+                v === EMPTY
+                  ? '<span class="pal-slot" title="Empty slot"></span>'
+                  : '<span title="' + hex(v) + '" style="background:' + hex(v) + '">' + (row.base === i ? '●' : '') + '</span>'
+            ).join('') +
+            '</div>'
+        )
+        .join('');
+    return html + (note && '<p>' + note + '</p>');
   };
   // The existing Paint dialog owns cancellation, keyboard focus and submission.
   async function offer(title, body, label, initial, build, append = false, metadata) {
@@ -312,13 +359,13 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         '<div class="pal-line">' +
         target +
         nameField(unique(initial)) +
-        '</div><div id="pal-preview" aria-live="polite"></div></div>',
+        '</div><div id="pal-preview"><div aria-live="polite"></div><div></div></div></div>',
       label
     );
     const form = document.querySelector('#dialog form'),
       fields = form.elements,
       submit = form.querySelector('[type=submit]'),
-      output = form.querySelector('#pal-preview');
+      [output, host] = form.querySelector('#pal-preview').children;
     if (fields.dest) {
       fields.dest.value = current.name;
       if (append) fields.operation.value = 'append';
@@ -339,15 +386,21 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       );
     }
     let rows, cancel;
+    const arrange = arrangeSwatches(host, esc, value => {
+      rows = value;
+      submit.disabled = !value || !total(value);
+    });
     const update = () => {
       destination();
       submit.disabled = true;
-      const display = (value, showPreview = true) => {
-        rows = value;
-        if (showPreview) output.innerHTML = preview(rows);
-        submit.disabled = !total(rows);
+      arrange.hide();
+      // Detect swatches keeps its picture above the swatches.
+      const display = (value, { picture, ...order } = {}) => {
+        if (!picture) output.replaceChildren();
+        arrange.show(value, order);
       };
       const fail = e => {
+        arrange.hide();
         output.textContent = errorText(e);
         submit.disabled = true;
       };
@@ -365,6 +418,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     update();
     const result = await pending;
     cancel?.();
+    arrange.hide();
     if (!result || !rows) return;
     const previous = result.dest ? await db.read(result.dest) : null;
     const replace = result.operation === 'replace';
@@ -383,7 +437,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         : { name: previous?.name || result.title.trim(), rows, metadata };
     const skipped = previous && !replace ? total(rows) + total(previous.rows) - total(next.rows) : 0;
     await change(next, previous);
-    if (skipped) toast('Skipped ' + skipped + ' duplicate colors.');
+    if (skipped) toast(skippedText(skipped));
   }
 
   function add() {
@@ -402,7 +456,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       'Palette',
       (f, display) => {
         const input = parseList(f.codes.value);
-        if (!(+f.darker.value || +f.lighter.value)) return display([input]);
+        if (!(+f.darker.value || +f.lighter.value)) return display([input], { edited: true });
         if (input.colors.length * (1 + +f.darker.value + +f.lighter.value) > 100000)
           throw Error('Generate fewer shades at once.');
         display(
@@ -413,7 +467,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     );
   }
   async function makeShades() {
-    const positions = selecting ? [...picked].map(p => p.split(',').map(Number)) : [selection];
+    const positions = selecting ? pickedColors() : [selection];
     if (!positions.length || !positions[0]) return;
     const [i, j] = positions[0],
       row = current.rows[i];
@@ -461,10 +515,11 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         families = [expand(row, +f.steps.value)];
         count = families[0].colors.length - row.colors.length;
       } else ({ families, count } = build(+f.darker.value, +f.lighter.value, f.spread.value / 100));
-      output.innerHTML = preview(families);
-      output.querySelector('p').textContent = count
-        ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original'
-        : 'No new shades. Try a different range.';
+      output.innerHTML =
+        '<p>' +
+        (count ? count + ' new shade' + (count === 1 ? '' : 's') + ' · ● Original' : 'No new shades. Try a different range.') +
+        '</p>' +
+        preview(families);
       submit.disabled = !count;
     };
     form.oninput();
@@ -536,12 +591,84 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
         imported.metadata
       );
   }
+  async function arrangeColors() {
+    const before = current;
+    const pending = dialog('Arrange colors', '<div class="pal-dialog"><div id="pal-preview"></div></div>', 'Save');
+    const submit = document.querySelector('#dialog [type=submit]');
+    let rows = current.rows;
+    const arrange = arrangeSwatches(document.querySelector('#pal-preview').appendChild(document.createElement('div')), esc, value => {
+      rows = value;
+      submit.disabled = !rows || rows === before.rows;
+    });
+    arrange.show(rows);
+    const result = await pending;
+    arrange.hide();
+    if (result) await change({ ...before, rows }, before);
+  }
   async function picture() {
     await ready;
     const { body, build } = pictureColors(doc);
     await offer('Palette from picture', body, 'Save colors', state.name.replace(/\.\w+$/, ''), build);
   }
-  async function manage(id) {
+  // Picking colors from the picture, one click at a time, until Done, Escape or the choice of a tool.
+  async function startPicking() {
+    if (!current.name) await manage('new');
+    if (!current.name) return;
+    settleDraft();
+    picking = true;
+    find('#pal-picking').hidden = false;
+    cmd('pick-done').focus();
+    render();
+  }
+  function stopPicking() {
+    if (!picking) return;
+    picking = false;
+    const line = find('#pal-picking'),
+      focused = line.contains(document.activeElement);
+    line.hidden = true;
+    if (focused) cmd('sources').focus();
+    render();
+  }
+  // Quick clicks wait for each other, because each one saves the palette.
+  const pick = safe(value => (picks = picks.catch(() => {}).then(() => addPicked(value))));
+  async function addPicked(value) {
+    if (!current.name) return;
+    if (value === 'transparent') return toast('That part of the picture is transparent.');
+    const added = addColor(current.rows, color(value));
+    if (!added) return toast(skippedText(1));
+    await change({ ...current, rows: added.rows }, current, false, added.focus);
+  }
+  // Suggestions for Color 1. They follow it, and nothing is in the palette until Add.
+  let matched;
+  function showMatches() {
+    const value = color(state.primary);
+    if (find('#pal-suggest').hidden || value === matched) return;
+    matched = value;
+    find('#pal-suggest-chip').style.backgroundColor = find('#pal-suggest-color').textContent = hex(value);
+    for (const { id, label, turns } of MATCHING_SETS) {
+      const swatches = find('[aria-labelledby="pal-suggest-' + id + '"]').children;
+      matchingColors(value, turns).forEach((v, i) => {
+        swatches[i].dataset.color = hex(v).toLowerCase();
+        swatches[i].style.backgroundColor = swatches[i].title = hex(v);
+        swatches[i].setAttribute('aria-label', label + ' ' + hex(v));
+      });
+    }
+  }
+  async function addMatches(id) {
+    const incoming = [loose(matchingColors(color(state.primary), MATCHING_SETS.find(item => item.id === id).turns))],
+      rows = appendRows(current.rows, incoming),
+      added = total(rows) - total(current.rows),
+      skipped = total(incoming) - added;
+    if (!current.name) {
+      await manage('new', rows);
+      if (!current.name) return;
+    } else if (added) await change({ ...current, rows }, current, false, [rows.length - 1, 0]);
+    if (skipped) toast(skippedText(skipped));
+  }
+  document.addEventListener(PANELS_EVENT, e => {
+    if (e.detail.hidden) stopPicking();
+  });
+  async function manage(id, rows = []) {
     if (id === 'delete') {
       if (await dialog('Delete palette?', '<p>' + esc(current.name) + '</p>', 'Delete')) await change(null, current);
       return;
@@ -553,7 +680,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       'Save'
     );
     if (result)
-      await change({ ...(id === 'new' ? empty() : current), name: result.title.trim() }, id === 'rename' ? current : null);
+      await change({ ...(id === 'new' ? { rows } : current), name: result.title.trim() }, id === 'rename' ? current : null);
   }
   function reveal(id, open) {
     find('#pal-' + id).hidden = !open;
@@ -574,10 +701,11 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   });
   const actions = {
     done: () => {
+      stopPicking();
       stopSelecting();
       search.value = '';
       bases.checked = false;
-      const offset = selection ? total(current.rows.slice(0, selection[0])) + selection[1] : 0;
+      const offset = selection ? slots(current.rows.slice(0, selection[0])) + selection[1] : 0;
       start = Math.floor(offset / pageSize) * pageSize;
       layout.finish();
       draw();
@@ -591,11 +719,12 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     remove: async () => {
       if (!selecting) return rearrange(selection);
       if (!picked.size) return;
-      const count = picked.size;
+      const count = picked.size,
+        [one, many] = pickedColors().length < count ? [' swatch', ' swatches'] : [' color', ' colors'];
       if (
         !(await dialog(
           'Delete selected colors?',
-          '<p>Remove ' + count + (count === 1 ? ' color' : ' colors') + ' from <strong>' + esc(current.name) + '</strong>?</p>',
+          '<p>Remove ' + count + (count === 1 ? one : many) + ' from <strong>' + esc(current.name) + '</strong>?</p>',
           'Delete'
         ))
       )
@@ -610,6 +739,23 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     sources: () => reveal('sources', find('#pal-sources').hidden),
     add,
     picture,
+    pick: startPicking,
+    'pick-done': stopPicking,
+    match: () => {
+      find('#pal-suggest').hidden = false;
+      showMatches();
+      find('#pal-suggest .pal-swatch').focus();
+    },
+    'match-close': () => {
+      find('#pal-suggest').hidden = true;
+      cmd('sources').focus();
+    },
+    'add-match': button => addMatches(button.dataset.match),
+    slot: () => {
+      const { rows, focus } = addSlot(current.rows, selection);
+      return change({ ...current, rows }, current, false, focus);
+    },
+    arrange: arrangeColors,
     edit,
     shades: makeShades,
     import: () => find('#pal-file').click(),
@@ -618,7 +764,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       if (!window.paintDesktop?.exportPalette) throw Error('Export requires the desktop app.');
       await window.paintDesktop.exportPalette({ text, suggestedName: current.name + '.json' });
     },
-    undo: () => change(undo.next, undo.previous, true),
+    undo: () => change(undo.at(-1).next, undo.at(-1).previous, true),
     retry: () => failed?.(),
     select: () => {
       selecting = true;
@@ -632,11 +778,8 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       draw();
     },
     use: () => {
-      if (!picked.size) return;
-      const colors = Uint32Array.from(picked, pos => {
-        const [i, j] = pos.split(',').map(Number);
-        return current.rows[i].colors[j];
-      });
+      const colors = Uint32Array.from(pickedColors(), ([i, j]) => current.rows[i].colors[j]);
+      if (!colors.length) return;
       brush.use(colors);
       stopSelecting();
       toast('Brush uses ' + colors.length + ' selected colors. Change this in ••• under Brush colors.');
@@ -653,19 +796,20 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
   panel.addEventListener(
     'click',
     safe(async e => {
-      const id = e.target.closest('[data-pal]')?.dataset.pal;
+      const target = e.target.closest('[data-pal]'),
+        id = target?.dataset.pal;
       if (!id || busy) return;
       if (id !== 'more') reveal('more', false);
       if (id !== 'sources') reveal('sources', false);
       if (id === 'import') return actions.import();
       await ready;
-      await (actions[id] ? actions[id]() : manage(id));
+      await (actions[id] ? actions[id](target) : manage(id));
     })
   );
   list.onchange = safe(async () => {
     if (busy) return;
     current = await db.read(list.value);
-    undo = null;
+    undo = [];
     closeOptions();
     reset();
   });
@@ -713,7 +857,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
     const from = moving,
       to = e.target.dataset.pos;
     grid.ondragend();
-    if (to && from !== to) await rearrange(from.split(',').map(Number), to.split(',').map(Number));
+    if (to && from !== to) await rearrange(positionOf(from), positionOf(to));
   });
   panel.ondragover = e => e.preventDefault();
   panel.ondrop = safe(e => {
@@ -731,7 +875,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       if (picked.has(pos)) picked.delete(pos);
       else picked.add(pos);
     } else {
-      selection = pos.split(',').map(Number);
+      selection = positionOf(pos);
     }
     status();
   }
@@ -745,7 +889,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       e.stopPropagation();
       if (!layout.compact() && !e.repeat) {
         if (selecting) cmd('remove-many').click();
-        else void safe(() => rearrange(e.target.dataset.pos.split(',').map(Number)))();
+        else void safe(() => rearrange(positionOf(e.target.dataset.pos)))();
       }
       return;
     }
@@ -754,6 +898,7 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey }));
       return;
     }
+    if (e.key === 'Escape' && picking) return;
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (step) {
       e.preventDefault();
@@ -777,6 +922,10 @@ export function setupPalette({ ui: { doc, state, dialog, esc, toast }, icon, ren
       show(panel.hidden);
     },
     picture,
+    picking: () => picking,
+    stopPicking,
+    pick,
+    colorChanged: showMatches,
     brushColors: () => brush.colors(current.rows, selection),
     panelsChanged: layout.visibility,
     resetPanels: layout.reset,

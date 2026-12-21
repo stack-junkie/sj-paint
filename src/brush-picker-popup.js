@@ -1,6 +1,6 @@
 // The Brush library popup: draws what brush-picker.js says to show and handles its clicks and keys.
 // Choosing a brush stays with the menu's own command handling.
-import { LIBRARY_ENTRIES, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from './brush-picker.js';
+import { LIBRARY_ENTRIES, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, quickBrushes, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from './brush-picker.js';
 import { loadBrushFavorites, saveBrushFavorites } from './sj-brushes.js';
 import { loadRecent, withRecent, saveRecent } from './recent-list.js';
 import { icon } from './icons.js';
@@ -14,7 +14,8 @@ const hasText = text => /\S/.test(text);
  * `penActive()` says whether Pixel pen is the tool, and `previews` draws the samples (see brush-previews.js).
  * `kindOf(brush)` files a brush under a family and type when the built-in filing does not know it.
  * Returns `open()` to fill the popup, `shown()` for the element to focus once it is visible,
- * `keydown(event)` which is true when it used the key, and `remember(id)` for a brush that was picked.
+ * `keydown(event)` which is true when it used the key, `remember(id)` for a brush that was picked,
+ * and `quick(max)` for the favorite or recent brushes of the quick menu.
  */
 export function createBrushLibrary({ menu, brushes, currentId, penActive, previews, kindOf }) {
   let favorites = loadBrushFavorites(), recent = loadRecent(RECENT_KEY, RECENT_BRUSHES);
@@ -388,5 +389,5 @@ export function createBrushLibrary({ menu, brushes, currentId, penActive, previe
     drawInfoFor(event.target);
   });
 
-  return { open: fill, shown, keydown, remember };
+  return { open: fill, shown, keydown, remember, quick: max => quickBrushes({ brushes: brushes(), favorites, recent, max }) };
 }

@@ -7,7 +7,7 @@ export async function verifyNaturalMedia(page, check) {
     const surface = (width = 300, height = 160, fill) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; const c = canvas.getContext('2d', { willReadFrequently: true }); if (fill) { c.fillStyle = fill; c.fillRect(0, 0, width, height); } return c; };
     const pixels = c => c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
     const line = (from, to, moves = 30, pressure = .5) => Array.from({ length: moves + 1 }, (_, i) => { const t = i / moves; return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, pressure, t * 400]; });
-    const draw = (c, settings, points, options) => { const stroke = createSjStroke(c, settings, { color: '#c03020', size: 50, seed: 7, ...options }); for (const p of points) stroke.move(...p); stroke.end(); return pixels(c); };
+    const draw = (c, settings, points, options) => { const stroke = createSjStroke(c, settings, { color: '#c03020', size: 50, seed: 7, cloneFrom: { dx: 25, dy: 10 }, ...options }); for (const p of points) stroke.move(...p); stroke.end(); return pixels(c); };
     const light = (data, i) => data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11;
     const region = (data, width, left, top, right, bottom, read) => { const values = []; for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) values.push(read(data, (y * width + x) * 4)); return values; };
     const mean = values => values.reduce((sum, v) => sum + v, 0) / values.length, spread = values => { const m = mean(values); return Math.sqrt(mean(values.map(v => (v - m) ** 2))); };
@@ -83,13 +83,13 @@ export async function verifyNaturalMedia(page, check) {
     // What every natural media preset keeps to: number of pointer events, see-through edges, symmetry.
     const events = {}, fringes = {}, uneven = {};
     for (const preset of presets) {
-      const picture = () => { const c = surface(); c.fillStyle = '#4080c0'; c.fillRect(60, 0, 60, 160); c.fillStyle = '#c04020'; c.fillRect(150, 30, 50, 130); return c; };
+      const picture = () => { const c = surface(); c.fillStyle = '#4080c0'; c.fillRect(60, 0, 60, 160); c.fillStyle = '#f0e0c0'; c.fillRect(90, 0, 30, 160); c.fillStyle = '#c04020'; c.fillRect(150, 30, 50, 130); return c; };
       const [few, many] = [4, 200].map(moves => draw(picture(), preset, line([40, 60], [260, 100], moves)));
       let off = 0, changed = 0; const blank = pixels(picture()); for (let i = 0; i < few.length; i += 4) { if ([0, 1, 2, 3].some(n => few[i + n] !== blank[i + n])) changed++; if ([0, 1, 2, 3].some(n => Math.abs(few[i + n] - many[i + n]) > 24)) off++; }
       events[preset.id] = changed ? off / changed : 1;
       // Red paint over a red square on an empty layer can only leave red, however see-through.
       const c = surface(); c.fillStyle = 'rgba(255,0,0,.9)'; c.beginPath(); c.arc(150, 80, 50, 0, 7); c.fill();
-      const plain = draw(c, { ...preset, shades: 0, relief: 0, hueVary: 0 }, line([40, 80], [260, 80]), { color: '#ff0000' }); let worst = 0;
+      const plain = draw(c, { ...preset, shades: 0, relief: 0, hueVary: 0 }, line([40, 80], [260, 80]), { color: '#ff0000', secondaryColor: '#ff0000' }); let worst = 0;
       if (preset.effect !== 'burn') for (let i = 0; i < plain.length; i += 4) if (plain[i + 3] > 24) worst = Math.max(worst, 255 - plain[i], preset.effect === 'dodge' ? 0 : Math.max(plain[i + 1], plain[i + 2]));
       fringes[preset.id] = worst;
       const twin = surface(); twin.fillStyle = '#808080'; twin.fillRect(90, 50, 120, 60); const copies = draw(twin, { ...preset, grain: 0, relief: 0 }, line([40, 60], [130, 100]), { mirrors: symmetryMatrices('vertical', 300, 160), size: 30 }); let left = 0, right = 0, apart = 0;
@@ -124,7 +124,7 @@ export async function verifyNaturalMedia(page, check) {
 
 /** Undo, canceling, alpha lock and masks belong to the editor, so these strokes go through it. */
 async function verifyInEditor(page, check) {
-  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'warp-twirl', 'photo-dodge', 'photo-burn'];
+  const ids = ['thick-bristle', 'oil-round', 'water-round', 'particle-silk', 'particle-spring', 'particle-drips', 'web-spider', 'curve-bent-ribbon', 'shape-outlined-panes', 'shape-speed-boxes', 'grid-crossing-fans', 'warp-twirl', 'photo-dodge', 'photo-burn', 'tone-color-glaze', 'tone-poster', 'mixer-mosaic', 'mixer-water-fringe'];
   const result = await page.evaluate(async ids => {
     const { doc, state } = paintApp, overlay = document.querySelector('#overlay'), kept = { ...state }, own = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'];
     overlay.setPointerCapture = overlay.releasePointerCapture = () => {}; overlay.hasPointerCapture = () => false;
@@ -149,12 +149,16 @@ async function verifyInEditor(page, check) {
         send('pointerdown', 50, 60); send('pointermove', 110, 80); send('pointermove', 170, 95); send('pointerup', 170, 95);
         if (alphas() !== cover || shot() === start) wrong.push(`${id} ${symmetry} alpha lock`);
       }
-      state.sjSymmetry = 'off'; state.sjBrush = 'thick-bristle'; doc.newDocument(240, 160); doc.addLayer(); doc.addLayerMask();
-      const mask = doc.activeLayer.mask ? 'ready' : 'none'; let masked = null;
-      if (mask === 'ready') { doc.maskEditing = true; const layer = shot(), old = shot(doc.activeLayer.mask); if (doc.paintCanvas === doc.activeLayer.mask) { send('pointerdown', 50, 60); send('pointermove', 150, 90); send('pointerup', 150, 90); masked = shot() === layer && shot(doc.activeLayer.mask) !== old; } }
-      return { wrong, mask, masked };
+      state.sjSymmetry = 'off'; const unmasked = [];
+      for (const id of ['thick-bristle', 'web-spider', 'shape-filled-loops', 'grid-crossing-fans']) {
+        state.sjBrush = id; doc.newDocument(240, 160); doc.addLayer(); doc.addLayerMask(); doc.maskEditing = true;
+        const layer = shot(), old = shot(doc.activeLayer.mask), onMask = doc.paintCanvas === doc.activeLayer.mask;
+        send('pointerdown', 50, 60); send('pointermove', 110, 70); send('pointermove', 150, 110); send('pointerup', 150, 110);
+        if (!onMask || shot() !== layer || shot(doc.activeLayer.mask) === old) unmasked.push(id);
+      }
+      return { wrong, unmasked };
     } finally { for (const name of own) delete overlay[name]; Object.assign(state, kept); }
   }, ids);
   check('a natural media stroke is one Undo, leaves nothing when canceled, and respects alpha lock, with and without symmetry', result.wrong.length === 0, result.wrong);
-  check('natural media paint on a layer mask', result.masked === true, result);
+  check('natural media paint on a layer mask', result.unmasked.length === 0, result.unmasked);
 }

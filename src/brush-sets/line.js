@@ -124,6 +124,10 @@ export default [
   ['Ink pen', 'ink-soft-blots', 'Soft ink blots', { hardness: 15, spacing: 26, scatter: 25, sizeVary: 65, flow: 70, flowVary: 40, pressure: 60 }],
   ['Ink pen', 'ink-spaced-blots', 'Spaced ink blots', { tip: 'splat', turn: 'random', tipSize: 60, spacing: 100, sizeVary: 60, pressure: 60 }],
   ['Ink pen', 'ink-spattery', 'Spattery ink', { tip: 'splat', turn: 'random', tipSize: 34, spacing: 13, count: 2, scatter: 55, sizeVary: 80, flow: 80, flowVary: 60, pressure: 50 }],
+  ['Ink pen', 'ink-linking-sketch', 'Linking sketch pen', { effect: 'path', reach: 300, spacing: 16, chance: 45, fade: 'chance', tipSize: 5, flow: 16, pathLine: 100, shades: 0, pressure: 30 }],
+  ['Ink pen', 'ink-tangled-scribble', 'Tangled scribble pen', { effect: 'path', reach: 120, spacing: 12, chance: 22, tipSize: 16, flow: 100, pathLine: 100, shades: 0, pressure: 70 }],
+  ['Ink pen', 'ink-broad-block-in', 'Broad block-in ink', { effect: 'path', reach: 130, spacing: 14, chance: 30, tipSize: 70, flow: 30, pathLine: 25, shades: 0, pressure: 60 }],
+  ['Ink pen', 'ink-broad-shade', 'Broad ink shade', { effect: 'path', reach: 110, spacing: 18, chance: 90, fade: 'strength', tipSize: 60, flow: 10, shades: 0, pressure: 80 }],
 
   ['Colored pencil', 'colored-pencil', 'Colored pencil', { hardness: 70, tipSize: 62, spacing: 4, flow: 20, hueVary: 6, grain: 62, texture: 'tooth', textureScale: 80, textureLock: 'tip', pressure: 60 }],
   ['Colored pencil', 'colored-pencil-waxy', 'Waxy colored pencil', { hardness: 80, tipSize: 75, spacing: 4, flow: 45, grain: 78, texture: 'tooth', textureScale: 130, textureLock: 'tip', pressure: 50 }],

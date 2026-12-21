@@ -48,7 +48,7 @@ export function pictureColors(doc) {
     function finish(colors) {
       worker?.terminate();
       if (!colors.length) return fail(Error('There are no visible colors.'));
-      display([{ base: -1, name: '', colors }]);
+      display([{ base: -1, name: '', colors }], { start: 'color' });
     }
     // Local file origins may refuse module workers. Yield between strips there too.
     function fallback() {

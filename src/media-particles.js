@@ -1,12 +1,12 @@
 // Particles: points that leave the brush and draw as they travel. They move only while the brush does, and land in lift().
-import { TILE, writePixel } from './media-surface.js';
+import { TILE, shadeCover } from './media-surface.js';
 import { approach } from './math.js';
 import { valueNoise } from './value-noise.js';
 
 const { ceil, cos, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
-const R = 0, A = 3, FIELDS = 4;
+const FIELDS = 4;
 
-export function createParticles({ brush, size, opacity, ink, random }) {
+export function createParticles({ brush, size, opacity, erase, ink, random }) {
   const spacing = max(1, size * .03), motion = brush.motion, force = brush.force / 100, life = round(10 + brush.trail * .9), flow = brush.flow / 100;
   // Steps are at least a pixel long, so a tiny brush would let far more trails go than fit on it. It lets fewer go, each stronger.
   const wide = max(size, 20), strong = motion === 'spring' ? flow : 1 - (1 - flow) ** sqrt(wide / size);
@@ -137,13 +137,5 @@ export function createParticles({ brush, size, opacity, ink, random }) {
       },
     };
   }
-  function shade(tile, left, top, right, bottom, bytes) {
-    const { data, source } = tile;
-    for (let y = top; y < bottom; y++) for (let x = left, n = (y * TILE + left) * FIELDS, at = (y * TILE + left) * 4; x < right; x++, n += FIELDS, at += 4) {
-      if (data[n + A] < .004) continue;
-      const rest = (1 - data[n + A] * opacity) * source[at + 3] / 65025;
-      writePixel(bytes, at, data[n + R] * opacity + source[at] * rest, data[n + R + 1] * opacity + source[at + 1] * rest, data[n + R + 2] * opacity + source[at + 2] * rest, data[n + A] * opacity + rest * 255);
-    }
-  }
-  return { fields: FIELDS, spacing, directed: false, begin, shade };
+  return { fields: FIELDS, spacing, directed: false, begin, shade: shadeCover({ opacity, erase }) };
 }

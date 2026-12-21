@@ -121,19 +121,31 @@ These are things Microsoft Paint does not have. In the app they carry an SJ mark
 
 **Drawing**
 
-- 881 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile, with a greyed tile for a type that has no brush yet. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
-- Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn.
+- 953 SJ brushes in eight families, each split into types such as Graphite, Watercolor or Halftone. Search by name, type or subject, star favorites or open Recent. Brushes you make are under Custom. Browse types shows every brush type as a tile. The Preview size slider makes the brush previews smaller or larger. Textures fill in as you go over them again. A texture set to Fixed on picture stays lined up. Edit a brush to combine two tips, change texture scale and angle, or let the texture stay fixed on the picture, move with the tip or follow the stroke. Choose **SJ Paint tools > Make brush from selection** to turn a selection into a recolorable stamp.
+- Natural media brushes: thick paint with lit ridges, bristles that pick up color and run dry, watercolor that pools at its edges, flowing particles, warping, and dodge and burn. Watercolor can also have a flat tip or fall in separate drops, thick paint can stand up in bumps, and feathered paint mixes with what it runs over under a soft tip.
+- Brushes with an end: the line thins out where the stroke stops, or carries one arrowhead or leaf there. The end follows the pointer while you draw.
+- Pixel brushes that paint whole squares on a grid: a line whose width follows pen pressure, and a filled outline.
+- Path memory brushes join the newest part of a stroke to earlier parts near it, as webs, fur, shading or curves that fan out in the bends. Shape builder brushes fill the outline you draw, cut it out of the picture or lay boxes along it. Grid brushes put rings and fans on a fixed grid.
+- Brushes that rework what is already painted: sharpen, color and overlay tints, poster colors, mosaic, water with a dark fringe, whole-pixel warp for pixel art, smudging that scatters or lays down color as it goes, drops of water that push the paint aside, and a brush that lifts paint toward Color 2.
+- Clone brushes copy one part of the active layer to another. Choose a clone brush, click the spot to copy from, then paint where the copy should go. A dashed ring shows where the brush is copying from. **Set source** in the SJ bar picks another spot. You can give it a key in **Custom shortcuts…**.
+- Normal map brushes paint the direction of the stroke as a surface direction, for lighting in games and 3D, with the green channel either way up.
+- A chili pepper stamp that keeps its own colors, whatever Color 1 is.
 - Sprig brushes that grow ivy, blossom, coral or a chain along the stroke.
+- Transparent as Color 1 or Color 2: the SJ brush in use erases with its own tip and texture. Brushes that only change what is already painted, such as blending, warping, toning and clone brushes, cannot erase.
 - Stroke stabilizer and symmetry.
 - Shape outlines drawn with an SJ brush, from the SJ section of the Outline menu.
 - Gradients.
-- Snap shapes: hold still at the end of a stroke to turn it into a clean shape.
+- Snap shapes: turn it on in the SJ menu, or in the SJ bar with an SJ brush, and hold still at the end of a pencil or brush stroke to get a clean shape: a line, an arc, a line with corners, an ellipse, a triangle, a rectangle or another polygon of up to six sides. Keep holding and move to resize and turn it. Escape takes the stroke back.
 
 ![The SJ brush library with search, favorites, recent brushes and stroke previews](docs/sj-brushes.png)
 
 **Custom shortcuts**
 
 Open **SJ Paint tools > Custom shortcuts…** to choose the key or mouse Back or Forward button that switches to a tool or brush. Turn on **While held** to use the tool only until you let go. Add as many as you like, change the built-in tool keys, or choose **Reset to defaults**.
+
+**Quick menu**
+
+The quick menu is a circle at the pointer with your first eight favorite brushes, recent colors, zoom, **Mirror view**, **Hide panels** and **Swap with the previous color**. With no favorite it shows recent brushes. Set a key or mouse button for **Quick menu** in **Custom shortcuts…**, or open it from **SJ Paint tools**. Right-click a color or hold Shift to set Color 2. It closes on a choice, Escape or a click outside. The arrow keys, Tab and Enter work in it too.
 
 **Drawing defaults and recent colors**
 
@@ -143,11 +155,16 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 
 **Colors**
 
+- Hold the button down with the Color picker to see the new color beside the current one, then let go to take it. Escape keeps the current color. **Swap with the previous color** goes back to the color from before the last pick, and custom shortcuts can run it.
 - **SJ Palette** keeps named palettes separate from the ten ribbon slots. Use **Add colors** to paste hex or RGB lists, import a file or sample a picture. Set darker and lighter counts to zero for plain swatches. Import a palette ZIP, JSON, RGB or grayscale ASE, GPL, CSS or text file. Export saves an SJ palette as JSON.
-- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** restores the last change.
+- Choose **Add colors > Color picker** to build a palette from the picture. Each click adds the color under the pointer. Press Esc, click **Done** or choose a tool to stop.
+- **Add colors > Matching colors** shows the complementary, analogous and triadic colors of Color 1. Click one to use it, or choose **Add** to put a set in the palette.
+- To keep groups of swatches apart, choose **••• > Add empty slot**. It goes after the selected swatch and can be moved and deleted like one. **By color** sorts each group on its own.
+- Choose **New**, **Append** or **Replace** when adding, importing or extracting colors. Replace asks for confirmation. Drag a swatch onto another to move it, or click its hex value and choose **Delete color**. **Undo palette edit** takes back one change at a time.
 - Choose **Finish palette** to paint with a compact swatch window. Drag the title bar to float it or dock at any of the four edges. Use the position menu for the same choices. **Edit** reopens the builder.
 - In SJ Palette, click for the primary color or right-click for the secondary. Click the hex value to edit or delete a swatch. **Make shades** works in both views. Preview the new shades, then choose **Add to palette**. The dot in the preview marks the original. To fill the gaps in a family, choose **Between colors in this family**.
 - Open **•••** in the builder for search, palette management and **Brush colors**. Choose **Select multiple** to check colors for a batch edit or click **Use for brush** to paint with them. Choose **Current color** to return to the usual brush behavior. Two-color details such as neon tubes use the secondary color.
+- **Order** sets how colors are arranged before they are saved from a picture, a list or an imported palette. **By color** puts grays first, then each color from dark to light. For your own order, drag swatches and row handles, or choose **Custom** and move the focused one with the arrow keys. To reorder a saved palette, choose **Arrange colors…** under **•••**.
 - Palette from picture extracts representative or exact colors from an image or selection. **Detect swatches** finds color blocks and keeps their rows. Review the results before saving.
 
 **Workspace**

@@ -29,12 +29,28 @@ The **SJ Paint tool** that paints with brushes Paint does not have. Paint's own 
 _Avoid_: extra brushes, custom brush tool
 
 **Natural media brush**:
-One of the **SJ brushes** that works out how paint, water, bristles, particles or light behave along the stroke, such as oils, watercolor, pastels and warp. The other SJ brushes stamp a tip or a **Sprig**.
+One of the **SJ brushes** that works out how paint, water, bristles, particles or light behave along the stroke, such as oils, watercolor, pastels and warp. Brushes with **Path memory**, filled shapes and grid marks are natural media too. The other SJ brushes stamp a tip or a **Sprig**.
 _Avoid_: simulation brush, realistic brush
+
+**Path memory**:
+What a brush keeps of the stroke in progress, so it can draw lines from the newest point to earlier ones near it. It ends with the stroke. Most brushes that have one are in the **Brush type** of the same name.
+_Avoid_: sketch brush, history brush
+
+**Clone source**:
+The spot in the picture that clone brushes copy from, set with a click. They read the active layer, or its **Layer mask** while that is being edited, as it was when the stroke began. All clone brushes share one clone source. It is forgotten when the picture is flipped, turned, cropped, scaled or replaced.
+_Avoid_: sample point, stamp source
+
+**Normal map brush**:
+One of the **SJ brushes** that paints the direction of the stroke as a color, which a 3D program reads as the way a surface faces. It ignores Color 1 and Color 2.
+_Avoid_: bump brush, tangent brush
 
 **Sprig**:
 One small drawn piece, such as a stem with several leaves, that a sprig brush stamps at each step. Sprig brushes build a stroke out of them.
 _Avoid_: stamp, motif
+
+**End mark**:
+A tip that an SJ brush draws once, where the stroke stops, such as an arrowhead or a leaf. It points the way the stroke ends and follows the pointer while the stroke is being drawn.
+_Avoid_: cap, stroke ending
 
 **Pass**:
 One trip of the brush over a spot. A stroke that comes back over its own paint starts a new pass there, and so does every new stroke. A texture lies in a new place on each pass, so a gap stays only where every pass left it. A texture set to Fixed on picture stays where it is.
@@ -68,6 +84,18 @@ _Avoid_: tag, subgroup
 A named batch of SJ brushes with its own page in the **Brush library**. Its brushes are also found under their **Brush family** and **Brush type**. The only set is Legacy SJ brushes: the brushes made before the library was sorted into families. Newer brushes belong to no set.
 _Avoid_: pack, collection
 
+**Transparent**:
+The **SJ Paint tool** that takes the place of a color in Color 1 or Color 2. **SJ brushes** erase with it, with their own tip, texture, size and opacity. Other tools keep using the last color.
+_Avoid_: erase mode, clear color
+
+**Matching colors**:
+The complementary, analogous and triadic colors that the SJ Palette suggests for Color 1. None of them is in the palette until it is added.
+_Avoid_: color harmony, color scheme
+
+**Empty slot**:
+A place without a color in a palette of the SJ Palette. It keeps groups of swatches apart and is not counted as a color.
+_Avoid_: spacer, gap, separator
+
 **Custom brush**:
 An SJ brush made in the brush editor. It has no **Brush family** or **Brush type** and is listed under Custom in the **Brush library**.
 _Avoid_: user brush, saved brush
@@ -80,6 +108,10 @@ _Avoid_: favorites, shortcuts bar
 A key, key combination or mouse Back or Forward button the user assigned to a tool or brush. The list starts with the tool keys B, T, I, Z, P, E and S, which can be changed or removed like any other. With While held on, the tool is in use only until the key or button is let go.
 _Avoid_: hotkey, key binding
 
+**Quick menu**:
+The **SJ Paint tool** that opens a circle at the pointer with favorite brushes, or recent ones when there is no favorite, recent colors, zoom and view commands. It opens from the **SJ menu** or with a **Custom shortcut**.
+_Avoid_: radial menu, pie menu, popup palette
+
 **Layer mask**:
 A second surface on a layer. Where the mask is painted the layer is hidden, and the layer's own pixels are not changed.
 _Avoid_: alpha mask, stencil
@@ -87,6 +119,14 @@ _Avoid_: alpha mask, stencil
 **Layer group**:
 A named run of neighbouring layers with its own visibility and opacity. Groups do not contain other groups.
 _Avoid_: folder, layer set
+
+**Snap shapes**:
+The **SJ Paint tool** that replaces a stroke of the pencil, a brush or an **SJ brushes** brush with the clean shape it resembles when the pointer is held still at its end. The shapes are a line, an arc, a line with corners, an ellipse, a triangle, a rectangle and other polygons of up to six sides. Moving while still holding resizes and turns the shape.
+_Avoid_: draw and hold, quick shape, shape recognition
+
+**Picker loupe**:
+The **SJ Paint tool** that shows the color under the pointer beside the color in use while the Color picker's button is held. Letting go takes the color. Escape keeps the old one.
+_Avoid_: magnifier, eyedropper preview
 
 **Mirrored view**:
 The **SJ Paint tool** that shows the picture turned over left to right while the picture stays as it is. It lasts until it is turned off or the app closes.

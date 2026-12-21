@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRUSH_FAMILIES, BRUSH_TYPES, LEGACY_SET } from '../src/brush-types.js';
 import { SJ_BRUSHES as LIBRARY_BRUSHES, normalizeBrush } from '../src/sj-brushes.js';
-import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
+import { LIBRARY_ENTRIES, PIXEL_PEN, RECENT_BRUSHES, PREVIEW_SIZE, libraryView, quickBrushes, brushInfo, loadLibraryView, saveLibraryView, nextCell, previewLayout, loadPreviewSize, savePreviewSize } from '../src/brush-picker.js';
 import { brushKind, brushType } from '../src/brush-types.js';
 
 // The counts below describe the Legacy SJ brushes, so these tests run on them and brushes added later cannot change a count.
@@ -356,4 +356,11 @@ test('A brush from a set file is in its family and type, not in the Legacy set, 
     assert.ok(ids(libraryView({ brushes: everything, entry: 'types', type })).includes(brush.id));
   }
   assert.equal(count(libraryView({ brushes: everything }), 'legacy'), legacyCount);
+});
+
+test('The quick menu takes the first favorites, or recent brushes when no favorite is left', () => {
+  const quick = (favorites, recent = []) => { const { source, brushes } = quickBrushes({ brushes: all, favorites, recent, max: 2 }); return [source, ...brushes.map(brush => brush.id)]; };
+  assert.deepEqual(quick(['stars', 'gone', 'custom-1', 'chalk'], ['ink-pen']), ['favorites', 'stars', 'custom-1']);
+  assert.deepEqual(quick(['gone'], ['gone', 'ink-pen', 'chalk', 'stars']), ['recent', 'ink-pen', 'chalk']);
+  assert.deepEqual(quick([], []), ['none']);
 });

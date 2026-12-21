@@ -79,7 +79,7 @@ function installFailures() {
 /** Runs in the page. Takes every operation through every failure and returns what went wrong. */
 async function tryEverything(W, H, only) {
   const { PaintDocument, createCanvas } = await import('/src/engine.js'), { createStroke } = await import('/src/brushes.js');
-  const { createSjStroke, symmetryMatrices, SJ_BRUSHES } = await import('/src/sj-brushes.js'), { createEraserStroke } = await import('/src/eraser.js'), { createPixelStroke } = await import('/src/sj-pixel.js'), { createGradientStroke } = await import('/src/sj-gradient.js'), { drawShape } = await import('/src/shapes.js');
+  const { createSjStroke, symmetryMatrices, SJ_BRUSHES } = await import('/src/sj-brushes.js'), { createEraserStroke } = await import('/src/eraser.js'), { createPixelStroke } = await import('/src/sj-pixel.js'), { createGradientStroke } = await import('/src/sj-gradient.js'), { finish } = await import('/src/pixel-region.js'), { drawShape } = await import('/src/shapes.js');
   const bytes = canvas => { if (!canvas) return null; const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let hash = 2166136261, filled = 0; for (let i = 0; i < data.length; i++) { hash = Math.imul(hash ^ data[i], 16777619); if (i % 4 === 3 && data[i]) filled++; } return `${canvas.width}x${canvas.height}:${hash >>> 0}:${filled}`; };
   // Everything a user could see or get back, without the random ids.
   const look = d => JSON.stringify({ size: [d.width, d.height], active: d.layers.indexOf(d.activeLayer), mask: d.maskEditing, dirty: d.dirty, background: d.background, session: d.hasSelectionSession, undo: d.canUndo, redo: d.canRedo, history: d.history, busy: Boolean(d._transaction),
@@ -161,11 +161,19 @@ async function tryEverything(W, H, only) {
     'pixel pen': [{}, d => stroke(d, (c, kept) => createPixelStroke(c, { color: '#ffff00', size: 3, kept }))],
     'SJ brush mirrored with splats': [{}, d => stroke(d, (c, kept) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.tip === 'splat'), { color: '#ffff00', size: 20, seed: 3, opacity: 1, batch: true, kept, mirrors: symmetryMatrices('vertical', W, H) }))],
     gradient: [{}, d => stroke(d, (c, kept) => createGradientStroke(c, { from: '#ffff00', to: '#00ffff' }), undefined, d => void d.begin('Stroke', { paint: true, adds: true }))],
+    'gradient in parts': [{}, d => finish(d.coverSteps('Gradient', c => { c.fillStyle = '#ffff0080'; c.fillRect(0, 0, W, H); }))],
+    'gradient in parts with alpha lock': [{ lock: true }, d => finish(d.coverSteps('Gradient', c => { c.fillStyle = '#ffff0080'; c.fillRect(0, 0, W, H); }))],
+    'gradient in parts over a floating selection': [{ select: true }, d => finish(d.coverSteps('Gradient', c => { c.fillStyle = '#ffff0080'; c.fillRect(0, 0, W, H); }))],
+    'invert a selection that was not moved': [{}, d => d.invertSelection(), d => d.deselect(), d => d.selectRect(4, 4, 20, 15)],
+    'put down an inverted selection that was not moved': [{}, d => d.deselect(), undefined, d => { d.selectRect(4, 4, 20, 15); d.invertSelection(); }],
     'natural media brush': [{}, d => stroke(d, (c, kept) => createSjStroke(c, SJ_BRUSHES.find(brush => brush.effect === 'thick'), { color: '#ffff00', size: 30, seed: 3, opacity: 1, batch: true, kept }))],
     'shape outlined with a brush': [{}, d => painted(d, () => { d.begin('Shape', { paint: true }); drawShape(d.paintCanvas.getContext('2d'), 'triangle', 5, 5, 50, 35, { stroke: '#ffff00', lineWidth: 6, outline: 'sj-brush', outlineBrush: SJ_BRUSHES[0] }); d.commit(); })],
     'shape filled with a texture': [{}, d => painted(d, () => { d.begin('Shape', { paint: true }); drawShape(d.paintCanvas.getContext('2d'), 'rectangle', 5, 5, 50, 35, { stroke: '#ffff00', fill: '#00ffff', fillStyle: 'crayon' }); d.commit(); })],
     'a document method inside an open edit': [{}, d => painted(d, () => { d.begin('Stroke', { paint: true }); const c = d.paintCanvas.getContext('2d'); c.fillStyle = '#ffff00'; c.fillRect(2, 2, 10, 10); d.fill(50, 35, '#abcdef'); c.fillRect(30, 25, 10, 10); d.commit(); })],
     fill: [{}, d => d.fill(50, 35, '#abcdef')],
+    'lasso fill': [{}, d => finish(d.outlineSteps('Lasso fill', [[2, 2], [58, 3], [57, 38], [3, 37]], [171, 205, 239, 255]))],
+    'lasso fill with alpha lock': [{ lock: true }, d => finish(d.outlineSteps('Lasso fill', [[2, 2], [58, 3], [57, 38], [3, 37]], [171, 205, 239, 120]))],
+    'lasso erase over a floating selection': [{ select: true }, d => finish(d.outlineSteps('Lasso erase', [[2, 2], [58, 3], [57, 38], [3, 37]]))],
     'fill a selection': [{ select: true }, d => d.fill(10, 10, '#abcdef')],
     'change pixels': [{}, d => d.invertColors()],
     'change the pixels of a selection': [{ select: true }, d => d.invertColors()],

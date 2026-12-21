@@ -21,13 +21,20 @@ export async function paletteStore() {
   return {
     names: () => run('readonly', store => store.getAllKeys()),
     read: name => run('readonly', store => store.get(name)),
-    write: (next, oldName) =>
-      run('readwrite', store => {
+    /**
+     * Store `next` in the place of `oldName`, or only delete that one. Resolves to all names and the palette to show, which is
+     * `next` or else the first one left. They come from the same transaction, so a write that fails has changed nothing.
+     */
+    async write(next, oldName) {
+      let left;
+      const names = await run('readwrite', store => {
         if (oldName && oldName !== next?.name) store.delete(oldName);
-        if (next) {
-          if (next.name === oldName) store.put(next, next.name);
-          else store.add(next, next.name);
-        }
-      }),
+        if (!next) left = store.getAll(null, 1);
+        else if (next.name === oldName) store.put(next, next.name);
+        else store.add(next, next.name);
+        return store.getAllKeys();
+      });
+      return { names, palette: next || left.result[0] };
+    },
   };
 }

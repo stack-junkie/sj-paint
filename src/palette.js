@@ -1,5 +1,9 @@
 // Palette colors are packed sRGB. A negative base means a loose collection of swatches.
+// An empty slot takes the place of a color in a row. It is no color: `colorsOf` leaves it out.
+export const EMPTY = 0xffffffff;
 export const hex = n => '#' + n.toString(16).padStart(6, '0').toUpperCase();
+/** How a swatch is called: its hex value, or Empty slot. */
+export const swatchName = v => (v === EMPTY ? 'Empty slot' : hex(v));
 export const pack = (r, g, b) => (r << 16) | (g << 8) | b;
 export function color(value) {
   const s = String(value).trim();
@@ -33,8 +37,8 @@ export function parseList(text) {
   return loose(colors, labels);
 }
 
-// Interpolate in OKLab. For tints and shades, retain hue and reduce chroma only at the sRGB boundary.
-function lab(n) {
+// Interpolate in OKLab. Retain hue and reduce chroma to fit sRGB.
+export function lab(n) {
   const [r, g, b] = [16, 8, 0]
     .map(k => ((n >> k) & 255) / 255)
     .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
@@ -72,12 +76,18 @@ function gamut(t, A, B) {
   return best;
 }
 
+// Darker shades lose chroma in step with lightness, like the same color in less light. Lighter ones ease toward white.
+// Colors stop at a dark and a light tint. Near grays run to pure black and white.
 export function shades(original, name, darker, lighter, range) {
   const [L, a, b] = lab(original),
+    gray = Math.hypot(a, b) < 0.02,
+    darkest = Math.min(L, gray ? 0 : 0.15),
+    lightest = Math.max(L, gray ? 1 : 0.97),
     colors = [];
   for (let i = -darker; i <= lighter; i++) {
-    const delta = i < 0 ? (-Math.min(L, range) * -i) / darker : i ? (Math.min(1 - L, range) * i) / lighter : 0;
-    const v = i ? gamut(L + delta, a, b) : original;
+    const l = i < 0 ? L + (Math.min(L - darkest, range) * i) / darker : i ? L + (Math.min(lightest - L, range) * i) / lighter : L;
+    const k = l < L ? l / L : 1 - ((l - L) / (1 - L)) ** 1.5;
+    const v = l === L ? original : gamut(l, a * k, b * k);
     if (v !== colors.at(-1)) colors.push(v);
   }
   return { name: name || hex(original), colors: Uint32Array.from(colors), base: colors.indexOf(original) };
@@ -88,7 +98,7 @@ export function expand(row, steps) {
   const colors = [];
   let base = -1;
   row.colors.forEach((v, i) => {
-    if (i) {
+    if (i && v !== EMPTY && row.colors[i - 1] !== EMPTY) {
       const left = lab(row.colors[i - 1]),
         right = lab(v);
       for (let j = 1; j <= steps; j++) {
@@ -102,7 +112,30 @@ export function expand(row, steps) {
   return { name: row.name, colors: Uint32Array.from(colors), base, ...(row.keepRow && { keepRow: true }) };
 }
 
-export const total = rows => rows.reduce((n, r) => n + r.colors.length, 0);
+// Matching colors, by the degrees each hue is turned from that of the color. Lightness stays, and chroma is reduced to fit sRGB.
+export const MATCHING_SETS = [
+  { id: 'complementary', label: 'Complementary', turns: [180] },
+  { id: 'analogous', label: 'Analogous', turns: [-30, 30] },
+  { id: 'triadic', label: 'Triadic', turns: [120, 240] },
+];
+export function matchingColors(value, turns) {
+  const [l, a, b] = lab(value);
+  return turns.map(degrees => {
+    const x = Math.cos((degrees * Math.PI) / 180),
+      y = Math.sin((degrees * Math.PI) / 180);
+    return gamut(l, a * x - b * y, a * y + b * x);
+  });
+}
+
+// A long palette is counted on every redraw, so the colors of a row are worked out once. A row never changes after it is made.
+const filled = new WeakMap();
+export function colorsOf({ colors }) {
+  if (!filled.has(colors)) filled.set(colors, colors.includes(EMPTY) ? colors.filter(v => v !== EMPTY) : null);
+  return filled.get(colors) || colors;
+}
+/** How many colors the rows hold, and how many places with the empty slots. */
+export const total = rows => rows.reduce((n, r) => n + colorsOf(r).length, 0);
+export const slots = rows => rows.reduce((n, r) => n + r.colors.length, 0);
 export function appendRows(rows, incoming) {
   const taken = new Uint8Array(1 << 21);
   const mark = v => {
@@ -112,21 +145,21 @@ export function appendRows(rows, incoming) {
     taken[p] |= bit;
     return fresh;
   };
-  rows.forEach(row => row.colors.forEach(mark));
+  rows.forEach(row => colorsOf(row).forEach(mark));
   const result = [...rows];
   for (const row of incoming) {
     if (row.base >= 0 || row.keepRow) {
       result.push(row);
-      row.colors.forEach(mark);
+      colorsOf(row).forEach(mark);
       continue;
     }
     const labels = [],
       colors = row.colors.filter((v, i) => {
-        if (!mark(v)) return false;
+        if (v !== EMPTY && !mark(v)) return false;
         if (row.labels?.length) labels.push(row.labels[i]);
         return true;
       });
-    if (colors.length) result.push({ ...row, colors, labels });
+    if (colors.some(v => v !== EMPTY)) result.push({ ...row, colors, labels });
   }
   return result;
 }
@@ -149,11 +182,27 @@ export function removeSwatches(rows, positions) {
   });
 }
 
+// Put an empty slot after a swatch.
+export function addSlot(rows, [i, j]) {
+  return { rows: rows.map((row, at) => (at === i ? insertSwatch(row, j + 1, EMPTY) : row)), focus: [i, j + 1] };
+}
+
+// Add a picked color after the others, or give null when the palette has it. A very long row is not copied for one pick.
+export function addColor(rows, value) {
+  if (rows.some(row => row.colors.includes(value))) return null;
+  const result = rows.slice(),
+    last = rows.at(-1);
+  if (last && last.base < 0 && !last.keepRow && !last.name && last.colors.length < 1000)
+    result[result.length - 1] = insertSwatch(last, last.colors.length, value);
+  else result.push(loose([value]));
+  return { rows: result, focus: [result.length - 1, result.at(-1).colors.length - 1] };
+}
+
 // Make shade previews against the full palette, including swatches on other
 // pages. The packed bitset uses 2 MiB even for all 16 million RGB values.
 export function shadePreview(rows, positions) {
   const existing = new Uint8Array(1 << 21);
-  for (const row of rows) for (const v of row.colors) existing[v >> 3] |= 1 << (v & 7);
+  for (const row of rows) for (const v of colorsOf(row)) existing[v >> 3] |= 1 << (v & 7);
   return (dark, light, range) => {
     const added = new Set();
     const families = positions.map(([i, j]) => {
@@ -224,6 +273,19 @@ export function insertShades(rows, positions, families) {
   return { rows: result, focus };
 }
 
+export function insertSwatch(row, k, value, label = '') {
+  const colors = new Uint32Array(row.colors.length + 1);
+  colors.set(row.colors.subarray(0, k));
+  colors[k] = value;
+  colors.set(row.colors.subarray(k), k + 1);
+  const labels = row.labels?.slice() || [];
+  if (label || labels.length) {
+    if (labels.length < k) labels.length = k;
+    labels.splice(k, 0, label);
+  }
+  return { ...row, colors, labels, base: row.base >= k ? row.base + 1 : row.base };
+}
+
 // Remove one swatch, or move it to the destination slot. Never mutate the
 // previous snapshot, which still belongs to Undo palette edit.
 export function moveSwatch(rows, [i, j], destination) {
@@ -240,18 +302,9 @@ export function moveSwatch(rows, [i, j], destination) {
   result[i] = removed;
   if (destination) {
     const [r, k] = destination,
-      target = result[r],
-      colors = new Uint32Array(target.colors.length + 1);
-    colors.set(target.colors.subarray(0, k));
-    colors[k] = value;
-    colors.set(target.colors.subarray(k), k + 1);
-    const labels = target.labels?.slice() || [];
-    if (label || labels.length) {
-      if (labels.length < k) labels.length = k;
-      labels.splice(k, 0, label);
-    }
-    const base = source.base === j && (r === i || target.base < 0) ? k : target.base >= k ? target.base + 1 : target.base;
-    result[r] = { ...target, colors, labels, base };
+      target = result[r];
+    result[r] = insertSwatch(target, k, value, label);
+    if (source.base === j && (r === i || target.base < 0)) result[r].base = k;
   }
   if (!result[i].colors.length) result.splice(i, 1);
   return result;

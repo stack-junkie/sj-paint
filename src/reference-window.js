@@ -2,6 +2,7 @@
 // has no layer, no save, no export and no undo step. The panel holds one decoded copy and frees it when the picture is
 // replaced or cleared.
 import { PaintDocument } from './engine.js';
+import { clamp } from './math.js';
 import { actualView, fitView, hex, moveView, pixelAt, visibleBox, zoomAt } from './reference-view.js';
 
 /** The markup inside the panel, after its title bar. */
@@ -24,12 +25,12 @@ async function flattenPicture(result) {
 
 /**
  * `open` runs the app's validated file open and resolves to a decoded file or null. `isPicker` says whether the color picker
- * tool is chosen, and `pick(color, secondary)` takes a color from the picture. `report` shows an error.
+ * tool is chosen, and `colorPick` is the loupe that takes a color from the picture, see picker-loupe.js. `report` shows an error.
  */
-export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
+export function createReferenceWindow({ panel, open, isPicker, colorPick, report }) {
   const view = panel.querySelector('.ref-view'), screen = view.querySelector('canvas'), status = panel.querySelector('.ref-status');
   const empty = view.querySelector('.ref-empty');
-  let picture = null, name = '', shown = { zoom: 1, x: 0, y: 0 }, size = [0, 0], frame = 0, busy = false, drag = null, readback = null;
+  let picture = null, name = '', shown = { zoom: 1, x: 0, y: 0 }, size = [0, 0], frame = 0, busy = false, drag = null, pick = null, readback = null;
   const dpr = () => window.devicePixelRatio || 1;
   const percent = () => Math.round(shown.zoom * 100);
 
@@ -56,7 +57,7 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
     context.imageSmoothingQuality = 'high';
     context.drawImage(picture, box.sx, box.sy, box.sw, box.sh, box.dx * scale, box.dy * scale, box.dw * scale, box.dh * scale);
   }
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); label(); };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); label(); if (pick) colorPick.refresh(); };
   function measure() {
     const next = [view.clientWidth, view.clientHeight];
     if (!next[0] || !next[1]) return;
@@ -74,6 +75,7 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
 
   function release() {
     if (!picture) return;
+    endPick();
     picture.width = picture.height = 0;
     picture = null; readback = null;
   }
@@ -104,6 +106,18 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
     return hex(r, g, b);
   }
   function point(e) { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  /** The color of the picture pixel that shows at a place in the window, or of the one closest to it. */
+  function colorNear(e) {
+    const [px, py] = point(e), place = (at, start, shownSize, pixels) => clamp(Math.floor((clamp(at, 0, shownSize - 1 / dpr()) - start) / shown.zoom), 0, pixels - 1);
+    return colorAt(place(px, shown.x, size[0], picture.width), place(py, shown.y, size[1], picture.height));
+  }
+  /** Forget a pick that is going on. The colors stay as they are. */
+  function endPick() {
+    if (!pick) return;
+    const { id } = pick;
+    pick = null; colorPick.cancel();
+    if (view.hasPointerCapture(id)) view.releasePointerCapture(id);
+  }
 
   view.addEventListener('wheel', e => {
     if (!picture) return;
@@ -112,12 +126,14 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
     zoomBy(Math.pow(1.0018, -Math.max(-240, Math.min(240, e.deltaY))), px, py);
   }, { passive: false });
   view.addEventListener('pointerdown', e => {
-    if (!picture || drag) return;
+    if (!picture || drag || pick) return;
     const secondary = e.button === 2;
     if (isPicker() && (e.button === 0 || secondary)) {
       e.preventDefault();
-      const [px, py] = point(e), at = pixelAt(shown, px, py, picture.width, picture.height);
-      if (at) pick(colorAt(...at), secondary);
+      if (!pixelAt(shown, ...point(e), picture.width, picture.height)) return;
+      view.setPointerCapture(e.pointerId);
+      pick = { id: e.pointerId, buttons: secondary ? 2 : 1 };
+      colorPick.start(e, secondary, colorNear);
       return;
     }
     if (e.button !== 0 && e.button !== 1) return;
@@ -127,6 +143,7 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
     view.classList.add('panning');
   });
   view.addEventListener('pointermove', e => {
+    if (pick?.id === e.pointerId) colorPick.move(e);
     if (!drag || e.pointerId !== drag.id) return;
     move(e.clientX - drag.x, e.clientY - drag.y);
     drag.x = e.clientX; drag.y = e.clientY;
@@ -138,6 +155,16 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
   view.addEventListener('pointerup', stop);
   view.addEventListener('pointercancel', stop);
   view.addEventListener('lostpointercapture', stop);
+  view.addEventListener('pointerup', e => { if (pick?.id === e.pointerId) { pick = null; colorPick.finish(e); } });
+  view.addEventListener('pointercancel', e => { if (pick?.id === e.pointerId) endPick(); });
+  view.addEventListener('lostpointercapture', e => {
+    if (pick?.id !== e.pointerId) return;
+    // Chromium can drop the capture of a press made while a side button was already down. The pick goes on for as long as its button does.
+    if (e.buttons & pick.buttons) view.setPointerCapture(e.pointerId); else endPick();
+  });
+  window.addEventListener('blur', endPick);
+  // Escape ends the pick here, before it can drop a selection or bring the panels back.
+  window.addEventListener('keydown', e => { if (pick && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endPick(); } }, true);
   view.addEventListener('pointerenter', () => view.classList.toggle('picking', isPicker()));
   view.addEventListener('contextmenu', e => { if (isPicker()) e.preventDefault(); });
   view.addEventListener('keydown', e => {
@@ -157,8 +184,8 @@ export function createReferenceWindow({ panel, open, isPicker, pick, report }) {
   return {
     choose, fit, actual, clear,
     has: () => Boolean(picture),
-    /** True while the picture is being dragged, so the panels do not hide under the pointer. */
-    busy: () => drag !== null,
+    /** True while the picture is being dragged or a color is being picked, so the panels do not hide under the pointer. */
+    busy: () => drag !== null || pick !== null,
     /** For tests: the held picture, the view and the displayed canvas. */
     state: () => ({ picture, view: shown, screen }),
   };

@@ -45,6 +45,12 @@ export default [
   ['Watercolor', 'water-painterly', 'Painterly watercolor', { effect: 'watercolor', flow: 42, pooling: 70, bleed: 35, grain: 80, texture: 'cloud', textureScale: 45, pressure: 90 }],
   ['Watercolor', 'water-storybook', 'Storybook wash', { effect: 'watercolor', flow: 50, pooling: 50, bleed: 8, grain: 70, texture: 'cloud', textureScale: 60, pressure: 60 }],
   ['Watercolor', 'water-melting', 'Melting wash', { effect: 'watercolor', flow: 40, pooling: 30, bleed: 90, grain: 90, texture: 'cloud', textureScale: 120, pressure: 80 }],
+  ['Watercolor', 'water-drops-push', 'Water drops on wet paint', { effect: 'splash', tipSize: 40, drops: 8, scatter: 110, sizeVary: 70, force: 75, pooling: 40, pressure: 30 }],
+  ['Watercolor', 'water-loosening', 'Loosening water', { effect: 'smudge', takes: 'beside', tipSize: 60, hardness: 0, spacing: 8, count: 2, scatter: 70, sizeVary: 60, flow: 75, pressure: 20 }],
+  ['Watercolor', 'water-sprinkled', 'Sprinkled water blender', { effect: 'smudge', takes: 'beside', tipSize: 40, hardness: 25, spacing: 14, count: 2, scatter: 180, sizeVary: 85, flow: 85, pressure: 20 }],
+  ['Watercolor', 'water-lift-off', 'Lift off wet paint', { effect: 'wetlift', hardness: 20, flow: 45, pressure: 40 }],
+  ['Watercolor', 'water-flat-grain', 'Flat wash with coarse grain', { effect: 'watercolor', aspect: 18, turn: 'follow', angle: 90, flow: 45, pooling: 45, bleed: 15, grain: 85, texture: 'stone', textureScale: 150, pressure: 30 }],
+  ['Watercolor', 'water-ragged-drops', 'Ragged color drops', { effect: 'watercolor', tipSize: 45, drops: 4, scatter: 150, sizeVary: 75, flow: 50, pooling: 85, bleed: 20, grain: 20, texture: 'tooth', pressure: 40 }],
 
   ['Glaze', 'glaze-hard-round', 'Hard round glaze', { spacing: 5, flow: 5, pressure: 60 }],
   ['Glaze', 'glaze-bristle', 'Thin hair glaze', { effect: 'bristles', turn: 'follow', angle: 90, bristles: 48, load: 100, pickup: 0, shades: 50, flow: 10, pressure: 70, taper: 1 }],
@@ -99,6 +105,7 @@ export default [
   ['Roller', 'roller-dry', 'Dry roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 20, spacing: 4, flow: 12, grain: 50, texture: 'stone', textureScale: 30, pressure: 0 }],
   ['Roller', 'paint-roller', 'Paint roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 60, spacing: 9, flow: 24, grain: 45, texture: 'cork', textureScale: 80, textureLock: 'tip', pressure: 0 }],
   ['Roller', 'roller-stucco', 'Mottled roller', { tip: 'square', turn: 'follow', angle: 90, aspect: 25, spacing: 6, flow: 22, grain: 40, texture: 'plaster', textureScale: 60, textureLock: 'tip', pressure: 0 }],
+  ['Roller', 'roller-bumpy-plaster', 'Bumpy plaster roller', { effect: 'thick', turn: 'follow', angle: 90, aspect: 25, relief: 75, bumps: 100, bristles: 120, load: 100, pickup: 0, shades: 8, pressure: 0 }],
 
   ['Sponge', 'sponge-open-pore', 'Open pore sponge', { turn: 'random', hardness: 30, spacing: 26, flow: 30, grain: 50, texture: 'pits', textureScale: 80, textureLock: 'tip', pressure: 0 }],
   ['Sponge', 'sponge-dense', 'Dense sponge', { turn: 'random', hardness: 60, spacing: 20, flow: 45, grain: 45, texture: 'cork', textureScale: 80, textureLock: 'tip', pressure: 0 }],
@@ -175,6 +182,8 @@ export default [
   ['Wet mixer', 'mixer-block', 'Block mixer', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 20, bristles: 160, load: 100, pickup: 50, shades: 0, flow: 75, pressure: 20 }],
   ['Wet mixer', 'mixer-block-running', 'Wet block running out', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 8, bristles: 48, load: 44, pickup: 8, shades: 60, flow: 80, pressure: 30 }],
   ['Wet mixer', 'mixer-wet-modeling', 'Dragging modeling flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 12, bristles: 24, load: 80, pickup: 65, shades: 60, flow: 70, pressure: 100 }],
+  ['Wet mixer', 'mixer-feathered', 'Feathered mixer', { effect: 'feathered', hardness: 0, load: 100, pickup: 45, flow: 60, pressure: 40 }],
+  ['Wet mixer', 'mixer-feathered-wet', 'Wet feathered mixer', { effect: 'feathered', hardness: 10, load: 48, pickup: 80, flow: 80, pressure: 40 }],
 
   ['Flat brush', 'flat-shape-blocker', 'Textured blocker', { tip: 'square', turn: 'follow', aspect: 60, hardness: 40, spacing: 5, flow: 14, grain: 45, texture: 'cork', textureScale: 70, textureLock: 'tip', pressure: 60, taper: 2 }],
   ['Flat brush', 'flat-speckled', 'Speckled flat', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 15, bristles: 30, load: 90, pickup: 10, shades: 90, flow: 22, grain: 42, texture: 'dots', textureScale: 60, pressure: 30 }],
@@ -194,6 +203,7 @@ export default [
   ['Soft round', 'soft-medium', 'Medium soft round', { hardness: 50, spacing: 10, pressure: 0 }],
   ['Soft round', 'soft-layout-line', 'Soft layout line', { tipSize: 26, hardness: 10, spacing: 4, flow: 24, pressure: 0 }],
   ['Soft round', 'soft-cloudy', 'Cloudy soft round', { tip: 'puff', turn: 'random', hardness: 20, spacing: 7, scatter: 14, sizeVary: 30, flow: 10, pressure: 60 }],
+  ['Soft round', 'soft-one-sided', 'One sided shader', { effect: 'feathered', hardness: 95, side: 100, load: 100, pickup: 0, turn: 'follow', flow: 85, pressure: 40 }],
 
   ['Basic round', 'round-hard', 'Hard round', { spacing: 5, pressure: 50 }],
   ['Basic round', 'round-broken-color', 'Broken color round', { effect: 'bristles', turn: 'follow', angle: 90, bristles: 48, load: 100, pickup: 8, shades: 90, flow: 45, hueVary: 25, grain: 42, texture: 'fiber', textureScale: 35, pressure: 50 }],
@@ -216,4 +226,5 @@ export default [
   ['Basic round', 'round-vanishing', 'Vanishing round', { effect: 'bristles', turn: 'follow', angle: 90, aspect: 100, bristles: 160, load: 34, pickup: 10, shades: 0, flow: 40, pressure: 40 }],
   ['Basic round', 'round-debris', 'Debris round', { turn: 'random', aspect: 75, hardness: 60, spacing: 12, scatter: 35, sizeVary: 45, flow: 35, grain: 45, texture: 'stone', textureScale: 80, textureLock: 'tip', pressure: 0 }],
   ['Basic round', 'round-build', 'Building round', { hardness: 92, spacing: 6, flow: 12, pressure: 0 }],
+  ['Basic round', 'round-thinning-tail', 'Round with a thinning tail', { hardness: 90, spacing: 5, taper: 6, endTaper: 6 }],
 ];

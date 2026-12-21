@@ -42,6 +42,16 @@ export class Region {
     if (last !== -1) for (let at = stride - 1; at < bits.length; at += stride) bits[at] &= last;
     return this;
   }
+  /** Select the pixels of a box whose alpha is 128 or more, from their words. */
+  take(words, { x: left, y: top, width, height }) {
+    const { bits, stride } = this, right = left + width;
+    for (let row = 0, at = 0; row < height; row++) for (let x = left, to = (top + row) * stride + (left >> 5); x < right; to++) {
+      let word = 0;
+      // Such a word is negative.
+      for (const end = Math.min(right, (x | 31) + 1); x < end; x++, at++) word |= words[at] >>> 31 << (x & 31);
+      bits[to] |= word;
+    }
+  }
   add({ bits }) { for (let at = 0; at < bits.length; at++) this.bits[at] |= bits[at]; return this; }
   subtract({ bits }) { for (let at = 0; at < bits.length; at++) this.bits[at] &= ~bits[at]; return this; }
   /** The smallest box that holds the region, or null when it is empty. */
@@ -312,10 +322,11 @@ export function matchRegion(data, width, height, x, y, tolerance = 0, contiguous
   return finish(finish(findRegion(arrayPixels(data, width, height), x, y, { tolerance, contiguous, allowed: allowed && regionOf(allowed, width, height) })).region.bytes());
 }
 
+/** Whether the part of a region inside `box` has few enough pieces to draw it as rectangles. Otherwise it is quicker to write its pixels. */
+export const isSimple = (region, box) => region.rectangles(box, box.width * box.height / 800);
 /** Steps that set the pixels of a region, all of them inside `box`, to one color. */
 export function* paintRegion(context, region, box, [red, green, blue, alpha]) {
-  const limit = box.width * box.height / 800;
-  if (alpha === 255 && region.rectangles(box, limit)) {
+  if (alpha === 255 && isSimple(region, box)) {
     context.save();
     try {
       resetState(context); context.fillStyle = `rgb(${red} ${green} ${blue})`;
@@ -336,7 +347,8 @@ export function* paintRegion(context, region, box, [red, green, blue, alpha]) {
 }
 /**
  * Steps that find the pixels of a width by height picture that a polygon covers at least half of, as a region. That is the rule of the free-form selection.
- * `points` are { x, y }. `makeCanvas(width, height)` gives a scratch canvas. Only a band of rows of the polygon's box is drawn at a time.
+ * `points` are { x, y }. `makeCanvas(width, height)` gives a scratch canvas. Only a band of rows of the polygon's box is drawn at a time, and
+ * in a band only what lies near a side is read. Between the sides every pixel is like the ones next to it, so one row says what is covered.
  */
 export function* polygonRegion(points, width, height, makeCanvas) {
   const region = new Region(width, height);
@@ -352,26 +364,41 @@ export function* polygonRegion(points, width, height, makeCanvas) {
     ctx.beginPath();
     points.forEach(({ x, y }, index) => ctx[index ? 'lineTo' : 'moveTo'](x, y));
     ctx.closePath(); ctx.fill();
-    const { buffer } = ctx.getImageData(0, 0, across, count).data, words = new Uint32Array(buffer);
-    for (let row = 0; row < count; row++) {
-      const base = (top + row) * region.stride;
-      for (let at = row * across, end = at + across, x = x1; at < end; at++, x++) {
-        // The highest bit of a pixel is set where its alpha is 128 or more.
-        if (words[at] >>> 31) region.bits[base + (x >> 5)] |= 1 << (x & 31);
+    // Columns of 32 pixels, each a word of the region.
+    const near = columnsNear(points, top, top + count, x1, x2), first = new Int32Array(ctx.getImageData(0, 0, across, 1).data.buffer), { bits, stride } = region;
+    for (let column = x1 >> 5, end = x2 - 1 >> 5; column <= end; column++) {
+      if (!near[column]) {
+        if (first[Math.max(x1, column * 32) - x1] < 0) for (let row = 0, at = top * stride + column; row < count; row++, at += stride) bits[at] = column === stride - 1 ? region.last : -1;
+        continue;
       }
+      const left = Math.max(x1, column * 32);
+      while (column < end && near[column + 1]) column++;
+      const width = Math.min(x2, column * 32 + 32) - left, { buffer } = ctx.getImageData(left - x1, 0, width, count).data;
+      region.take(new Int32Array(buffer), { x: left, y: top, width, height: count }); buffer.transfer?.(0);
     }
-    buffer.transfer?.(0);
     yield;
   }
   return region;
 }
-/** Set the pixels of a region, all of them inside `box`, to a color [red, green, blue, alpha] laid over what is there, or clear them when `color` is null. */
-export function drawRegion(context, region, box, color) {
+/** Which columns of 32 pixels between two x a side of the polygon passes, or comes close to, between two heights. Smoothing reaches a pixel past a side. */
+function columnsNear(points, top, bottom, left, right) {
+  const near = new Uint8Array((right >> 5) + 1);
+  points.forEach((a, index) => {
+    const b = points[(index + 1) % points.length], low = Math.max(Math.min(a.y, b.y), top - 2), high = Math.min(Math.max(a.y, b.y), bottom + 2);
+    if (low > high) return;
+    const at = y => a.y === b.y ? a.x : a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), ends = a.y === b.y ? [a.x, b.x] : [at(low), at(high)];
+    const from = Math.max(left, Math.floor(Math.min(...ends)) - 2), to = Math.min(right, Math.ceil(Math.max(...ends)) + 2);
+    if (from <= to) near.fill(1, from >> 5, (to >> 5) + 1);
+  });
+  return near;
+}
+/** Set the pixels of a region, all of them inside `box`, to a color [red, green, blue, alpha] laid over what is there, or clear them when `color` is null. `dx` and `dy` move it. */
+export function drawRegion(context, region, box, color, { dx = 0, dy = 0 } = {}) {
   context.save();
   try {
     resetState(context);
     if (color) context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]} / ${color[3] / 255})`;
-    region.rectangles(box, Infinity, (x, y, width, height) => { if (color) context.fillRect(x, y, width, height); else context.clearRect(x, y, width, height); });
+    region.rectangles(box, Infinity, (x, y, width, height) => { context[color ? 'fillRect' : 'clearRect'](x + dx, y + dy, width, height); });
   } finally { context.restore(); }
 }
 /** Whether a pixel of the region, all of it inside `box`, has another color than this. */
@@ -396,6 +423,16 @@ export function* divide(source, picked, rest, region, box) {
   for (const [left, top, across, down] of [[0, 0, wide, box.y], [0, bottom, wide, high - bottom], [0, box.y, x, box.height], [right, box.y, wide - right, box.height]]) {
     // One copy of a large picture would hold the window up.
     if (across) for (let y = top, end = top + down; y < end; y += 1024) { const rows = Math.min(1024, end - y); rest.drawImage(source.canvas, left, y, across, rows, left, y, across, rows); yield; }
+  }
+  if (isSimple(region, box)) {
+    for (let y = box.y; y < bottom; y += 1024) {
+      const rows = Math.min(1024, bottom - y);
+      for (const [to, left, top] of [[rest, x, y], [picked, 0, y - box.y]]) { to.drawImage(source.canvas, x, y, width, rows, left, top, width, rows); to.getImageData(0, 0, 1, 1); yield; }
+    }
+    drawRegion(rest, region, box, null); rest.getImageData(0, 0, 1, 1);
+    yield;
+    drawRegion(picked, region.copy().invert(), box, null, { dx: -x, dy: -box.y }); picked.getImageData(0, 0, 1, 1);
+    return;
   }
   const taken = new ImageData(width, Math.min(BAND, box.height)), into = new Int32Array(taken.data.buffer);
   for (let y = box.y; y < bottom; y += BAND) {

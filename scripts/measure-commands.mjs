@@ -158,8 +158,8 @@ function installSweep(config) {
     let at = performance.now(); send('pointerdown', ...points[0]); await settle(); const down = performance.now() - at;
     const times = []; let last = performance.now();
     for (let i = 1; i < points.length; i++) { send('pointermove', ...points[i]); await frame(); const now = performance.now(); times.push(now - last); last = now; }
-    at = performance.now(); send('pointerup', ...points.at(-1)); await settle(); const up = performance.now() - at;
-    return { down, ...stats(times), up };
+    at = performance.now(); send('pointerup', ...points.at(-1)); const progress = await searched(); await settle(); const up = performance.now() - at;
+    return { down, ...stats(times), up, progress };
   }
   async function tap(x, y) {
     let at = performance.now(); send('pointerdown', x, y); const progress = await searched(); await settle(); const down = performance.now() - at;
@@ -213,6 +213,7 @@ function installSweep(config) {
   drawEntry('brush@100%', 'brush', { zoom: 1 });
   drawEntry('eraser', 'eraser'); drawEntry('eraser@100%', 'eraser', { zoom: 1 });
   drawEntry('pixel-pen', 'pixel-pen'); drawEntry('gradient', 'gradient'); drawEntry('gradient@100%', 'gradient', { zoom: 1 });
+  add('gradient-locked', 'draw', 'drag', { tool: 'gradient' }, async () => { const { doc } = paint(); doc.setLayer(doc.activeLayerId, { lockAlpha: true }); await settle(); return drag(route(30)); });
   add('stabilizer', 'draw', 'drag', { tool: 'pencil' }, async () => { paint().state.sjStabilizer = 60; return drag(route(30)); });
   add('mask-paint', 'draw', 'drag', { tool: 'brush', panels: true }, async () => { act('mask-add'); await settle(); return drag(route(30)); });
   add('snap-shapes on', 'draw', 'drag', { tool: 'pencil' }, async () => { act('sj-snap'); return drag(route(30)); });
@@ -249,7 +250,12 @@ function installSweep(config) {
   add('wand-global', 'fill', 'tap', { tool: 'wand', tolerance: 10 }, async () => { paint().state.wandContiguous = false; return tap(...center()); });
   add('wand-all-layers', 'fill', 'tap', { tool: 'wand' }, async () => { paint().state.wandAllLayers = true; return tap(...center()); });
   add('wand-add', 'fill', 'tap', { tool: 'wand', prep: async () => { await tap(...center()); } }, async () => { paint().state.wandMode = 'add'; const b = visibleBox(); return tap(b.x + b.w * .2, b.y + b.h * .2); });
+  // An outline around most of the picture.
+  const around = () => { const b = visibleBox(), at = (u, v) => [b.x + b.w * u, b.y + b.h * v], ends = [at(.05, .05), at(.95, .08), at(.92, .95), at(.07, .9), at(.05, .05)]; return ends.slice(1).flatMap((end, i) => line(ends[i], end, 8).slice(1)); };
+  for (const tool of ['lasso-fill', 'lasso-erase']) add(tool, 'fill', 'drag', { tool }, async () => drag(around()));
+  add('lasso-fill (mask)', 'fill', 'drag', { tool: 'lasso-fill' }, async () => { act('mask-add'); await settle(); return drag(around()); });
   add('picker', 'fill', 'tap', { tool: 'picker' }, async () => tap(...center()));
+  add('picker (turned selection)', 'fill', 'drag', { tool: 'picker', prep: async () => { await liftPrep(); paint().doc.rotate(20); await settle(); } }, async () => drag(route(20)));
   add('magnifier-click', 'view', 'tap', { tool: 'zoom' }, async () => tap(...center()));
 
   // ---- Selection ------------------------------------------------------------------------------------------------
@@ -400,7 +406,7 @@ function verdict(row) {
   const misses = [];
   const check = (what, value, limit) => { if (value !== undefined && value > limit) misses.push({ what, value, limit, ratio: value / limit }); };
   if (row.error) return [{ what: `error: ${row.error}`, value: 0, limit: 1, ratio: 99 }];
-  if (row.kind === 'drag') { check('pen down', row.down, T.down); check('frame median', row.fMed, T.frame); check('frame p95', row.fP95, T.p95); check('pen up', row.up, T.quick); check('block', row.block, T.block); }
+  if (row.kind === 'drag') { check('pen down', row.down, T.down); check('frame median', row.fMed, T.frame); check('frame p95', row.fP95, T.p95); if (row.progress === undefined) check('pen up', row.up, T.quick); check('block', row.block, T.block); }
   // With a progress message a command may take longer, as long as the window responds.
   else if (row.progress !== undefined) check('block', row.block, T.block);
   else if (row.kind === 'tap') check('click until result', row.down ?? row.ms, T.quick);

@@ -1,7 +1,7 @@
 // Real bristles and thick paint. Every hair paints its own line: it has its own shade, picks up color, and runs dry.
-import { paperReader } from './brush-textures.js';
+import { noise, paperReader } from './brush-textures.js';
 import { clamp, smooth } from './math.js';
-import { TILE, writePixel } from './media-surface.js';
+import { TILE, erasePixel, writePixel } from './media-surface.js';
 
 const { abs, ceil, cos, exp, floor, hypot, max, min, round, sin, sqrt, PI } = Math;
 /** Slow chance along one hair, 0 to 1. */
@@ -14,9 +14,9 @@ function shaded(color, shade) { return color.map(v => shade > 0 ? v + (1 - v) * 
 // Per pixel: premultiplied color, coverage, height of the paint, and how much of the paper shows, -1 to 1.
 const R = 0, A = 3, HEIGHT = 4, OPEN = 5, FIELDS = 6, RIM = 3;
 
-export function createBristles({ brush, size, opacity, ink, random, map }) {
+export function createBristles({ brush, size, opacity, erase, ink, random, map }) {
   const thick = brush.effect === 'thick', chance = random('hairs'), radius = max(.6, size * brush.tipSize / 200), depth = brush.aspect / 100;
-  const count = clamp(round(min(brush.bristles, radius * 2.4)), 3, 160), lane = radius * 2 / count, flow = brush.flow / 100, pickup = brush.pickup / 100, relief = thick ? brush.relief / 100 : 0;
+  const count = clamp(round(min(brush.bristles, radius * 2.4)), 3, 160), lane = radius * 2 / count, flow = brush.flow / 100, pickup = brush.pickup / 100, relief = thick ? brush.relief / 100 : 0, bumps = thick ? brush.bumps / 100 : 0;
   const run = brush.load >= 100 ? Infinity : size * (brush.load / 100) ** 2 * 40, dry = brush.load === 0, feel = min(1, brush.pressure / 30);
   const hairs = Array.from({ length: count }, (_, i) => {
     const across = clamp((i + .5 + (chance() - .5) * .7) / count * 2 - 1, -1, 1), shade = (chance() + chance() - 1) * brush.shades / 100;
@@ -114,7 +114,7 @@ export function createBristles({ brush, size, opacity, ink, random, map }) {
         sr = state.r; sg = state.g; sb = state.b;
         so = clamp((1 - left) * 1.1 + (.5 - pressure) * 1.2 + (pace / (pace + .8) - .5) * (pace ? .6 : 0), -.9, .95);
         const lump = .55 + .9 * waver(hair.seed + 9, travel / (lane * 9)), r = hair.r * max(.35, sqrt(scale)) * place.grow;
-        draw(fromX, fromY, toX, toY, max(.5, r), amount, relief ? relief * lane * place.grow * .85 * hair.edge * hair.rise * lump * max(patchy, dry ? held * .7 : .15) * contact : 0);
+        draw(fromX, fromY, toX, toY, max(.5, r), amount, relief ? relief * (1 - bumps * .85) * lane * place.grow * .85 * hair.edge * hair.rise * lump * max(patchy, dry ? held * .7 : .15) * contact : 0);
         const pad = r + RIM;
         leftmost = min(leftmost, fromX - pad, toX - pad); rightmost = max(rightmost, fromX + pad, toX + pad); topmost = min(topmost, fromY - pad, toY - pad); lowest = max(lowest, fromY + pad, toY + pad);
       }
@@ -122,15 +122,35 @@ export function createBristles({ brush, size, opacity, ink, random, map }) {
     }
     return { step };
   }
-  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, touched, shade: createShade({ paper, opacity, relief }) };
+  return { fields: FIELDS, spacing: max(1, size * .03), directed: true, begin, touched, shade: createShade({ paper, opacity, erase, relief, bumps: bumps && createBumps(radius, relief * bumps) }) };
+}
+
+/** Bumps that stand up out of the paint with no direction of their own, as a plaster roller leaves. Reads the heights of a tile with a pixel around it. */
+function createBumps(radius, strength) {
+  const SIDE = TILE + 2, cell = max(3, radius * .3), rough = noise([[cell, cell], [cell * .42, cell * .42]], 541), u = new Float64Array(SIDE), v = new Float64Array(SIDE);
+  return tile => {
+    if (tile.bumps) return tile.bumps;
+    const heights = tile.bumps = new Float32Array(SIDE * SIDE);
+    for (let y = 0; y < SIDE; y++) {
+      for (let x = 0; x < SIDE; x++) { u[x] = tile.x + x - 1; v[x] = tile.y + y - 1; }
+      const row = rough(u, v, SIDE);
+      for (let x = 0; x < SIDE; x++) heights[y * SIDE + x] = smooth(.3, .72, row[x]) * cell * .55 * strength;
+    }
+    return heights;
+  };
 }
 
 /** The paint over the picture. Thick paint gets light from the upper left, also on ridges that were already there. */
-function createShade({ paper, opacity, relief }) {
-  const SIDE = TILE + 2, heights = new Float32Array(SIDE * SIDE), removed = new Float64Array(TILE);
+function createShade({ paper, opacity, erase, relief, bumps }) {
+  const SIDE = TILE + 2, heights = new Float32Array(SIDE * SIDE), covers = new Float32Array(SIDE * SIDE), removed = new Float64Array(TILE);
   return (tile, left, top, right, bottom, bytes, surface) => {
     const { data, source } = tile, across = right - left, stride = across + 2;
     if (relief) surface.gather(HEIGHT, tile.x + left - 1, tile.y + top - 1, stride, bottom - top + 2, heights);
+    if (bumps) {
+      // They end with the paint, so its edge stands up as well.
+      const raised = bumps(tile); surface.gather(A, tile.x + left - 1, tile.y + top - 1, stride, bottom - top + 2, covers);
+      for (let y = 0, h = 0; y < bottom - top + 2; y++) for (let x = 0, n = (top + y) * SIDE + left; x < stride; x++, h++, n++) heights[h] += raised[n] * covers[h];
+    }
     for (let y = top; y < bottom; y++) {
       const start = (y * TILE + left) * FIELDS;
       if (paper) paper(tile.x + left, tile.y + y, across, data, start, removed);
@@ -138,6 +158,7 @@ function createShade({ paper, opacity, relief }) {
         const covered = data[n + A];
         if (covered < .004) continue;
         const part = opacity * (paper ? 1 - removed[x] : 1), alpha = covered * part;
+        if (erase) { erasePixel(bytes, at, alpha); continue; }
         let r = data[n + R] / covered, g = data[n + R + 1] / covered, b = data[n + R + 2] / covered;
         if (relief) {
           const nw = heights[h - stride - 1], se = heights[h + stride + 1], ne = heights[h - stride + 1], sw = heights[h + stride - 1];

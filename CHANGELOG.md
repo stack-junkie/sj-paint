@@ -2,6 +2,40 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.32.0] - Unreleased
+
+New SJ Paint tools:
+
+- Quick menu: a round menu at the pointer with favorite brushes, recent colors, zoom and view commands. Set its key or mouse button in Custom shortcuts, or open it from the SJ menu.
+- Holding the Color picker shows the new color beside the current one, also over the Reference window. Escape keeps the current color, and Swap with the previous color goes back to the one before the last pick.
+- 32 new SJ brushes: webs, fur and curves that join a stroke to its earlier parts, shapes that fill or cut out what you outline, rings and fans on a grid, and cutout stamps.
+- 19 more SJ brushes: two clone brushes with a source spot you pick, and brushes that sharpen, tint, reduce colors, make a mosaic, push whole pixels, smudge with scatter or added color, and paint normal maps. Custom shortcuts can have a key for the clone source.
+- 21 more SJ brushes, 953 in all: feathered mixers, a one-sided shader, water that loosens, lifts or drips on paint, a bumpy plaster roller, pixel lines and shapes, a line with an arrowhead, a stem with a leaf, a goat and a chili pepper.
+- The brush editor has new settings, such as an end that thins out or draws a mark where the stroke stops, and a flat tip or separate drops for watercolor.
+- Choose Transparent as Color 1 or Color 2 to erase with the tip and texture of the current SJ brush.
+- With Snap shapes you can keep holding to resize and turn the shape. A slightly unsteady hand no longer restarts the wait. The switch is also on the SJ bar with an SJ brush, and it is remembered.
+- Add colors > Color picker in SJ Palette adds colors by clicking the picture, until Done or Escape.
+- Add colors > Matching colors suggests complementary, analogous and triadic colors for Color 1. Empty slots can separate groups of swatches.
+- Palette from picture, Enter or paste colors and Import palette have an Order menu. By color puts grays first, then each color from dark to light, with reds first and pinks last. Custom lets you drag swatches and whole rows into your own order, or move them with the arrow keys. As found keeps the original order. Palette from picture starts with By color, except in Detect swatches.
+- Arrange colors… in the SJ Palette ••• menu changes the order of a saved palette in the same way. Undo palette edit brings the old order back.
+- Detect swatches shows its colors in order below the picture. Excluding or adding a swatch keeps a custom order.
+- The preview shows the first 200 colors instead of 80.
+- Undo palette edit goes back several steps.
+
+Faster:
+
+- Zoom blur and Spin blur are several times faster.
+- A large lasso fill or erase shows progress and can be canceled.
+- Polygons finish sooner on large pictures, and copying one holds up the window for less time.
+- Inverting a selection, free-form selection, pasting, masks and clipping finish sooner on large pictures.
+- Gradients on very large pictures show progress and can be canceled.
+- Long strokes on large pictures have shorter pauses.
+
+Fixed:
+
+- Make shades and Add colors in SJ Palette keep shades true to the original color. Lighter shades no longer turn neon or bubblegum pink, and darker shades no longer look more vivid than the original. A wide range stops at a very dark and a very light tint of the color. Grays still reach pure black and white.
+- Retry after a palette could not be saved no longer repeats the edit or undoes a second step.
+
 ## [0.31.0] - Unreleased
 
 New SJ Paint tools:
