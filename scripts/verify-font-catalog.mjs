@@ -2,7 +2,7 @@ export async function verifyFontCatalog(page, check) {
   const context = await page.context().browser().newContext({ viewport: page.viewportSize() });
   try {
     await context.addInitScript(() => {
-      window.paintDesktop = { listFonts: () => new Promise(resolve => { window.deliverFonts = resolve; }) };
+      window.paintDesktop = { setTitle() {}, listFonts: () => new Promise(resolve => { window.deliverFonts = resolve; }) };
     });
     const target = await context.newPage(); await target.goto(page.url()); await target.locator('#overlay').waitFor();
     const frame = () => target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
