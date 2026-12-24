@@ -24,6 +24,19 @@ async function exercise(page,check) {
     await $('#'+id+'-panel .pane-toggle').press(key);
     await frame();
   };
+  for (const width of [800,1280,1920]) {
+    await page.setViewportSize({width,height:800});
+    const fits = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('.pane-buttons button')];
+      return buttons.length===10 && buttons.every(b=>{
+        b.scrollIntoView({inline:'nearest',block:'nearest'});
+        const {left,top,width,height} = b.getBoundingClientRect();
+        return width>=24 && height>=24 && b.contains(document.elementFromPoint(left+width/2,top+height/2));
+      });
+    });
+    check('All pane shortcuts are reachable at '+width+'px',fits);
+  }
+  await page.setViewportSize({width:1480,height:960});
   await page.evaluate(() => {
     const d = paintApp.doc;
     d.newDocument(850,520);
@@ -72,7 +85,13 @@ async function exercise(page,check) {
   check('Expanding returns the previous size',Math.abs(old-await height('filters'))<2);
   await $('#filters-panel .pane-fold').click();
   await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
-  await frame();
+  // The preview worker redraws the strokes asynchronously after a theme change.
+  await page.waitForFunction(()=>[...document.querySelectorAll('#brushes-body canvas')].slice(0,8).every(canvas=>{
+    if (!canvas.width) return false;
+    const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    for(let i=0;i<data.length;i+=4) if(data[i]>160 && data[i+3]>32) return true;
+    return false;
+  }));
   await page.screenshot({path:'output/workspace-dark.png'});
   await dock('brushes','ArrowDown');
   await dock('filters','ArrowDown');
@@ -81,7 +100,7 @@ async function exercise(page,check) {
   check('Dock and collapse survive reload',await $('[data-dock="bottom"] #filters-panel .pane-fold').getAttribute('aria-expanded')==='false');
   await $('#filters-panel .pane-fold').click();
   await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
-  await $('#brushes-body canvas[data-ready=true]').first().waitFor();
+  await $('#brushes-body canvas[data-ready=true]').nth(2).waitFor();
   await page.screenshot({path:'output/workspace-light.png'});
   await toggle('favorites');
   check('Stars and command pins survive reload',await $('#favorites-body [data-pick]').count()===3);
