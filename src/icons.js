@@ -1,6 +1,12 @@
 import { EFFECTS } from './sj-effects.js';
 
 const paths = {
+  'brushes-pane':'M3 4h18v16H3zM6 9c3-6 6 5 12-2M6 15c4-7 6 5 12-2M7 16c4-5 6 4 11-2',
+  navigator:'M3 4h18v16H3zM7 8h8v6H7zM15 14l4 4',
+  'brush-settings':'M4 16L15 5l4 4-11 11H4zM13 7l4 4M3 5h6M6 3v4M15 19h6M19 17v4',
+  'tool-options':'M3 5h6m4 0h8M3 12h12m4 0h2M3 19h3m4 0h11M9 3h4v4H9zM15 10h4v4h-4zM6 17h4v4H6z',
+  'transform-pane':'M7 5h10M5 7v10M19 7v10M7 19h10M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4zM9 15l6-6m-4 0h4v4',
+  'favorite-pane':'M12 2l3 6.5 7 1-5 5 1 7-6-3.5-6 3.5 1-7-5-5 7-1z',
   ...Object.fromEntries(EFFECTS.filter(effect => effect.path).map(effect => [effect.icon, effect.path])),
   'lasso-fill':'M3 9c0-4 4-6 9-6s9 2 9 6-4 6-9 6c-3 1-2 5 1 5M7 8h10M8 11h8','lasso-erase':'M3 9c0-4 4-6 9-6s9 2 9 6-4 6-9 6c-3 1-2 5 1 5M9 7l6 6M15 7l-6 6',
   'transparent-color':'M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11zM4 4l16 16','selection-brush':'M4 3h4m4 0h3M3 7v4m0 4v3h3M20 9l-8 8-4-4 8-8zM8 14c-4 0-1 5-5 6 7 2 9-1 8-3M19 14v7m-3.5-3.5h7',

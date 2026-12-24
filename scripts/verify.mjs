@@ -102,6 +102,7 @@ import { verifySjSnap } from './verify-sj-snap.mjs';
 import { verifySjSnapHold } from './verify-sj-snap-hold.mjs';
 import { verifySjFiles } from './verify-sj-files.mjs';
 import { verifySjPixel } from './verify-sj-pixel.mjs';
+import { verifyWorkspacePanes } from './verify-workspace-panes.mjs';
 import { verifyPanelDocks } from './verify-panel-docks.mjs';
 import { verifyHiddenPanels } from './verify-hidden-panels.mjs';
 import { verifyReferenceWindow } from './verify-reference-window.mjs';
@@ -228,6 +229,7 @@ try{
  await verifySjFiles(page,check);
  await verifySjPixel(page,check);
  await verifyPanelDocks(page,check);
+ await verifyWorkspacePanes(page,check);
  await verifyHiddenPanels(page,check);
  await verifyReferenceWindow(page,check);
  await verifyMirrorView(page,check);

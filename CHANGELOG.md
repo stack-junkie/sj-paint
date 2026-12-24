@@ -2,6 +2,13 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.33.0] - Unreleased
+
+- Toggle SJ panes beside Layers. Collapse a pane in place and reopen it at its previous size. Dock positions, sizes and collapsed panes are remembered.
+- History shows numbered edits with Undo and Redo. Click a step or use the arrow keys to return to it.
+- Search Brushes and Filters, star brushes and commands in Favorites, and adjust the active tool in Brush settings or Tool options.
+- Pan and zoom from Navigator. Use Transform to position, resize, rotate or flip a selection.
+
 ## [0.32.0] - 2026-12-20
 
 New SJ Paint tools:
