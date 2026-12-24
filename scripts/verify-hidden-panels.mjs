@@ -207,9 +207,11 @@ async function run(page, check) {
   const stroke = async (press) => {
     await page.keyboard.press('P'); await frame();
     const from = await stageAt(100, 100), mid = await stageAt(200, 160), to = await stageAt(300, 100);
-    await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(mid[0], mid[1], { steps: 6 });
+    // A 100 by 60 segment in ten steps keeps identical document coordinates at both stage offsets.
+    // Fractional screen coordinates can round differently before the pointer event reaches the editor.
+    await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(mid[0], mid[1], { steps: 10 });
     if (press) await press();
-    await page.mouse.move(to[0], to[1], { steps: 6 }); await page.mouse.up();
+    await page.mouse.move(to[0], to[1], { steps: 10 }); await page.mouse.up();
     await frame();
   };
   await page.evaluate(() => window.paintApp.setZoom(1));
@@ -222,7 +224,7 @@ async function run(page, check) {
   await undo();
   await page.keyboard.press('F9'); await frame();
   await stroke(() => page.keyboard.press('F9'));
-  check('A shortcut pressed mid-stroke leaves hidden panels hidden', await region() === plain && await hiding(), null);
+  check('A shortcut pressed mid-stroke leaves hidden panels hidden', await region() === plain && await hiding(), {plain, now: await region(), hidden: await hiding(), layout: await layout()});
   await undo();
   await stroke(() => page.evaluate(() => window.paintApp.actions['hide-panels']()));
   check('The command, run mid-stroke from anywhere, does nothing either', await region() === plain && await hiding(), null);

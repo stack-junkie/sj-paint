@@ -169,7 +169,14 @@ SJ Palette remembers up to eight recent colors. Clear the list or turn off color
 
 **Workspace**
 
-Drag the title bar of Layers, History or either SJ Palette view. A highlight shows where it will dock. Hold Ctrl to float it or press Esc to cancel. Drag a divider to resize neighboring panels, or use the arrow keys on a focused divider. Resize floating panels from the lower right. The arrow beside Close switches between floating and the last dock. Use **SJ Paint tools > Reset viewports to default** to restore panel placement and sizes.
+The **SJ panes** buttons beside Layers show or hide History, Filters, Brushes, Palette, Reference, Navigator, Brush settings, Tool options, Transform and Favorites. Hover over an icon for its name.
+
+Drag a title bar to any edge or between panes. Hold Ctrl to float a pane or press Esc to cancel. The chevron collapses a pane in place. The arrow beside Close switches between floating and the last dock. With that arrow focused, press an arrow key to choose a dock. Drag a divider or use its arrow keys to resize. Resize floating panes from the lower right. **SJ Paint tools > Reset viewports to default** restores placement and sizes.
+
+- Click a History step or use the up and down arrows. A new edit replaces the steps you undid.
+- Star a brush or filter to keep it in Favorites. Use the list in Favorites to pin other SJ commands.
+- Brush settings adjusts the selected SJ brush for this session. Choose **Edit and save brush…** to keep a preset. Tool options follows the active tool.
+- Drag in Navigator to pan. Use Transform to move, resize, rotate or flip a selection.
 
 **Selecting and filling**
 
