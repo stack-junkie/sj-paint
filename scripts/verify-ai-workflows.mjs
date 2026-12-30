@@ -143,6 +143,37 @@ export async function verifyAiWorkflows(page, check) {
     await point(5,4);await maskReady();
     phase='configured object selection prompts';
     await panel.getByLabel('Prompt type').selectOption('negative'); await point(15, 12); await maskReady();
+    phase = 'move and delete Object select points';
+    const requests = () => target.evaluate(() => window.__aiWorkflowFixture.prompts.map(request => request.prompts));
+    const beforeMove = (await requests()).length;
+    const surface = await target.locator('.object-selection-overlay').boundingBox();
+    await point(15, 12, true);
+    await target.mouse.move(surface.x + 18.25 * surface.width / 32, surface.y + 8.25 * surface.height / 24, { steps: 5 });
+    await target.mouse.up(); await frame(); await maskReady();
+    const pinRequests = await requests();
+    check('Dragging an Exclude pin moves only that pin and requests one new preview on release',
+      pinRequests.length === beforeMove + 1 && JSON.stringify(pinRequests.at(-1).points) === JSON.stringify([{x:5,y:4,label:1},{x:18,y:8,label:0}]), pinRequests.at(-1));
+    await point(18, 8); await target.keyboard.press('Delete'); await frame(); await maskReady();
+    const trimmed = await requests();
+    check('Click and Delete remove just the selected pin without changing the drawing',
+      trimmed.length === pinRequests.length + 1 && JSON.stringify(trimmed.at(-1).points) === JSON.stringify([{x:5,y:4,label:1}]) && await pixels() === original, trimmed.at(-1));
+    await point(15, 12); await maskReady();
+    const pin = target.locator('.object-selection-pin').first();
+    const enlarged = await pin.boundingBox();
+    await target.locator('#zoom-presets').selectOption('2'); await frame();
+    const reduced = await pin.boundingBox();
+    check('Object select pins stay small at 200% and 800%', enlarged.width === 10 && enlarged.height === 10 &&
+      reduced.width === enlarged.width && reduced.height === enlarged.height, { enlarged, reduced });
+    await target.locator('#zoom-presets').selectOption('8'); await frame();
+    await point(5, 4); await target.keyboard.press('Delete'); await frame();
+    check('Removing the last Include keeps the Exclude pin and pauses the preview',
+      await target.locator('.object-selection-pin.exclude').count() === 1 && await panel.getByRole('button', { name: 'Apply' }).isDisabled() &&
+      (await requests()).length === trimmed.length + 1);
+    await point(15, 12); await panel.getByRole('button', { name: 'Delete point' }).click(); await frame();
+    check('Deleting the final point clears the preview', await target.locator('.object-selection-pin').count() === 0 &&
+      await target.locator('.object-selection-overlay').evaluate(canvas => canvas.toDataURL()) === clearedOverlay);
+    await panel.getByLabel('Prompt type').selectOption('point'); await point(5, 4); await maskReady();
+    await panel.getByLabel('Prompt type').selectOption('negative'); await point(15, 12); await maskReady();
     await panel.getByLabel('Prompt type').selectOption('box');
     await point(3, 2, true);
     const overlayBounds = await target.locator('.object-selection-overlay').boundingBox();
