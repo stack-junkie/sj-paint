@@ -57,6 +57,17 @@ jobs:
           python-version: '3.12'
       - name: Install independent test decoders
         run: python -m pip install Pillow==12.3.0 numpy==2.4.3 opencv-python-headless==4.13.0.92
+      - name: Choose the checks for this pull request
+        id: select
+        if: github.event_name == 'pull_request'
+        # When the choice cannot be made the outputs stay empty and every later step runs everything.
+        continue-on-error: true
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          node scripts/select-tests.mjs --base FETCH_HEAD
       - run: npm run version:check
       - run: npm run test:files
       - run: npm run test:store
@@ -75,10 +86,27 @@ jobs:
       - name: Headless drawing workflows
         timeout-minutes: 25
         shell: bash
+        env:
+          DRAWING: ${{ steps.select.outputs.drawing }}
+          WHY: ${{ steps.select.outputs.why }}
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             export PAINT_CHROME_PATH="$(command -v google-chrome)"
             test -n "$PAINT_CHROME_PATH"
+          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            case "$DRAWING" in
+              none)
+                echo "No drawing parts run. $WHY"
+                exit 0
+                ;;
+              all | '') ;;
+              *)
+                echo "Running only the affected drawing parts: $DRAWING"
+                node scripts/verify-parts.mjs $DRAWING
+                exit 0
+                ;;
+            esac
           fi
           npm test
       - name: Brush painting, when brush files changed
@@ -86,33 +114,46 @@ jobs:
         timeout-minutes: 15
         shell: bash
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BRUSH: ${{ steps.select.outputs.brush }}
+          WHY: ${{ steps.select.outputs.why }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            git fetch --depth=1 origin "$BASE_REF"
-            changed="$(git diff --name-only FETCH_HEAD HEAD)"
-            if ! grep -Eq '^(src|scripts)/.*(brush|stroke|media|texture|sprig|math|value-noise|hex-color|clone-source)' <<< "$changed"; then
-              echo 'No brush files changed.'
-              exit 0
-            fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            case "$BRUSH" in
+              none)
+                echo "No brush parts run. $WHY"
+                exit 0
+                ;;
+              all | '') ;;
+              *)
+                echo "Running only the affected brush parts: $BRUSH"
+                node scripts/verify-parts.mjs $BRUSH
+                exit 0
+                ;;
+            esac
           fi
           npm run test:brushes
+      - name: Packaged app checks skipped
+        if: steps.select.outputs.package == 'false'
+        shell: bash
+        env:
+          WHY: ${{ steps.select.outputs.why }}
+        run: echo "The app is not packaged or checked as a package. $WHY"
       - name: Package Windows app
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         run: npm run package:windows
       - name: Verify hidden Windows app
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         env:
           SJ_PAINT_TEST_CLIPBOARD: '1'
         run: npm run test:windows
       - name: Package Linux app
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         run: npm run package:linux
       - name: Verify Linux app-drawer installation
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         run: python3 scripts/verify-install-linux.py
       - name: Verify packaged Linux app
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         env:
           SJ_PAINT_TEST_CLIPBOARD: '1'
         run: |
@@ -133,18 +174,18 @@ jobs:
             npm run test:linux
           '
       - name: Archive verified Linux app
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         run: npm run archive:linux
       - name: Verify installed Linux archive through GIO with normal sandbox
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         env:
           SJ_PAINT_DISPOSABLE_DISPLAY: '1'
         run: xvfb-run -a python3 scripts/verify-installed-linux.py
       - name: Archive verified Windows app
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         run: npm run archive:windows
       - name: Build and verify installed Debian package
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         env:
           SJ_PAINT_DISPOSABLE_DISPLAY: '1'
           SJ_PAINT_TEST_SYSTEM_PACKAGE: '1'
@@ -156,15 +197,15 @@ jobs:
           trap 'sudo apt-get remove -y sj-paint' EXIT
           xvfb-run -a python3 scripts/verify-installed-linux.py
       - name: Build Windows installer from verified app
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         run: npm run installer:windows
       - name: Verify the in-app update with the built installer
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         env:
           SJ_PAINT_TEST_INSTALL: '1'
         run: node scripts/verify-windows-update.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.select.outputs.package != 'false'
         with:
           name: windows-portable
           path: |
@@ -174,7 +215,7 @@ jobs:
             release/sj-paint-*-windows-x64-setup.exe.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.select.outputs.package != 'false'
         with:
           name: linux-portable
           path: |
