@@ -35,7 +35,7 @@ async function runObjectSelection(doc) {
       <p class="object-selection-scale" hidden></p>
       <p role="status" aria-live="polite">Preparing local image…</p>
       <div class="object-selection-preview"><canvas aria-label="Object selection preview" aria-describedby="object-selection-help" tabindex="0"></canvas></div>
-      <p id="object-selection-help" class="hint">Click to add a point. In Box mode, drag between opposite corners. You can also enter preview coordinates below.</p>
+      <p id="object-selection-help" class="hint">Click to add a point. Drag a point to move it, or click it and press Delete to remove it. In Box mode, drag between opposite corners.</p>
       <fieldset class="object-selection-controls" disabled>
         <div class="object-selection-toolbar"><label>Prompt type<select name="mode"><option value="point">Include object</option><option value="negative">Exclude object</option><option value="box">Box</option></select></label><button type="button" data-object="clear">Clear prompts</button></div>
         <div data-coordinates="point" class="object-selection-coordinates"><label>Point X<input name="x" type="number" min="0" step="1" value="0"></label><label>Point Y<input name="y" type="number" min="0" step="1" value="0"></label><button type="button" data-object="point">Add point</button></div>
@@ -45,15 +45,18 @@ async function runObjectSelection(doc) {
         <p id="object-selection-candidates-help" class="hint" hidden>Try another preview if part of the object is missing. Switching previews does not change the drawing.</p>
       </fieldset>
     </div>
-    <footer><button type="button" data-object="cancel">Cancel</button><button type="submit" class="accent" disabled>Apply</button></footer>
+    <footer><button type="button" data-object="delete" disabled>Delete point</button><button type="button" data-object="cancel">Cancel</button><button type="submit" class="accent" disabled>Apply</button></footer>
   </form>`;
   const form = panel.querySelector('form'), canvas = panel.querySelector('canvas'), context = canvas.getContext('2d');
   const stage = document.querySelector('#stage');
   if (!stage) throw new Error('The drawing surface is unavailable.');
   canvas.className = 'object-selection-overlay';
   canvas.setAttribute('aria-label', 'Target an object on the drawing');
-  stage.append(canvas); panel.querySelector('.object-selection-preview').remove();
+  const pins = document.createElement('div');
+  pins.className = 'object-selection-pins';
+  stage.append(canvas, pins); panel.querySelector('.object-selection-preview').remove();
   const status = panel.querySelector('[role="status"]'), controls = panel.querySelector('fieldset'), apply = panel.querySelector('[type="submit"]');
+  const deletePoint = panel.querySelector('[data-object="delete"]');
   const input = name => form.elements.namedItem(name);
   const prepared = document.createElement('canvas'), overlay = document.createElement('canvas');
   let width = 0, height = 0, maxSlots = 0, ready = false, closing = false, cancelled = false, fatal = false;
@@ -64,7 +67,8 @@ async function runObjectSelection(doc) {
   let finish;
   const decision = new Promise(resolve => { finish = resolve; });
   const validTarget = () => doc.matchesEditTarget(target);
-  const hasPrompts = () => prompts.points.length > 0 || !!prompts.box;
+  let selected = -1;
+  const canDecode = () => !!prompts.box || prompts.points.some(point => point.label !== 0);
   const setMessage = text => { status.textContent = text; };
   const previewMessage = () => !mask ? 'No object was found. Try another preview, point or box.' :
     prompts.points.some(point => point.label !== 0 && !mask[point.y * width + point.x]) ?
@@ -79,12 +83,12 @@ async function runObjectSelection(doc) {
     panel.querySelector('#object-selection-candidates-help').hidden = !visible;
   }
   const fail = error => {
-    fatal = true; ready = false; mask = null; controls.disabled = true; apply.disabled = true;
+    fatal = true; ready = false; mask = null; controls.disabled = true; apply.disabled = deletePoint.disabled = true;
     setMessage(error.code === 'SESSION_EXPIRED' ? 'Selection session expired. Close this dialog and reopen Object select.' :
       `${error.message || 'Object selection failed.'} Close this dialog and reopen Object select to retry.`);
   };
   const cancel = () => {
-    cancelled = true; closing = true; controls.disabled = true; apply.disabled = true;
+    cancelled = true; closing = true; controls.disabled = true; apply.disabled = deletePoint.disabled = true;
     setMessage('Cancelling…'); finish(false);
     if (operation && !operation.cancel) {
       const id = operation.id;
@@ -109,6 +113,20 @@ async function runObjectSelection(doc) {
       } finally { if (operation === lease) operation = null; }
     }
   }
+  // Keep the markers at screen size even when one preview pixel spans many screen pixels.
+  function drawPins() {
+    deletePoint.disabled = selected < 0 || !!drag || closing || fatal;
+    pins.replaceChildren(...prompts.points.map((point, index) => {
+      const pin = document.createElement('span');
+      pin.className = 'object-selection-pin';
+      pin.classList.toggle('exclude', point.label === 0);
+      pin.classList.toggle('selected', index === selected);
+      const at = drag?.index === index ? drag.end : point;
+      pin.style.left = `${(at.x + .5) / width * 100}%`;
+      pin.style.top = `${(at.y + .5) / height * 100}%`;
+      return pin;
+    }));
+  }
   function draw() {
     if (!width) return;
     context.clearRect(0, 0, width, height);
@@ -120,9 +138,9 @@ async function runObjectSelection(doc) {
       overlay.getContext('2d').putImageData(pixels, 0, 0); context.drawImage(overlay, 0, 0);
     }
     const line = Math.max(1, Math.max(width, height) / 300);
-    context.lineWidth = line; context.strokeStyle = '#fff'; context.fillStyle = '#0369a1';
-    for (const point of prompts.points) { context.fillStyle = point.label === 0 ? '#c93434' : '#0369a1'; context.beginPath(); context.arc(point.x, point.y, line * 3, 0, Math.PI * 2); context.fill(); context.stroke(); }
-    const box = drag ? { x1: drag.start.x, y1: drag.start.y, x2: drag.end.x, y2: drag.end.y } : prompts.box;
+    drawPins();
+    context.lineWidth = line;
+    const box = drag?.kind === 'box' ? { x1: drag.start.x, y1: drag.start.y, x2: drag.end.x, y2: drag.end.y } : prompts.box;
     if (box) {
       context.strokeStyle = '#0369a1'; context.strokeRect(box.x1, box.y1, box.x2 - box.x1, box.y2 - box.y1);
       context.setLineDash([line * 3, line * 3]); context.strokeStyle = '#fff';
@@ -132,7 +150,7 @@ async function runObjectSelection(doc) {
   }
   async function decodeLatest() {
     try {
-      while (!closing && !fatal && ready && hasPrompts() && decodedRevision !== revision) {
+      while (!closing && !fatal && ready && canDecode() && decodedRevision !== revision) {
         const version = revision, requestPrompts = { points: prompts.points.map(point => ({ ...point })), ...(prompts.box ? { box: { ...prompts.box } } : {}) };
         setMessage('Finding the object…');
         const reply = await invoke('localAiSelectObject', { sessionId, targetToken, prompts: requestPrompts });
@@ -142,6 +160,7 @@ async function runObjectSelection(doc) {
         catch (error) {
           if (error.code !== 'INPUT') throw error;
           if (version !== revision) continue;
+          drag = null; selected = -1;
           prompts = decoded.prompts; mask = decoded.mask; decodedRevision = revision;
           apply.disabled = !mask; showCandidates(); setMessage(error.message); draw();
           return;
@@ -174,21 +193,24 @@ async function runObjectSelection(doc) {
   function updatePrompts(next) {
     if (!ready || closing || fatal) return;
     prompts = next; revision++; mask = null; apply.disabled = true; draw();
-    if (!hasPrompts()) { decoded = { prompts, mask: null, choices: [], selectedCandidate: null }; decodedRevision = revision; }
+    // Deleting the last Include point leaves any Exclude points available for the next one.
+    if (!canDecode()) { decoded = { prompts, mask: null, choices: [], selectedCandidate: null }; decodedRevision = revision; }
     showCandidates();
-    setMessage(hasPrompts() ? 'Finding the object…' : 'Add a point or box to select an object.');
-    if (!pump && hasPrompts()) pump = decodeLatest();
+    setMessage(canDecode() ? 'Finding the object…' : 'Add an Include point or a box to select an object.');
+    if (!pump && canDecode()) pump = decodeLatest();
   }
   function addPoint(point) {
-    if (point.label === 0 && !prompts.box && !prompts.points.some(value => value.label !== 0)) {
+    if (point.label === 0 && !canDecode()) {
       setMessage('Include a foreground point or rectangle before excluding an object.'); return;
     }
-    if (prompts.points.length + (prompts.box ? 2 : 0) >= maxSlots) { setMessage('Prompt limit reached. Clear prompts to start again.'); return; }
+    if (prompts.points.length + (prompts.box ? 2 : 0) >= maxSlots) { setMessage('Prompt limit reached. Move or delete a point.'); return; }
+    selected = -1;
     updatePrompts({ ...prompts, points: [...prompts.points, point] });
   }
   function setBox(box) {
-    if (prompts.points.length + 2 > maxSlots) { setMessage('A box needs room for two points. Clear prompts to start again.'); return; }
+    if (prompts.points.length + 2 > maxSlots) { setMessage('A box needs room for two points. Delete a point to make room.'); return; }
     if (!(box.x1 < box.x2 && box.y1 < box.y2)) { setMessage('Set two different box corners, with right and bottom after left and top.'); return; }
+    selected = -1;
     updatePrompts({ ...prompts, box });
   }
   function coordinates(names) {
@@ -203,17 +225,28 @@ async function runObjectSelection(doc) {
     return values;
   }
   function pointAt(event, clamp = false) {
-    const rect = canvas.getBoundingClientRect(), scale = Math.min(rect.width / width, rect.height / height);
-    const x = (event.clientX - rect.left - (rect.width - width * scale) / 2) / scale;
-    const y = (event.clientY - rect.top - (rect.height - height * scale) / 2) / scale;
+    const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * width / rect.width;
+    const y = (event.clientY - rect.top) * height / rect.height;
     if (!clamp && (x < 0 || y < 0 || x >= width || y >= height)) return null;
     return { x: Math.max(0, Math.min(width - 1, Math.floor(x))), y: Math.max(0, Math.min(height - 1, Math.floor(y))) };
+  }
+  function pinAt(event) {
+    const rect = canvas.getBoundingClientRect();
+    let nearest = -1, distance = 10;
+    prompts.points.forEach((point, index) => {
+      const dx = event.clientX - rect.left - (point.x + .5) * rect.width / width;
+      const dy = event.clientY - rect.top - (point.y + .5) * rect.height / height;
+      const d = Math.hypot(dx, dy);
+      if (d <= distance) { nearest = index; distance = d; }
+    });
+    return nearest;
   }
   panel.querySelector('[data-object="cancel"]').onclick = cancel;
   panel.oncancel = event => { event.preventDefault(); cancel(); };
   form.onsubmit = event => {
     event.preventDefault();
-    if (mask && decodedRevision === revision && !closing && validTarget()) { closing = true; controls.disabled = true; apply.disabled = true; setMessage('Applying selection…'); finish(true); }
+    if (!drag && mask && decodedRevision === revision && !closing && validTarget()) { closing = true; controls.disabled = true; apply.disabled = deletePoint.disabled = true; setMessage('Applying selection…'); finish(true); }
   };
   // Enter in coordinate fields adds the requested prompt, never applies an old mask.
   form.onkeydown = event => {
@@ -222,7 +255,7 @@ async function runObjectSelection(doc) {
     }
   };
   input('mode').onchange = () => {
-    drag = null;
+    drag = null; selected = -1;
     for (const group of panel.querySelectorAll('[data-coordinates]')) group.hidden = group.dataset.coordinates !== (input('mode').value === 'box' ? 'box' : 'point');
     draw();
   };
@@ -238,25 +271,62 @@ async function runObjectSelection(doc) {
   };
   panel.querySelector('[data-object="point"]').onclick = () => { const point = coordinates(['x', 'y']); if (point) addPoint({ ...point, label: input('mode').value === 'negative' ? 0 : 1 }); };
   panel.querySelector('[data-object="box"]').onclick = () => { const box = coordinates(['x1', 'y1', 'x2', 'y2']); if (box) setBox(box); };
-  panel.querySelector('[data-object="clear"]').onclick = () => { drag = null; updatePrompts({ points: [] }); };
-  canvas.onpointerdown = event => {
-    if (event.button !== 0 || !ready || closing || fatal) return;
-    const point = pointAt(event); if (!point) return;
-    event.preventDefault(); event.stopPropagation(); canvas.focus();
-    if (input('mode').value !== 'box') addPoint({ ...point, label: input('mode').value === 'negative' ? 0 : 1 });
-    else { drag = { id: event.pointerId, start: point, end: point }; canvas.setPointerCapture(event.pointerId); draw(); }
+  panel.querySelector('[data-object="clear"]').onclick = () => { drag = null; selected = -1; updatePrompts({ points: [] }); };
+  deletePoint.onclick = () => {
+    const points = prompts.points.filter((_, index) => index !== selected);
+    selected = -1; canvas.style.cursor = '';
+    canvas.focus({ preventScroll: true });
+    updatePrompts({ ...prompts, points });
   };
-  canvas.onpointermove = event => { if (drag?.id === event.pointerId) { drag.end = pointAt(event, true); draw(); } };
+  canvas.onpointerdown = event => {
+    if (event.button !== 0 || drag || !ready || closing || fatal) return;
+    const point = pointAt(event); if (!point) return;
+    event.preventDefault(); event.stopPropagation(); canvas.focus({ preventScroll: true });
+    const index = pinAt(event);
+    if (index >= 0) {
+      selected = index;
+      drag = { kind: 'pin', id: event.pointerId, index, x: event.clientX, y: event.clientY, end: prompts.points[index] };
+      canvas.setPointerCapture(event.pointerId); canvas.style.cursor = 'grabbing'; drawPins();
+    } else if (input('mode').value !== 'box') addPoint({ ...point, label: input('mode').value === 'negative' ? 0 : 1 });
+    else { selected = -1; drag = { kind: 'box', id: event.pointerId, start: point, end: point }; canvas.setPointerCapture(event.pointerId); draw(); }
+  };
+  function dragPoint(event) {
+    if (drag.kind === 'box') return pointAt(event, true);
+    const pin = prompts.points[drag.index];
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (Math.hypot(dx, dy) < 2) return pin;
+    const rect = canvas.getBoundingClientRect();
+    return { ...pin, x: Math.max(0, Math.min(width - 1, pin.x + Math.round(dx * width / rect.width))),
+      y: Math.max(0, Math.min(height - 1, pin.y + Math.round(dy * height / rect.height))) };
+  }
+  canvas.onpointermove = event => {
+    if (!drag) { canvas.style.cursor = pinAt(event) >= 0 ? 'grab' : ''; return; }
+    if (drag.id !== event.pointerId) return;
+    drag.end = dragPoint(event);
+    if (drag.kind === 'pin') drawPins(); else draw();
+  };
   canvas.onpointerup = event => {
     if (drag?.id !== event.pointerId) return;
-    const { start } = drag, end = pointAt(event, true); drag = null;
+    const { start, kind, index } = drag, end = dragPoint(event); drag = null;
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (kind === 'pin') {
+      canvas.style.cursor = 'grab';
+      const pin = prompts.points[index];
+      if (pin.x !== end.x || pin.y !== end.y) updatePrompts({ ...prompts, points: prompts.points.with(index, end) });
+      else drawPins();
+      return;
+    }
     setBox({ x1: Math.min(start.x, end.x), y1: Math.min(start.y, end.y), x2: Math.max(start.x, end.x), y2: Math.max(start.y, end.y) }); draw();
   };
-  canvas.onpointercancel = canvas.onlostpointercapture = () => { if (drag) { drag = null; draw(); } };
+  canvas.onpointercancel = canvas.onlostpointercapture = event => {
+    if (drag?.id === event.pointerId) { drag = null; canvas.style.cursor = ''; draw(); }
+  };
   panel.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); cancel(); } });
   canvas.onkeydown = event => {
     event.stopPropagation();
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault(); deletePoint.click();
+    }
     if (event.key === 'Escape') { event.preventDefault(); cancel(); }
     if (event.key === 'Enter') { event.preventDefault(); input('x').focus(); }
   };
@@ -324,7 +394,7 @@ async function runObjectSelection(doc) {
       } catch (error) { cleanupError = error; accepted = false; }
     } else accepted = false;
     doc.removeEventListener('change', changed); doc.removeEventListener('preview', changed);
-    panel.close(); panel.remove(); canvas.remove();
+    panel.close(); panel.remove(); canvas.remove(); pins.remove();
   }
   if (cleanupError) throw cleanupError;
   return accepted || undefined;

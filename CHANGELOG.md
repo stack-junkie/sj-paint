@@ -2,7 +2,12 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.32.1] - 2026-12-30
+## [0.32.2] - 2026-12-30
+
+- Object select points stay small as you zoom. Drag a point to move it, or click it and press Delete to remove it.
+- Ctrl+mouse wheel keeps the same spot under the pointer while zooming in or out.
+
+## [0.32.1] - Included in 0.32.2
 
 - Ctrl+mouse wheel keeps the point under the pointer in place as you zoom in and out.
 
