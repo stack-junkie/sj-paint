@@ -199,8 +199,12 @@ const surfacesOf = layers => layers.flatMap(layer => SURFACES.map(key => layer[k
 const partsOf = (states, surface) => [...new Set(states.flatMap(state => surfacesOf(state.layers)).filter(held => held.canvas === surface))];
 const refersTo = (state, surface) => state.selection?.canvas === surface || state.layers.some(layer => SURFACES.some(key => layer[key] === surface));
 // History keeps each state as its differences from the state next to it. A surface is unchanged (`same`),
-// changed inside one rectangle (`data`), or kept whole (`canvas`) when all of it changed or there is none to compare.
-const surfaceBytes = surface => !surface || surface.same ? 0 : surface.data ? surface.data.data.length : surface.canvas.width * surface.canvas.height * 4;
+// changed in one rectangle (`data`) or several (`patches`), or kept whole (`canvas`).
+function surfaceBytes(surface) {
+  if (!surface || surface.same) return 0;
+  if (surface.patches) return surface.patches.reduce((sum, part) => sum + part.data.data.length, 0);
+  return surface.data ? surface.data.data.length : surface.canvas.width * surface.canvas.height * 4;
+}
 const packedBytes = state => state.layers.reduce((total, layer) => total + surfaceBytes(layer.canvas) + surfaceBytes(layer.mask), 0);
 /**
  * `differingRect` between the surfaces of a snapshot and the document's. `near` in a snapshot holds what is known about
@@ -221,6 +225,20 @@ function packSurface(canvas, other, differing, near) {
   if (!canvas) return null;
   if (!other || other.width !== canvas.width || other.height !== canvas.height) return { canvas };
   const rect = differing(canvas, other);
+  // For a winding stroke, most of its bounding box may never have been touched.
+  // Only the live canvas paired with these original tiles is known to match between them.
+  if (rect && canvas.canvas === other && canvas.disjoint && rect.width * rect.height >= 512 * 512) {
+    const boxes = canvas.areas.map(area => {
+      const x = Math.max(rect.x, area.x), y = Math.max(rect.y, area.y);
+      return { x, y, width: Math.min(rect.x + rect.width, area.x + area.width) - x,
+        height: Math.min(rect.y + rect.height, area.y + area.height) - y };
+    }).filter(box => box.width > 0 && box.height > 0);
+    const pixels = boxes.reduce((count, box) => count + box.width * box.height, 0);
+    if (pixels && pixels * 2 < rect.width * rect.height) {
+      const patches = boxes.map(({ x, y, width, height }) => ({ x, y, data: canvas.read(x, y, width, height) }));
+      return { rect, patches };
+    }
+  }
   if (rect?.width === canvas.width && rect.height === canvas.height) return { canvas: canvas.read ? wholeSurface(canvas) : canvas };
   if (!rect) return { same: true };
   const known = near.get(canvas);
@@ -975,12 +993,13 @@ export class PaintDocument extends EventTarget {
   /** Everything it takes to make the document the state a history entry holds, with `inverse` the entry that reverses the step. */
   _readSwap(entry) {
     const invert = (surface, live) => !live ? null
+      : surface?.patches ? { rect: surface.rect, patches: surface.patches.map(part => invert(part, live)) }
       : surface?.data ? { x: surface.x, y: surface.y, data: context(live).getImageData(surface.x, surface.y, surface.data.width, surface.data.height) }
       : surface?.same ? { same: true } : { canvas: live };
     const targets = new Map();
     const inverse = { ...this._current(), label: entry.label, revision: this._revision, layers: this.layers.map(layer => {
       const held = entry.layers.find(item => item.id === layer.id);
-      for (const key of SURFACES) if (held?.[key]?.data) targets.set(layer[key], this.selection?.canvas === layer[key] ? copy(layer[key]) : assertCanvasMemory(layer[key]));
+      for (const key of SURFACES) if (held?.[key]?.data || held?.[key]?.patches) targets.set(layer[key], this.selection?.canvas === layer[key] ? copy(layer[key]) : assertCanvasMemory(layer[key]));
       return { ...layer, canvas: invert(held?.canvas, layer.canvas), mask: invert(held?.mask, layer.mask) };
     }) };
     return { entry, inverse, targets };
@@ -990,10 +1009,11 @@ export class PaintDocument extends EventTarget {
     const resolve = (surface, layer, key) => {
       if (!surface) return null;
       if (surface.canvas) return surface.canvas;
-      if (surface.data) {
-        const { x, y, data } = surface;
+      if (surface.data || surface.patches) {
+        const rect = surface.rect ?? { x: surface.x, y: surface.y, width: surface.data.width, height: surface.data.height };
         layer[key] = targets.get(layer[key]);
-        context(this._writable(layer, key, { x, y, width: data.width, height: data.height })).putImageData(data, x, y);
+        const out = context(this._writable(layer, key, rect));
+        for (const { x, y, data } of surface.patches ?? [surface]) out.putImageData(data, x, y);
       }
       return layer[key];
     };
