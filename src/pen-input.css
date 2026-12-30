@@ -1,0 +1,9 @@
+.pen-settings { margin-block: 12px; }
+.pen-settings summary { cursor: pointer; font-weight: 600; }
+.pen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 16px; margin-block: 12px; }
+#dialog .pen-grid input[type=range] { height: 24px; padding: 0; }
+.pen-grid input[type=range], .pen-grid canvas { display: block; width: 100%; margin-block: 6px; }
+.pen-grid canvas { border: 1px solid var(--border); border-radius: 4px; cursor: crosshair; touch-action: none; }
+.pen-ends { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.pen-ends button { padding: 3px 8px; border: 1px solid var(--border); }
+.pen-brush { overflow-wrap: anywhere; }
