@@ -47,6 +47,11 @@ export async function verifyLargeView(page, check) {
     const ordinary = await screen();
     check('A picture of ordinary size has full size screen canvases', JSON.stringify(ordinary) === '{"canvas":[1152,648],"overlay":[1152,648]}', ordinary);
 
+    await page.evaluate(() => { paintApp.doc.newDocument(5000, 4000); paintApp.actions.fit(); });
+    await frames();
+    const fitted = await screen();
+    check('A fitted 20 MP picture keeps the display near screen resolution', fitted.canvas[0] * fitted.canvas[1] < 4e6, fitted);
+
     await page.evaluate(([width, height]) => {
       const { doc } = paintApp; doc.newDocument(width, height);
       const c = doc.activeLayer.canvas.getContext('2d'), tile = document.createElement('canvas'), t = tile.getContext('2d', { willReadFrequently: true }), image = t.createImageData(300, 150);
