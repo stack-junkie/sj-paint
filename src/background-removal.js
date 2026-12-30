@@ -1,3 +1,4 @@
+import { bindPreview } from './preview-navigation.js';
 import { memoryError } from './canvas-memory.js';
 import { maskedCanvas } from './engine.js';
 import { ensureAiReady, withAiUi } from './ai-setup.js';
@@ -28,7 +29,7 @@ async function runBackgroundRemoval(doc) {
   panel.setAttribute('aria-labelledby', 'background-removal-title');
   panel.innerHTML = '<form><h2 id="background-removal-title">Remove background</h2><p>Local preview for the active layer. Check fine lines and edges before applying.</p><p role="status">Preparing local preview…</p><div class="background-preview"></div><footer><button type="button">Cancel</button><button class="accent" type="submit" disabled>Apply</button></footer></form>';
   const status = panel.querySelector('[role="status"]'), apply = panel.querySelector('[type="submit"]');
-  let finish;
+  let finish, disposePreview;
   const decision = new Promise(resolve => { finish = resolve; });
   const cancelOwned = async () => {
     const result = await bridge.localAiCancel({ id });
@@ -85,10 +86,13 @@ async function runBackgroundRemoval(doc) {
       paint(context) { context.clearRect(0, 0, doc.width, doc.height); context.drawImage(masked, 0, 0); },
     } });
     preview.setAttribute('aria-label', 'Background removal preview');
-    panel.querySelector('.background-preview').append(preview);
+    const group = panel.querySelector('.background-preview');
+    group.append(preview);
+    disposePreview = bindPreview(group);
     status.textContent = 'Preview ready. Apply changes only this layer and can be undone.'; apply.disabled = false;
     if (await decision && !cancelled) doc.applyLayerMask(target, resultMask, matte);
   } finally {
+    disposePreview?.();
     doc.removeEventListener('change', changed); doc.removeEventListener('preview', changed);
     if (running) {
       // Keep this UI lease until native cleanup has acknowledged the cancellation.

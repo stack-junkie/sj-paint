@@ -2,12 +2,32 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.33.0] - Unreleased
+## [0.34.0] - Unreleased
 
 - Toggle SJ panes beside Layers. Collapse a pane in place and reopen it at its previous size. Dock positions, sizes and collapsed panes are remembered.
 - History shows numbered edits with Undo and Redo. Click a step or use the arrow keys to return to it.
 - Search Brushes and Filters, star brushes and commands in Favorites, and adjust the active tool in Brush settings or Tool options.
 - Pan and zoom from Navigator. Use Transform to position, resize, rotate or flip a selection.
+
+## [0.33.0] - 2026-12-30
+
+- Zoom and pan Before and After together in filters and Vectorize to SVG. Expand gives the previews more room and moves settings to the side on wide windows.
+- Zoom, pan and expand the previews in Edit brush, Crunch recorder, Remove background and generated images.
+- Double-click a layer name to rename it. Rapid clicks on the visibility eye only toggle visibility.
+- Object select pins stay small at every zoom. Drag a pin to move it, or select it and press Delete.
+- Ctrl+mouse wheel zoom keeps the same spot under the pointer.
+
+## [0.32.3] - Included in 0.33.0
+
+- Double-click a layer name to rename it. Rapid clicks on the visibility eye only toggle visibility.
+
+## [0.32.2] - Included in 0.33.0
+
+- Object select points stay small as you zoom. Drag a point to move it, or click it and press Delete to remove it.
+
+## [0.32.1] - Included in 0.33.0
+
+- Ctrl+mouse wheel keeps the point under the pointer in place as you zoom in and out.
 
 ## [0.32.0] - 2026-12-20
 
