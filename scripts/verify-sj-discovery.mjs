@@ -100,9 +100,13 @@ export async function verifySjDiscovery(page, check) {
     await seed(512);
     await open('blur');
     await page.locator('#fx-zoom').click();
-    check('actual pixel mode crops the original at native resolution', await page.evaluate(() =>
-      document.querySelector('#fx-zoom').textContent === 'Fit image' &&
-      document.querySelector('#fx-after').toDataURL() !== document.querySelector('#fx-before').toDataURL()));
+    const detail = await page.evaluate(() => {
+      const before = document.querySelector('#fx-before'), shown = before.getBoundingClientRect();
+      return { button: document.querySelector('#fx-zoom').textContent, width: before.width, height: before.height,
+        shownWidth: shown.width, shownHeight: shown.height, changed: document.querySelector('#fx-after').toDataURL() !== before.toDataURL() };
+    });
+    check('actual pixel mode crops the original at native resolution', detail.button === 'Fit image' && detail.changed &&
+      Math.abs(detail.width - detail.shownWidth) < .1 && Math.abs(detail.height - detail.shownHeight) < .1, detail);
     await cancel.click();
     await open('invert colors');
     await page.locator('#dialog input[data-for=amount]').fill('50');

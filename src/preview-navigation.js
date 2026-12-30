@@ -80,7 +80,8 @@ export function bindPreview(group, { width, height, crop, pick, hint } = {}) {
     centerX += x * (1 / zoom - 1 / target) / fitted;
     centerY += y * (1 / zoom - 1 / target) / fitted;
     zoom = target;
-    redraw();
+    cancelAnimationFrame(frame);
+    layout();
   }
   const reset = () => zoomTo(1);
   minus.onclick = () => zoomTo(zoom / 1.5);
