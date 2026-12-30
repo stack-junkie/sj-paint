@@ -427,12 +427,15 @@ try {
   check('migrated project reopens with original pixels', beforeReload === await pixels());
 
   for (const format of ['png', 'jpeg', 'bmp', 'webp', 'gif', 'tiff']) {
-    await fixture(`verification.${format}`, 'previous image fixture');
+    const base = `verification-${format}`;
+    await fixture(`${base}.${format}`, 'previous image fixture');
     await command('File', 'save-as');
     await page.locator('select[name="format"]').selectOption(format);
     await page.locator('#dialog button[type="submit"]').click();
     await page.getByRole('heading', { name: 'Save as flattened image?' }).waitFor(); await page.locator('#dialog button[type="submit"]').click();
     const size = await waitForFile();
+    // The file can reach disk before the editor has received its save result.
+    await waitTitle(base);
     check(`native ${format} export`, size > 50, size);
   }
   await capture({ path: fileURLToPath(new URL(`stack-junkie-paint-${version.platform}-runtime.png`, output)) });
