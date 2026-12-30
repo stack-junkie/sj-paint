@@ -1,3 +1,4 @@
+import { bindPreview } from './preview-navigation.js';
 import { errorMessage } from './canvas-memory.js';
 import { renderEffect, BAND_PIXELS } from './effect-render.js';
 import { createCanvas } from './engine.js';
@@ -16,11 +17,11 @@ function control(p, esc) {
   return `<label>${label}<span class="fx-slider"><input type="range" name="${p.name}" ${attrs}><input type="number" data-for="${p.name}" ${attrs} required aria-label="${esc(p.label)} value"></span></label>`;
 }
 
-function scaledMask(mask, w, h, pw, ph) {
-  if (!mask || (w === pw && h === ph)) return mask;
+function scaledMask(mask, stride, { x: left, y: top, w, h }, pw, ph) {
+  if (!mask || (w === pw && h === ph && mask.length === w * h)) return mask;
   const small = new Uint8Array(pw * ph);
   for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++)
-    small[y*pw+x] = mask[Math.floor((y+.5)*h/ph)*w + Math.floor((x+.5)*w/pw)];
+    small[y*pw+x] = mask[(top + Math.floor((y+.5)*h/ph))*stride + left + Math.floor((x+.5)*w/pw)];
   return small;
 }
 
@@ -31,9 +32,10 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   const target = doc.captureEditTarget();
   const canvas = target.selectionCanvas ?? target.canvas;
   const { width, height } = canvas;
-  const scale = Math.min(1, 300 / width, 220 / height);
+  const previewScale = (w, h) => Math.min(1, 576 / w, 448 / h);
+  let scale = previewScale(width, height);
   const pw = Math.max(1, Math.round(width * scale)), ph = Math.max(1, Math.round(height * scale));
-  let mask = scaledMask(target.mask, width, height, pw, ph);
+  let mask = scaledMask(target.mask, width, { x: 0, y: 0, w: width, h: height }, pw, ph);
   const lockAlpha = !fx.newLayer && target.layer.lockAlpha;
   const hasStrength = fx.params.some(p => p.min === 0 && p.max === 100 && /^(Amount|Strength|Opacity)/.test(p.label));
   const params = hasStrength || fx.newLayer ? fx.params : [...fx.params, blend];
@@ -89,75 +91,43 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
     }));
   }
   let frame, worker, busy = false;
-  let detail = false;
   const sample = field('from') ?? field('background');
   const center = field('cx') && field('cy');
-  const local = ['blur','motion-blur','pixelate','outline','shadow','edges','emboss','coloring-book','noise','line-art'].includes(fx.id)
-    || ['Texture','Retouch','Artistic'].includes(fx.group);
-  const zoomable = local && scale < 1;
-  if (center || sample || zoomable) {
-    const tools = document.createElement('div');
-    tools.className = 'fx-preview-tools';
-    const hint = document.createElement('span');
-    tools.append(hint);
-    form.querySelector('.fx-preview').after(tools);
-    before.canvas.style.cursor = 'crosshair';
-    function position(event) {
-      const rect = before.canvas.getBoundingClientRect();
-      const coord = (p, len) => Math.min(1, Math.max(0, (p - 1) / Math.max(1, len - 2)));
-      return [coord(event.clientX - rect.left, rect.width), coord(event.clientY - rect.top, rect.height)];
+  const local = ['blur','motion-blur','pixelate','outline','shadow','edges','emboss','coloring-book','noise','line-art','brightness'].includes(fx.id)
+    || ['Texture','Retouch','Artistic'].includes(fx.group)
+    || (['Color','Tone'].includes(fx.group) && !['auto-levels','equalize','reduce-colors'].includes(fx.id));
+  function crop(region, displayScale) {
+    const { x, y, w, h } = region;
+    scale = displayScale >= 1 && w * h <= 1024 * 1024 ? 1 : previewScale(w, h);
+    const sw = Math.max(1, Math.round(w * scale)), sh = Math.max(1, Math.round(h * scale));
+    for (const surface of [before.canvas, after.canvas]) {
+      if (surface.width !== sw) surface.width = sw;
+      if (surface.height !== sh) surface.height = sh;
     }
-    if (center || sample) {
-      hint.textContent = sample ? 'Click Before to sample a color.' : 'Click Before to set the center.';
-      before.canvas.onclick = event => {
-        if (busy) return;
-        const [u,v] = position(event);
-        if (center) restore({ ...read(), cx: Math.round(u * 100), cy: Math.round(v * 100) });
-        else {
-          const pixel = canvas.getContext('2d').getImageData(Math.floor(u*(width-1)+.5), Math.floor(v*(height-1)+.5), 1, 1).data;
-          if (!pixel[3]) { status.textContent = 'Choose a pixel with paint.'; return; }
-          status.textContent = '';
-          sample.value = '#' + Array.from(pixel.slice(0,3), x => x.toString(16).padStart(2,'0')).join('');
-          draw();
-        }
-      };
-    } else {
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.id = 'fx-zoom';
-      tools.prepend(toggle);
-      function zoom(u = .5, v = .5) {
-        if (busy) return;
-        detail = !detail;
-        const w = detail ? pw : width, h = detail ? ph : height;
-        const x = Math.max(0, Math.min(width - w, Math.round(u * width - w / 2)));
-        const y = Math.max(0, Math.min(height - h, Math.round(v * height - h / 2)));
-        before.clearRect(0,0,pw,ph);
-        before.drawImage(canvas,x,y,w,h,0,0,pw,ph);
-        base = before.getImageData(0,0,pw,ph);
-        if (target.mask && detail) {
-          mask = new Uint8Array(w*h);
-          for (let row=0;row<h;row++) {
-            const start = (row+y)*width+x;
-            mask.set(target.mask.subarray(start, start+w), row*w);
-          }
-        } else mask = scaledMask(target.mask, width, height, pw, ph);
-        updateHint();
-        draw();
-      }
-      function updateHint() {
-        toggle.textContent = detail ? 'Fit image' : 'Actual pixels';
-        hint.textContent = detail ? 'Detail preview. Edges of the crop may differ.' : 'Click Before to inspect a detail.';
-        before.canvas.style.cursor = detail ? 'zoom-out' : 'zoom-in';
-      }
-      updateHint();
-      toggle.onclick = () => zoom();
-      before.canvas.onclick = event => zoom(...position(event));
-    }
+    before.clearRect(0, 0, sw, sh);
+    if (fx.newLayer) before.imageSmoothingQuality = 'high';
+    before.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
+    base = before.getImageData(0, 0, sw, sh);
+    mask = scaledMask(target.mask, width, region, sw, sh);
+    draw();
   }
+  function pick(u, v) {
+    if (busy) return;
+    if (center) return restore({ ...read(), cx: Math.round(u * 100), cy: Math.round(v * 100) });
+    const pixel = canvas.getContext('2d').getImageData(Math.floor(u*width), Math.floor(v*height), 1, 1).data;
+    if (!pixel[3]) { status.textContent = 'Choose a pixel with paint.'; return; }
+    status.textContent = '';
+    sample.value = '#' + Array.from(pixel.slice(0,3), x => x.toString(16).padStart(2,'0')).join('');
+    draw();
+  }
+  const disposePreview = bindPreview(form.querySelector('.fx-preview'), {
+    width, height, crop: local && !center && scale < 1 ? crop : null,
+    pick: center || sample ? pick : null,
+    hint: sample ? 'Click Before to sample a color. Drag to pan.' : center ? 'Click Before to set the center. Drag to pan.' : undefined
+  });
   function draw() {
     const values = read();
-    const image = renderEffect(fx, base, { values, mix: values.effectMix ?? 100, mask, lockAlpha }, detail ? 1 : scale);
+    const image = renderEffect(fx, base, { values, mix: values.effectMix ?? 100, mask, lockAlpha }, scale);
     after.putImageData(image, 0, 0);
   }
   function queue() {
@@ -251,5 +221,5 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
   const first = form.querySelector('.fx-controls input, .fx-controls select');
   first?.focus({preventScroll:true});
   try { draw(); await pending; }
-  finally { cancelAnimationFrame(frame); worker?.terminate(); }
+  finally { disposePreview(); cancelAnimationFrame(frame); worker?.terminate(); }
 }
