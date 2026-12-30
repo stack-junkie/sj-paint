@@ -221,10 +221,13 @@ function matchPixels(pixels, x, y, tolerance, allowed) {
     lowOdd = bound(8, -1) | bound(24, -1) << 16; highOdd = bound(8, 1) | bound(24, 1) << 16 | GUARD;
   };
   pixels.read(y, 1, look);
+  let onlyClear = clear;
   const fits = word => {
     if (clear && word >>> 24 === 0) return 1;
     const even = word & PAIR, odd = word >>> 8 & PAIR, kept = ((even | GUARD) - low) & (high - even) & ((odd | GUARD) - lowOdd) & (highOdd - odd);
-    return kept >>> 8 & kept >>> 24 & 1;
+    const match = kept >>> 8 & kept >>> 24 & 1;
+    if (match) onlyClear = false;
+    return match;
   };
   const match = (words, row, rows) => {
     for (let at = 0, to = row * stride, line = 0; line < rows; line++) {
@@ -242,7 +245,7 @@ function matchPixels(pixels, x, y, tolerance, allowed) {
       }
     }
   };
-  return { alike, ready(row) {
+  return { alike, get onlyClear() { return onlyClear; }, ready(row) {
     const band = row / BAND | 0;
     if (done[band]) return false;
     done[band] = 1;
@@ -309,10 +312,10 @@ export function* flood(open, x, y, ready = () => false) {
  * other pixels of that color.
  */
 export function* findRegion(pixels, x, y, { tolerance = 0, contiguous = true, allowed = null } = {}) {
-  const { alike, ready } = matchPixels(pixels, x, y, tolerance, allowed);
-  if (contiguous) return { ...yield* flood(alike, x, y, ready), alike, ready };
+  const matches = matchPixels(pixels, x, y, tolerance, allowed), { alike, ready } = matches;
+  if (contiguous) return { ...yield* flood(alike, x, y, ready), onlyClear: matches.onlyClear, alike, ready };
   for (let row = 0; row < alike.height; row += BAND) { ready(row); yield; }
-  return { region: alike, bounds: alike.bounds(), alike, ready };
+  return { region: alike, bounds: alike.bounds(), onlyClear: matches.onlyClear, alike, ready };
 }
 /**
  * Mark the pixels of RGBA `data` that match the pixel at (x, y) within `tolerance` per channel.

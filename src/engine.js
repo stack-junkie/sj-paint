@@ -1047,7 +1047,7 @@ export class PaintDocument extends EventTarget {
   /** The pixels of `composite` for a search: the active layer's own canvas where that holds the same ones, and otherwise a band of rows drawn when it is read. */
   searchPixels({ onlyActive = false } = {}) {
     const layer = this.activeLayer, { width, height, selection } = this;
-    if (onlyActive && !selection && this.layerShown(layer) && this.layerOpacity(layer) === 1 && !layer.mask) return canvasPixels(layer.canvas, context(layer.canvas));
+    if (onlyActive && !selection && this.layerShown(layer) && this.layerOpacity(layer) === 1 && !layer.mask) return { ...canvasPixels(layer.canvas, context(layer.canvas)), rawLayer: true };
     if (selection && !onWholePixels(selection.transform)) {
       // The smoothed edge of a turned selection depends on where the canvas ends.
       const whole = this.composite({ onlyActive });
@@ -1353,7 +1353,12 @@ export class PaintDocument extends EventTarget {
         this._rememberSettled(rest, this.selection, target.canvas, { twin: whole });
       }
       else {
-        const { canvas, old } = this._write(target, 'canvas', whole ? whole.areas.reduce(union) : selectionReach(this.selection, this));
+        const area = whole ? whole.areas.reduce(union) : selectionReach(this.selection, this);
+        // Select All lifts the original canvas itself. Its untouched remainder is blank.
+        // A big transform needs a fresh surface but copying that blank layer buys nothing.
+        const empty = !whole && area.width * area.height * 2 > rest.width * rest.height &&
+          this._selectionSession?.settled.some(entry => entry.rest === rest && entry.divided && entry.canvas === entry.whole);
+        const { canvas, old } = this._write(target, 'canvas', area, { keep: !empty });
         if (whole) {
           whole.cover(context(canvas));
           // The surface has its old pixels again. The states that have those apart keep them: a failure can still change the surface back.
@@ -2186,13 +2191,14 @@ export class PaintDocument extends EventTarget {
     const combine = mode !== 'replace' && Boolean(this.selection);
     if (mode === 'subtract' && !combine) return false;
     if (!combine && this._transaction) this.commit();
-    let { region, bounds } = yield* findRegion(this.searchPixels({ onlyActive: !sampleAll }), x, y, { tolerance, contiguous });
+    const pixels = this.searchPixels({ onlyActive: !sampleAll });
+    let { region, bounds, onlyClear } = yield* findRegion(pixels, x, y, { tolerance, contiguous });
     if (combine) {
       const own = this._selectedRegion().copy();
       region = mode === 'add' ? own.add(region) : own.subtract(region);
       bounds = region.bounds();
     }
-    yield* this._liftSteps(region, bounds, { outlined: true }, lift => {
+    yield* this._liftSteps(region, bounds, { outlined: true, clear: !combine && pixels.rawLayer && onlyClear }, lift => {
       if (combine) this._edit(mode === 'add' ? 'Add to selection' : 'Subtract from selection', lift, { selection: true });
       else this._startSelection('Magic wand', lift);
     });
@@ -2209,20 +2215,22 @@ export class PaintDocument extends EventTarget {
    * Steps that make the pixels of a region the floating selection, in place of the one there is. `area` holds the region, and is null when
    * that is empty. Both pictures are made ahead. The last step calls `edit` with the function that changes the document.
    */
-  *_liftSteps(region, area, { outlined = false }, edit) {
+  *_liftSteps(region, area, { outlined = false, clear = false }, edit) {
     if (!area) { edit(() => this._stampSelection()); return; }
     this.assertSelectionSize(area.width, area.height);
-    const { width, height } = this, canvas = createCanvas(area.width, area.height), rest = createCanvas(width, height);
-    yield* divide(context(this._stampedLayer()), context(canvas), context(rest), region, area);
+    // A transparent region on the actual layer already has an empty selection canvas
+    // and leaves the source untouched. A composite or a masked layer can hide paint.
+    const { width, height } = this, canvas = createCanvas(area.width, area.height), rest = clear ? null : createCanvas(width, height);
+    if (rest) yield* divide(context(this._stampedLayer()), context(canvas), context(rest), region, area);
     const mask = yield* region.moved(area.width, area.height, -area.x, -area.y).bytes();
     edit(() => {
       this._stampSelection();
       const layer = this.activeLayer, whole = layer.canvas;
       // The layer may look again as it did before the selection, and then its pixels from back then say so.
       const twin = [...this._selectionSession?.before.near ?? []].find(([, { to, rect, exact }]) => to === whole && exact && !rect)?.[0];
-      this._replaceSurface(layer, rest, area);
+      if (rest) this._replaceSurface(layer, rest, area);
       this.selection = makeSelection({ canvas, mask, layerId: layer.id, transform: translation(area.x, area.y), outlined });
-      if (layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole, { twin, divided: true });
+      if (clear || layer.canvas !== whole) this._rememberSettled(layer.canvas, this.selection, whole, { twin, divided: true });
     });
   }
   deselect() { this.commitSelection(); }

@@ -1,5 +1,5 @@
 import { createDisplayCanvas } from './engine.js';
-import { isLarge } from './stroke-surfaces.js';
+import { useWindowedSurface } from './stroke-surfaces.js';
 import { unionBox } from './math.js';
 import { exactPen, loosePen } from './mark-pen.js';
 
@@ -64,7 +64,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
   }
 
   // The screen canvases hold the whole picture, or only the part near the screen of a large one.
-  const whole = () => !isLarge(doc);
+  const whole = () => !useWindowedSurface(doc);
   /** How far the left side of a part is from the left side of the stage, in canvas pixels. */
   const leftOf = ({ x, width, scale }) => mirrored ? canvasWidth(scale) - x - width : x;
   const canvasWidth = scale => Math.max(1, Math.round(doc.width * scale));

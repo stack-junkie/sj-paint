@@ -82,6 +82,20 @@ export async function verifyFillSpeed(page, check) {
     }
     // The document's magic wand, fill and invert selection against the same steps made with the old functions.
     const d = paintApp.doc, scratch = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); };
+    // A transparent hit may reuse the layer, but it must still make an editable selection.
+    d.newDocument(65, 9);
+    const layer = d.activeLayer.canvas, ink = layer.getContext('2d');
+    ink.clearRect(0, 0, 65, 9); ink.fillRect(32, 0, 1, 9);
+    d.markSaved();
+    d.selectByColor(0, 0);
+    if (d.activeLayer.canvas !== layer || d.selection.canvas.width !== 32 || d.dirty) fail('clear wand', 'source copied or changed');
+    d.invertSelection();
+    if (!d.selection.canvas.getContext('2d').getImageData(32, 0, 1, 1).data[3]) fail('clear wand', 'invert lost paint');
+    d.commitSelection();
+    if (d.dirty || !d.activeLayer.canvas.getContext('2d').getImageData(32, 0, 1, 1).data[3]) fail('clear wand', 'deselect lost paint');
+    d.selectByColor(0, 0, { tolerance: 255 });
+    if (!d.selection.canvas.getContext('2d').getImageData(32, 0, 1, 1).data[3]) fail('clear wand', 'tolerance lost paint');
+    d.commitSelection();
     for (let round = 0; round < 90; round++) {
       const w = pick([3, 6, 9, 16, 25, 40, 64, 77]), h = pick([2, 5, 8, 17, 30, 45]), kind = kinds[round % kinds.length], data = pixels(w, h, kind);
       d.newDocument(w, h);

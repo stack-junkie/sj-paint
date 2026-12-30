@@ -1,5 +1,6 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
+import { readPen, configurePen, penMarkup, penPressure } from './pen-input.js';
 import { bindPreview } from './preview-navigation.js';
 import { createBrushPreviews } from './brush-previews.js';
 import { BRUSH_FAMILIES, brushKind } from './brush-types.js';
@@ -462,7 +463,12 @@ const point=e=>documentView.point(e);
 /** A step or a place to the right on the screen as it is in the picture, for what only needs the direction. */
 const inPicture=x=>documentView.mirrored?-x:x;
 function box(a,b){return {x:Math.floor(Math.min(a[0],b[0])),y:Math.floor(Math.min(a[1],b[1])),width:Math.max(1,Math.round(Math.abs(b[0]-a[0]))),height:Math.max(1,Math.round(Math.abs(b[1]-a[1])))};}
-function pressure(e){return e.pointerType==='pen'?e.pressure:.5;}
+const pen = readPen();
+function pressure(e){
+  if (e.pointerType !== 'pen') return .5;
+  if (state.tool !== 'sj-brush') return e.pressure;
+  return penPressure(e, pen.response, pen.tilt.get(state.sjBrush));
+}
 function releasePointer(){const pointerId=activePointerId;activePointerId=null;if(pointerId!==null&&overlay.hasPointerCapture(pointerId))overlay.releasePointerCapture(pointerId);}
 // The tools whose strokes say where they paint. A gradient covers the whole layer.
 const reportsPaint=tool=>['pencil','eraser','pixel-pen','sj-brush'].includes(tool)||BRUSHES.some(b=>b.id===tool);
@@ -1293,8 +1299,9 @@ const actions={
     }
     return pending;
   },
-  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}<label class="settings-check"><input type="checkbox" name="panels-button" ${panelsView.button()?'checked':''}>Show a button to bring the panels back while they are hidden</label>${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for newer versions automatically</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
+  settings:async()=>{const storeUpdates=await window.paintDesktop?.updateManagedByStore?.();const pending=dialog('Settings',`<label>App theme<select name="theme"><option value="system" ${state.theme==='system'?'selected':''}>System</option><option value="dark" ${state.theme==='dark'?'selected':''}>Dark</option><option value="light" ${state.theme==='light'?'selected':''}>Light</option></select></label>${preferencesMarkup}${penMarkup}<label class="settings-check"><input type="checkbox" name="panels-button" ${panelsView.button()?'checked':''}>Show a button to bring the panels back while they are hidden</label>${recoveryOptions()}<p>${PROJECT.productName} (${PROJECT.shortName})<br>Version ${VERSION}</p><p class="hint">An independent editor for Windows and Linux, built toward Microsoft Paint parity before adding its own features. Projects use .${PROJECT.extension}; older .linuxpaint projects remain readable. Paint .paint projects support full-canvas visible layers; unsupported variants are rejected. Cloud AI services are not connected.</p>${storeUpdates?'<p class="hint" id="update-store-note">The store updates this app.</p>':window.paintDesktop?.checkForUpdate?`<label class="settings-check"><input type="checkbox" name="updates" ${updateCheckOn()?'checked':''}>Check for newer versions automatically</label><div class="settings-update"><button type="button" id="update-check-now">Check now</button><span id="update-check-result" role="status"></span><button type="button" id="update-get" class="accent" hidden>Download</button></div>`:''}`);
     if(recovery)$('#review-recovery').onclick=()=>{ $('#dialog-cancel').click(); void recoveryDialog(); };
+    const savePen=configurePen($('#dialog form'),pen,currentSjBrush());
     const savePreferences=preferences.configure($('#dialog form'));
     const now=$('#update-check-now');
     if(now){
@@ -1316,6 +1323,7 @@ const actions={
     const v=await pending;if(v&&!storeUpdates&&window.paintDesktop?.checkForUpdate){if('updates' in v)localStorage.removeItem('sj-update-check');else{localStorage.setItem('sj-update-check','off');if(!downloadingUpdate)$('#update-notice').hidden=true;}}
     if(v&&!storeUpdates)scheduleUpdateChecks();
     savePreferences(v);
+    if(v&&!savePen())toast('Pen settings will last until SJ Paint closes.');
     if(v){const on='panels-button' in v;if(on!==panelsView.button()){panelsView.setButton(on);if(!savePanelsButton(on))toast('Could not save the setting. It lasts until SJ Paint closes.');}}
     if(v&&recovery)recovery.setEnabled('recovery' in v);
     if(v&&['system','dark','light'].includes(v.theme)){state.theme=v.theme;applyTheme();if(v.theme==='system')localStorage.removeItem('paint-theme');else localStorage.setItem('paint-theme',v.theme);}},

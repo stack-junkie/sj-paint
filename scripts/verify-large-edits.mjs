@@ -196,6 +196,25 @@ export async function verifyLargeEdits(page, check) {
     d.selectRect(10, 10, 40, 30); count('invert selection', () => d.invertSelection()); count('invert back', () => d.invertSelection()); count('put down', () => d.deselect());
     return found;
   });
+  const drop = await page.evaluate(async () => {
+    const { PaintDocument } = await import('/src/engine.js');
+    const d = new PaintDocument(80, 60);
+    d.fill(0, 0, '#d01010');
+    d.selectAll();
+    const blank = d.activeLayer.canvas, proto = CanvasRenderingContext2D.prototype, { drawImage } = proto;
+    d.beginSelectionTransform({ kind: 'move' }, [40, 30]);
+    d.updateSelectionTransform([44, 30]); d.commit();
+    let copied = false;
+    proto.drawImage = function (source, ...args) {
+      if (source === blank) copied = true;
+      return drawImage.call(this, source, ...args);
+    };
+    try { d.commitSelection(); } finally { proto.drawImage = drawImage; }
+    const alpha = () => d.activeLayer.canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3];
+    const moved = alpha(); d.undo(); const undone = alpha(); d.redo();
+    return { copied, moved, undone, redone: alpha() };
+  });
+  check('Dropping a whole lifted layer skips the blank copy and keeps undo and redo', !drop.copied && !drop.moved && drop.undone === 255 && !drop.redone, drop);
   const writes = ['fill', 'select all', 'invert selection', 'invert back', 'put down'];
   check('an edit on one of several layers neither copies nor reads the others', Object.values(work).every(item => item.touched === 0), work);
   check('an edit copies at most the one layer it writes to', Object.entries(work).every(([name, item]) => item.copies <= (writes.includes(name) ? 1 : 0)), work);

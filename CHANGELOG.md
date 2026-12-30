@@ -2,7 +2,18 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.34.0] - Unreleased
+## [0.34.1] - 2026-12-30
+
+- Toggle SJ panes beside Layers. Collapse a pane in place and reopen it at its previous size. Dock positions, sizes and collapsed panes are remembered.
+- History shows numbered edits with Undo and Redo. Click a step or use the arrow keys to return to it.
+- Search Brushes and Filters, star brushes and commands in Favorites, and adjust the active tool in Brush settings or Tool options.
+- Pan and zoom from Navigator. Use Transform to position, resize, rotate or flip a selection.
+- Adjust SJ brush pressure and tilt in Settings. Try a stroke in the test pad without marking the drawing.
+- Keep the visible part of the picture and stroke tiles in memory on images over 16 megapixels to reduce the delay before the first mark.
+- Skip blank layer copies when moving an entire layer or selecting transparent pixels with the Magic wand.
+- Pull requests can run the drawing checks affected by their changes. Main and manual builds still run the complete suite.
+
+## [0.34.0] - Included in 0.34.1
 
 - Toggle SJ panes beside Layers. Collapse a pane in place and reopen it at its previous size. Dock positions, sizes and collapsed panes are remembered.
 - History shows numbered edits with Undo and Redo. Click a step or use the arrow keys to return to it.
