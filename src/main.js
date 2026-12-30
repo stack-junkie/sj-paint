@@ -784,7 +784,7 @@ function commitText(){
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
 function applyTypedZoom(input){const percent=Number(input.value.replace('%','').trim());if(input.value.trim()&&Number.isFinite(percent)&&percent>0)setZoom(percent/100);input.value=zoomLabel();}
-function setZoom(value){$('#brush-preview').hidden=true;canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
+function setZoom(value,pointer){$('#brush-preview').hidden=true;canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));documentView.zoomAt(pointer);$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
 function fit(){
   // Scrollbars from the previous zoom must not reduce the next Fit result.
   // The viewport owns its responsive padding; measure its full content box.
@@ -793,7 +793,7 @@ function fit(){
   const height=viewport.offsetHeight-px('borderTopWidth')-px('borderBottomWidth')-px('paddingTop')-px('paddingBottom');
   setZoom(Math.min(1,width/doc.width,height/doc.height));
 }
-viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setZoom(state.zoom*(e.deltaY>0?.9:1.1));}},{passive:false});
+viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();if(e.deltaY)setZoom(state.zoom*(e.deltaY>0?.9:1.1),e);}},{passive:false});
 // A press on the workspace beside the canvas settles pending work. With nothing
 // pending, drag tools start there so a stroke can begin just outside the canvas edge.
 const startsOutsideCanvas=()=>state.tool!=='polygon'&&(roundBrush()||SHAPES.includes(state.tool)||['eraser','select','lasso',...OUTLINE_TOOLS].includes(state.tool));

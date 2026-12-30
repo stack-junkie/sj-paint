@@ -2,6 +2,10 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.32.1] - 2026-12-30
+
+- Ctrl+mouse wheel keeps the point under the pointer in place as you zoom in and out.
+
 ## [0.32.0] - 2026-12-20
 
 New SJ Paint tools:
