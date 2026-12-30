@@ -2,12 +2,17 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.32.2] - 2026-12-30
+## [0.32.3] - 2026-12-30
+
+- Double-click a layer name to rename it. Rapid clicks on the visibility eye only toggle visibility.
+- Object select points stay small at every zoom. Drag them to move them, or select one and press Delete.
+- Ctrl+mouse wheel zoom keeps the same spot under the pointer.
+
+## [0.32.2] - Included in 0.32.3
 
 - Object select points stay small as you zoom. Drag a point to move it, or click it and press Delete to remove it.
-- Ctrl+mouse wheel keeps the same spot under the pointer while zooming in or out.
 
-## [0.32.1] - Included in 0.32.2
+## [0.32.1] - Included in 0.32.3
 
 - Ctrl+mouse wheel keeps the point under the pointer in place as you zoom in and out.
 

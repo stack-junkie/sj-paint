@@ -53,6 +53,23 @@ export async function verifySjLayerDrag(page, check) {
     const tag = await page.evaluate(() => getComputedStyle(document.querySelector('#layer-list .layer.active .layer-select span'), '::after').content);
     check('Escape cancels a drag, and dropping right under a group header puts the layer in that group', escaped === 'B,C,D,A' && grouped === 'C*,B*,D,A', { escaped, grouped });
     check('the active layer row carries a visible tag', /Painting here/.test(tag), tag);
+    const row = page.locator('#layer-list .layer.active'), eye = row.locator('.layer-eye');
+    const rename = page.getByRole('dialog', { name: 'Rename layer', exact: true });
+    await eye.dblclick(); await frame();
+    check('Double-clicking visibility toggles twice without renaming', await eye.getAttribute('aria-pressed') === 'true' && !await rename.isVisible());
+    await row.locator('canvas').dblclick(); await frame();
+    check('Double-clicking a layer thumbnail does not rename it', !await rename.isVisible());
+    const label = row.locator('.layer-select span');
+    const bounds = await label.boundingBox();
+    await page.mouse.dblclick(bounds.x + 8, bounds.y + bounds.height - 6); await frame();
+    check('Double-clicking Painting here does not rename the layer', !await rename.isVisible());
+    const name = page.locator('#layer-list .layer:not(.active) .layer-name').first();
+    const text = await name.textContent(), at = await name.boundingBox();
+    await page.mouse.click(at.x + 3, at.y + at.height / 2); await frame();
+    check('A single click on a layer name selects it without renaming', !await rename.isVisible() && await row.locator('.layer-name').textContent() === text);
+    await page.mouse.dblclick(at.x + 3, at.y + at.height / 2); await frame();
+    check('Double-clicking the name opens Rename for that layer', await rename.isVisible() && await rename.locator('[name="name"]').inputValue() === text);
+    await page.keyboard.press('Escape'); await frame();
   } finally {
     await page.mouse.up();
     await page.setViewportSize(viewport);
