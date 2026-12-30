@@ -148,6 +148,44 @@ export function randomEdits(PaintDocument, seed, steps) {
 }
 
 export async function verifyLargeEdits(page, check) {
+  const separated = await page.evaluate(async () => {
+    const { PaintDocument } = await import('/src/engine.js');
+    const results = [];
+    for (const mask of [false, true]) {
+      const d = new PaintDocument(1536, 1024);
+      d.newDocument(1536, 1024);
+      if (mask) { d.addLayerMask(d.activeLayerId, { hide: true }); d.maskEditing = true; }
+      d.markSaved();
+      const image = () => d.paintCanvas.toDataURL(), before = image();
+      const bytes = () => d._retainedSnapshotBytes().history;
+      const initial = bytes(), old = d.beginStroke('Distant marks'), ctx = d.paintCanvas.getContext('2d');
+      for (const [x, y] of [[0, 0], [1020, 200], [1528, 1016]]) {
+        old.keep({ left: x, top: y, right: x + 8, bottom: y + 8 });
+        if (mask) ctx.clearRect(x, y, 8, 8);
+        else { ctx.fillStyle = '#ed407880'; ctx.fillRect(x, y, 8, 8); }
+      }
+      d.commit();
+      const painted = image(), added = bytes() - initial;
+      // Simulate failure after earlier parts of the inverse were read.
+      const read = ctx.getImageData;
+      let failed = false;
+      ctx.getImageData = function (x, ...rest) {
+        if (x === 1024) throw new Error('Read interrupted');
+        return read.call(this, x, ...rest);
+      };
+      try { d.undo(); } catch (e) { failed = e.message === 'Read interrupted'; }
+      finally { delete ctx.getImageData; }
+      const preserved = failed && image() === painted && d.dirty && bytes() - initial === added;
+      d.undo();
+      const undone = image() === before && !d.dirty, inverse = bytes() - initial;
+      d.redo();
+      results.push({ mask, preserved, changed: painted !== before, added, inverse, undone, redone: image() === painted && d.dirty });
+    }
+    return results;
+  });
+  check('Distant marks retain only touched tiles for undo and redo on layers and masks',
+    separated.every(r => r.changed && r.undone && r.redone && r.preserved && r.added === 3 * 8 * 8 * 4 && r.inverse === r.added), separated);
+
   // The same engine with room for almost no history, so an edit larger than all of it stays small.
   const limited = url => url.pathname.endsWith('/src/engine.js') && url.searchParams.has('tiny-history');
   await page.route(limited, async route => {

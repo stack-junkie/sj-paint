@@ -205,7 +205,7 @@ export function createKeptPixels(canvas, { still = false, display = false } = {}
     try { checkSurfaces([surface]); return surface.context.getImageData(0, 0, across, down); } finally { freeSurface(surface); }
   }
   return {
-    canvas, width, height, cover, picture, put: tiles.put,
+    canvas, width, height, cover, picture, put: tiles.put, disjoint: true,
     /** Save a box of the canvas before something writes to it. */
     keep(box) { tiles.each(box, true, (tile, x, y, across, down) => { tile.written = unionBox(tile.written, { left: x, top: y, right: x + across, bottom: y + down }); }); },
     /** The areas that were announced to keep(), as { x, y, width, height } with no pixel in common. */
