@@ -149,8 +149,33 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
     return { scale, left, sum: from + to };
   }
 
+  function sizeStage() {
+    Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
+  }
+
   return {
     across,
+    /** Keep the point under the wheel pointer in place, even across several steps before the next draw. */
+    zoomAt(pointer) {
+      const before = pointer && stage.getBoundingClientRect();
+      stage.style.margin = '';
+      if (!before?.width || !before.height) return;
+      sizeStage();
+      const view = viewport.getBoundingClientRect(), css = getComputedStyle(viewport), density = screenDensity();
+      // Scroll by whole screen pixels. Margins take up the rest, including space on axes that fit.
+      function axis(offset, space) {
+        const scroll = Math.ceil(Math.max(0, -offset) * density) / density;
+        return { start: offset + scroll, end: Math.max(0, space - offset), scroll };
+      }
+      const after = stage.getBoundingClientRect();
+      const x = pointer.clientX - (pointer.clientX - before.left) * after.width / before.width;
+      const y = pointer.clientY - (pointer.clientY - before.top) * after.height / before.height;
+      const left = parseFloat(css.paddingLeft), top = parseFloat(css.paddingTop);
+      const horizontal = axis(x - view.left - viewport.clientLeft - left, viewport.clientWidth - left - parseFloat(css.paddingRight) - after.width);
+      const vertical = axis(y - view.top - viewport.clientTop - top, viewport.clientHeight - top - parseFloat(css.paddingBottom) - after.height);
+      stage.style.margin = `${vertical.start}px ${horizontal.end}px ${vertical.end}px ${horizontal.start}px`;
+      viewport.scrollTo(horizontal.scroll, vertical.scroll);
+    },
     /** True when the view shows the picture turned over left to right. A new view does not. */
     get mirrored() { return mirrored; },
     /** Turn the view over. What is in the middle of the visible area stays there. Call place() and draw() after it. */
@@ -182,7 +207,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
      * the screen. Returns what must be drawn again because of that or of a scroll during a drag: 'all', only the 'marks', or null.
      */
     place() {
-      Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
+      sizeStage();
       const density = screenDensity();
       const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose(1, density);
       fine = zoom() * density > 1;

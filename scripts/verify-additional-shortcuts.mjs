@@ -62,6 +62,32 @@ export async function verifyAdditionalShortcuts(page, check) {
       check(`${shortcut} restores its view control on a second press`, JSON.stringify(await capture()) === JSON.stringify(before));
     }
 
+    const stage = page.locator('#stage');
+    async function wheelZoom(label, x, y, steps) {
+      const start = await stage.boundingBox();
+      await page.mouse.move(x, y);
+      await page.keyboard.down('Control');
+      try {
+        let previous = start.width;
+        for (const delta of steps) {
+          await page.mouse.wheel(0, delta);
+          await page.waitForFunction(width => document.querySelector('#stage').getBoundingClientRect().width !== width, previous);
+          await frame();
+          const after = await stage.boundingBox();
+          const dx = after.x + (x - start.x) * after.width / start.width - x;
+          const dy = after.y + (y - start.y) * after.height / start.height - y;
+          check(`Ctrl+wheel keeps the same image point under the pointer (${label}, ${delta < 0 ? 'in' : 'out'})`,
+            (after.width - previous) * delta < 0 && Math.abs(dx) <= 1 && Math.abs(dy) <= 1, { dx, dy });
+          previous = after.width;
+        }
+      } finally { await page.keyboard.up('Control'); }
+    }
+    const small = await stage.boundingBox();
+    await wheelZoom('centered', Math.round(small.x + 240), Math.round(small.y + 40), [-100, -100, 100]);
+    await page.locator('#zoom-presets').selectOption({ label: '400%' }); await frame();
+    await page.locator('#viewport').evaluate(view => view.scrollTo(130, 115));
+    const large = await stage.boundingBox();
+    await wheelZoom('scrolled', Math.round(large.x + 390), Math.round(large.y + 260), [-100, 100, 100]);
     const beforeZoom = await capture();
     await page.locator('#zoom-presets').selectOption({ label: '200%' }); await frame();
     await press('Control+0');
