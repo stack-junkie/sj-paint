@@ -1,5 +1,6 @@
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import './style.css';
+import { bindPreview } from './preview-navigation.js';
 import { createBrushPreviews } from './brush-previews.js';
 import { BRUSH_FAMILIES, brushKind } from './brush-types.js';
 import { createBrushLibrary } from './brush-picker-popup.js';
@@ -307,7 +308,7 @@ function renderLayers(){
     if(!row){
       row=document.createElement('div');row.dataset.key=item.key;
       if(item.group){row.className='layer-group';row.innerHTML='<span class="sj-badge" title="SJ Paint tools">SJ</span><button type="button" class="group-fold"></button><button type="button" class="layer-eye"></button><button type="button" class="group-name"></button><input type="number" class="group-opacity" min="0" max="100" title="Group opacity"><button type="button" class="group-remove" title="Ungroup" aria-label="Ungroup"></button>';row.querySelector('.group-remove').innerHTML=icon('close',13);}
-      else{row.className='layer';row.dataset.layer=item.layer.id;row.innerHTML='<button type="button" class="layer-eye"></button><button type="button" class="layer-select"><canvas width="66" height="45" aria-hidden="true"></canvas><span></span></button>';}
+      else{row.className='layer';row.dataset.layer=item.layer.id;row.innerHTML='<button type="button" class="layer-eye"></button><button type="button" class="layer-select"><canvas width="66" height="45" aria-hidden="true"></canvas><span><bdi class="layer-name"></bdi></span></button>';}
     }
     if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
     if(item.group){
@@ -326,7 +327,7 @@ function renderLayers(){
     const eye=row.querySelector('.layer-eye'), select=row.querySelector('.layer-select'), c=select.querySelector('canvas');
     eye.dataset.visible=l.id;eye.title=`${l.visible?'Hide':'Show'} layer`;eye.setAttribute('aria-label',`${eye.title} ${l.name}`);eye.setAttribute('aria-pressed',String(l.visible));
     if(eye.dataset.visibleState!==String(l.visible)){eye.innerHTML=icon(l.visible?'eye':'hidden',17);eye.dataset.visibleState=String(l.visible);}
-    select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('span').textContent=l.name;
+    select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('.layer-name').textContent=l.name;
     const lTag=tagTitle(l.tag);row.dataset.tag=l.tag||'';if(lTag){select.setAttribute('aria-label',`Select layer ${l.name}, tag ${lTag}`);select.title=`Select layer. Press F2 to rename. Tag: ${lTag}`;}
     c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
@@ -784,7 +785,7 @@ function commitText(){
 const zoomLabel=()=>`${Math.round(state.zoom*1000)/10}%`;
 // A typed zoom percentage applies on Enter or when the box loses focus.
 function applyTypedZoom(input){const percent=Number(input.value.replace('%','').trim());if(input.value.trim()&&Number.isFinite(percent)&&percent>0)setZoom(percent/100);input.value=zoomLabel();}
-function setZoom(value){$('#brush-preview').hidden=true;canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
+function setZoom(value,pointer){$('#brush-preview').hidden=true;canvasResize.cancel();if(activePointerId!==null)cancelPointerInteraction();commitText();state.zoom=Math.max(.125,Math.min(8,Number(value)));documentView.zoomAt(pointer);$('#zoom-slider').value=Math.log2(state.zoom);const select=$('#zoom-presets');let option=[...select.options].find(o=>+o.value===state.zoom);if(!option){option=new Option(`${Math.round(state.zoom*100)}%`,String(state.zoom));select.add(option);}select.value=option.value;$('#zoom-input').value=zoomLabel();changed();}
 function fit(){
   // Scrollbars from the previous zoom must not reduce the next Fit result.
   // The viewport owns its responsive padding; measure its full content box.
@@ -793,7 +794,7 @@ function fit(){
   const height=viewport.offsetHeight-px('borderTopWidth')-px('borderBottomWidth')-px('paddingTop')-px('paddingBottom');
   setZoom(Math.min(1,width/doc.width,height/doc.height));
 }
-viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setZoom(state.zoom*(e.deltaY>0?.9:1.1));}},{passive:false});
+viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();if(e.deltaY)setZoom(state.zoom*(e.deltaY>0?.9:1.1),e);}},{passive:false});
 // A press on the workspace beside the canvas settles pending work. With nothing
 // pending, drag tools start there so a stroke can begin just outside the canvas edge.
 const startsOutsideCanvas=()=>state.tool!=='polygon'&&(roundBrush()||SHAPES.includes(state.tool)||['eraser','select','lasso',...OUTLINE_TOOLS].includes(state.tool));
@@ -857,7 +858,9 @@ addEventListener('keydown',e=>{if(e.key==='Escape'&&layerDrag)endLayerDrag();},t
 $('#history-list').addEventListener('click',safe(e=>{const row=e.target.closest('[data-history]');if(row)actions['history-step'](e,Number(row.dataset.history));}));
 $('#layer-list').addEventListener('change',safe(e=>{const id=e.target.dataset?.groupOpacity;if(!id)return;if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.setGroup(id,{opacity:Math.max(0,Math.min(100,Number(e.target.value)||0))/100});}));
 $('#layer-list').addEventListener('contextmenu',e=>{const row=e.target.closest('.layer,.layer-group');if(!row)return;e.preventDefault();const r=row.getBoundingClientRect(),fromKeyboard=e.button!==2;showTagMenu(row,fromKeyboard?r.left+24:e.clientX,fromKeyboard?r.bottom:e.clientY);});
-$('#layer-list').addEventListener('dblclick',safe(async e=>{const row=e.target.closest('[data-layer]');if(row)await renameLayer(row.dataset.layer);}));
+$('#layer-list').addEventListener('dblclick',safe(async e=>{
+  if(e.target.matches('.layer-name'))await renameLayer(e.target.closest('[data-layer]').dataset.layer);
+}));
 
 let activeDialog=null;
 async function dialog(title,body,submit='OK',alternate=null,cancel='Cancel'){
@@ -1400,6 +1403,7 @@ async function openCrunchRecorder(){
   const shapes=CRUNCH_SHAPES.map(([id,title])=>`<option value="${id}">${title}</option>`).join('');
   const pending=dialog('Crunch recorder',`<p class="fx-target">Record a sound, then play it back crunched. Stamp puts the shape of the sound on the picture as a pasted selection you can move and resize.</p><div class="fx-preview"><canvas id="crunch-view" width="560" height="150" aria-label="Sound shape"></canvas></div><div class="crunch-row"><button type="button" id="crunch-record">${icon('crunch',16)}<span>Record</span></button><button type="button" id="crunch-play" disabled>Play</button><button type="button" id="crunch-save" disabled>Save audio</button><span id="crunch-status" role="status">Nothing recorded yet.</span></div><div class="fx-controls"><label>Crunch<span class="fx-slider"><input type="range" id="crunch-amount" min="0" max="100" value="70"><output id="crunch-amount-value">70</output></span></label><label>Shape<select id="crunch-shape">${shapes}</select></label></div>`,'Stamp on picture');
   const form=$('#dialog form'),view=$('#crunch-view'),status=$('#crunch-status'),stamp=form.querySelector('button[type=submit]'),record=$('#crunch-record'),play=$('#crunch-play'),save=$('#crunch-save'),amount=$('#crunch-amount'),shape=$('#crunch-shape');
+  const disposePreview=bindPreview(view.closest('.fx-preview'));
   const ink=toHex(getComputedStyle(view).color),paper=view.getContext('2d');
   stamp.disabled=true;
   let audio=null,stream=null,recorder=null,analyser=null,source=null,raw=null,rate=0,crushed=null,timer=0,frame=0,closed=false;
@@ -1445,7 +1449,7 @@ async function openCrunchRecorder(){
   save.onclick=safe(async()=>{if(!crushed)return;const saved=await saveWavFile(encodeWav(crushed,rate),'Crunch recording');if(saved)status.textContent=`Saved ${saved.name}.`;});
   draw();
   const result=await pending;
-  closed=true;stopRecording();quiet();if(stream)for(const track of stream.getTracks())track.stop();
+  disposePreview();closed=true;stopRecording();quiet();if(stream)for(const track of stream.getTracks())track.stop();
   const picture=result&&crushed?{samples:crushed,shape:shape.value}:null;
   if(audio)void audio.close();
   if(!picture)return;
@@ -1460,6 +1464,7 @@ async function openBrushEditor(mask=null){
     `<label>${esc(f.label)}<span class="fx-slider"><input type="range" name="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}"><input type="number" data-for="${f.name}" min="${f.min}" max="${f.max}" value="${start[f.name]}" aria-label="${esc(f.label)} value"></span></label>`).join('');
   const pending=dialog('Edit brush',`<p class="fx-target">${start.mask?'This brush uses the selection as its tip. ':''}Starts from ${esc(start.label)}. ${custom?'Save changes this brush.':'Save adds a new brush under Custom.'}</p><div class="fx-preview"><canvas id="brush-sample" width="560" height="110"></canvas></div><label class="brush-name">Name<input name="label" maxlength="40" value="${esc(custom?start.label:start.label+' copy')}" required></label><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save brush',custom?'Delete brush':null);
   const form=$('#dialog form'),sample=$('#brush-sample'),ink=toHex(getComputedStyle(sample).color);
+  const disposePreview=bindPreview(sample.closest('.fx-preview'));
   const read=()=>normalizeBrush({...Object.fromEntries(BRUSH_FIELDS.map(f=>[f.name,form.elements[f.name].value])),mask:start.mask,id:start.id,label:form.elements.label.value.trim()||start.label});
   // A setting that changes nothing for the chosen effect, or for a brush made from a selection, stays out of the way.
   const showSettings=()=>{for(const f of BRUSH_FIELDS)form.elements[f.name].closest('label').hidden=!settingApplies(f.name,form.elements.effect.value)||Boolean(start.mask)&&['tip','secondTip','sequence'].includes(f.name);
@@ -1470,7 +1475,7 @@ async function openBrushEditor(mask=null){
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;
     draw();});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const f of BRUSH_FIELDS){form.elements[f.name].value=start[f.name];const n=form.querySelector(`[data-for="${f.name}"]`);if(n)n.value=start[f.name];}draw();};
-  const result=await pending;
+  const result=await pending;disposePreview();
   if(!result)return;
   if(result.alternate===true){customBrushes=customBrushes.filter(b=>b.id!==start.id);state.sjBrush=DEFAULT_SJ_BRUSH;}
   else{
@@ -1495,18 +1500,18 @@ async function openVectorize(){
   const source=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
   // Tracing every change at full size would stall on large pictures, so the preview traces a reduced copy.
   const scale=Math.min(1,600/source.width,440/source.height),pw=Math.max(1,Math.round(source.width*scale)),ph=Math.max(1,Math.round(source.height*scale));
-  const shown=Math.min(1,300/source.width,220/source.height),vw=Math.max(1,Math.round(source.width*shown)),vh=Math.max(1,Math.round(source.height*shown));
   const small=createCanvas(pw,ph),sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(canvas,0,0,pw,ph);
   const base=sc.getImageData(0,0,pw,ph);
   const controls=VECTORIZE_PARAMS.map(p=>`<label>${esc(p.label)}<span class="fx-slider"><input type="range" name="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}"><input type="number" data-for="${p.name}" min="${p.min}" max="${p.max}" value="${p.value}" aria-label="${esc(p.label)} value"></span></label>`).join('');
-  const pending=dialog('Vectorize to SVG',`<p class="fx-target">${doc.selection?'Traces the selection.':'Traces the whole picture.'}${scale<1?' The preview is traced from a smaller copy.':''}</p><div class="fx-preview"><figure><canvas id="fx-before" width="${vw}" height="${vh}"></canvas><figcaption>Before</figcaption></figure><figure><img id="vector-after" alt="Traced preview" width="${vw}" height="${vh}"><figcaption id="vector-count">After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save SVG');
+  const pending=dialog('Vectorize to SVG',`<p class="fx-target">${doc.selection?'Traces the selection.':'Traces the whole picture.'}${scale<1?' The preview is traced from a smaller copy.':''}</p><div class="fx-preview"><figure><canvas id="fx-before" width="${pw}" height="${ph}"></canvas><figcaption>Before</figcaption></figure><figure><img id="vector-after" alt="Traced preview" width="${pw}" height="${ph}"><figcaption id="vector-count">After</figcaption></figure></div><div class="fx-controls">${controls}</div><button type="button" id="fx-reset">Reset</button>`,'Save SVG');
   const form=$('#dialog form');
   const read=()=>Object.fromEntries(VECTORIZE_PARAMS.map(p=>[p.name,Math.max(p.min,Math.min(p.max,Number(form.elements[p.name].value)||0))]));
   let latest;const draw=()=>{latest=read();const svg=traceSvg(base,{...latest,specks:Math.round(latest.specks*scale)});$('#vector-after').src=`data:image/svg+xml,${encodeURIComponent(svg)}`;$('#vector-count').textContent=`After, ${(svg.match(/<path /g)||[]).length} shapes`;};
-  $('#fx-before').getContext('2d').drawImage(canvas,0,0,vw,vh);draw();
+  $('#fx-before').getContext('2d').drawImage(canvas,0,0,pw,ph);draw();
   form.addEventListener('input',e=>{const t=e.target;if(t.dataset.for)form.elements[t.dataset.for].value=t.value;else if(t.type==='range')form.querySelector(`[data-for="${t.name}"]`).value=t.value;});form.addEventListener('change',draw);
   $('#fx-reset').onclick=()=>{for(const p of VECTORIZE_PARAMS){form.elements[p.name].value=p.value;form.querySelector(`[data-for="${p.name}"]`).value=p.value;}draw();};
-  if(!await pending)return;
+  const disposePreview=bindPreview(form.querySelector('.fx-preview'));
+  if(!await pending.finally(disposePreview))return;
   if(!doc.matchesEditTarget(target)){toast('Vectorize canceled because the drawing changed.');return;}
   const receipt=await saveSvgFile(traceSvg(source,latest),state.name);
   if(receipt)toast(`Saved ${receipt.name}.`);

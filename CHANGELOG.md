@@ -2,7 +2,27 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
-## [0.32.0] - Unreleased
+## [0.33.0] - 2026-12-30
+
+- Zoom and pan Before and After together in filters and Vectorize to SVG. Expand gives the previews more room and moves settings to the side on wide windows.
+- Zoom, pan and expand the previews in Edit brush, Crunch recorder, Remove background and generated images.
+- Double-click a layer name to rename it. Rapid clicks on the visibility eye only toggle visibility.
+- Object select pins stay small at every zoom. Drag a pin to move it, or select it and press Delete.
+- Ctrl+mouse wheel zoom keeps the same spot under the pointer.
+
+## [0.32.3] - Included in 0.33.0
+
+- Double-click a layer name to rename it. Rapid clicks on the visibility eye only toggle visibility.
+
+## [0.32.2] - Included in 0.33.0
+
+- Object select points stay small as you zoom. Drag a point to move it, or click it and press Delete to remove it.
+
+## [0.32.1] - Included in 0.33.0
+
+- Ctrl+mouse wheel keeps the point under the pointer in place as you zoom in and out.
+
+## [0.32.0] - 2026-12-20
 
 New SJ Paint tools:
 
@@ -36,7 +56,7 @@ Fixed:
 - Make shades and Add colors in SJ Palette keep shades true to the original color. Lighter shades no longer turn neon or bubblegum pink, and darker shades no longer look more vivid than the original. A wide range stops at a very dark and a very light tint of the color. Grays still reach pure black and white.
 - Retry after a palette could not be saved no longer repeats the edit or undoes a second step.
 
-## [0.31.0] - Unreleased
+## [0.31.0] - Included in 0.32.0
 
 New SJ Paint tools:
 

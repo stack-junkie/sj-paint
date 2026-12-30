@@ -1,3 +1,4 @@
+import { bindPreview } from './preview-navigation.js';
 import releaseCapabilities from '../electron/ai-capabilities.json';
 import { aiValue, ensureAiReady, withAiUi } from './ai-setup.js';
 import { copyCanvas, saveImageFile } from './files.js';
@@ -61,6 +62,7 @@ async function runGeneration(doc, mode) {
     buttons.close.disabled = actionBusy;
     for (const button of candidatesView.children) button.disabled = running || closed || actionBusy;
   };
+  let disposePreview;
   const renderCandidate = candidate => {
     const canvas = editing ? doc.generatedLayer(target, candidate.canvas, { selectionOnly: masked }) : candidate.canvas;
     const display = makeCanvas(canvas.width, canvas.height);
@@ -73,12 +75,15 @@ async function runGeneration(doc, mode) {
     // Keep only the selected editable layer and its visible composite. Apply
     // consumes that layer; exports consume the exact canvas shown to the user.
     selected = { ...candidate, editableCanvas: canvas, displayCanvas: display };
+    disposePreview?.();
     preview.replaceChildren(display);
+    disposePreview = bindPreview(preview);
     for (const button of candidatesView.children) button.setAttribute('aria-pressed', String(button.dataset.candidate === candidate.candidateId));
     updateButtons();
   };
   const changed = () => {
     if (applying || valid()) return;
+    disposePreview?.();
     selected = null; candidates = []; preview.replaceChildren(); candidatesView.replaceChildren();
     status.textContent = 'The drawing changed. Close this preview and start again with the updated drawing.';
     updateButtons(); if (operationId) void bridge.localAiCancel({ id: operationId });
@@ -171,6 +176,7 @@ async function runGeneration(doc, mode) {
   document.body.append(panel); panel.showModal();
   try { await done; }
   finally {
+    disposePreview?.();
     closed = true; unsubscribe?.(); doc.removeEventListener('change', changed); doc.removeEventListener('preview', changed);
     try { const result = await bridge.localAiRelease(); if (!result.ok) aiValue(result); }
     finally { panel.close(); panel.remove(); candidates = []; selected = null; }
