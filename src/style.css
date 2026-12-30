@@ -141,7 +141,8 @@ body.collapsed .tool-rail{display:flex}
 .layer-group .group-opacity{width:44px;min-width:0;padding:1px 2px;font-size:11px}
 .layer.grouped{margin-left:14px}
 .layer{cursor:grab}.layer.dragging{opacity:.45}.layer.active{border-width:2px;padding:5px}
-.layer.active .layer-select span::after{content:"Painting here";display:block;width:max-content;margin-top:3px;padding:0 6px;border-radius:9px;background:var(--accent);color:var(--bg);font-size:10px;line-height:15px}
+.layer-select span::after{content:"Painting here";display:block;width:max-content;margin-top:3px;padding:0 6px;border-radius:9px;background:var(--accent);color:var(--bg);font-size:10px;line-height:15px;visibility:hidden}
+.layer.active .layer-select span::after{visibility:visible}
 #layer-list .drop-before{box-shadow:0 -4px 0 -1px var(--accent)}#layer-list .drop-after{box-shadow:0 4px 0 -1px var(--accent)}
 .fx-empty{margin:0 0 10px;padding:6px 8px;border:1px solid var(--accent);border-radius:4px}
 /* SJ menu and SJ bar layout (issue #68). --sj-icon is the shortcut icon size chosen in Customize. */

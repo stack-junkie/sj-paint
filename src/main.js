@@ -307,7 +307,7 @@ function renderLayers(){
     if(!row){
       row=document.createElement('div');row.dataset.key=item.key;
       if(item.group){row.className='layer-group';row.innerHTML='<span class="sj-badge" title="SJ Paint tools">SJ</span><button type="button" class="group-fold"></button><button type="button" class="layer-eye"></button><button type="button" class="group-name"></button><input type="number" class="group-opacity" min="0" max="100" title="Group opacity"><button type="button" class="group-remove" title="Ungroup" aria-label="Ungroup"></button>';row.querySelector('.group-remove').innerHTML=icon('close',13);}
-      else{row.className='layer';row.dataset.layer=item.layer.id;row.innerHTML='<button type="button" class="layer-eye"></button><button type="button" class="layer-select"><canvas width="66" height="45" aria-hidden="true"></canvas><span></span></button>';}
+      else{row.className='layer';row.dataset.layer=item.layer.id;row.innerHTML='<button type="button" class="layer-eye"></button><button type="button" class="layer-select"><canvas width="66" height="45" aria-hidden="true"></canvas><span><bdi class="layer-name"></bdi></span></button>';}
     }
     if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
     if(item.group){
@@ -326,7 +326,7 @@ function renderLayers(){
     const eye=row.querySelector('.layer-eye'), select=row.querySelector('.layer-select'), c=select.querySelector('canvas');
     eye.dataset.visible=l.id;eye.title=`${l.visible?'Hide':'Show'} layer`;eye.setAttribute('aria-label',`${eye.title} ${l.name}`);eye.setAttribute('aria-pressed',String(l.visible));
     if(eye.dataset.visibleState!==String(l.visible)){eye.innerHTML=icon(l.visible?'eye':'hidden',17);eye.dataset.visibleState=String(l.visible);}
-    select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('span').textContent=l.name;
+    select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('.layer-name').textContent=l.name;
     const lTag=tagTitle(l.tag);row.dataset.tag=l.tag||'';if(lTag){select.setAttribute('aria-label',`Select layer ${l.name}, tag ${lTag}`);select.title=`Select layer. Press F2 to rename. Tag: ${lTag}`;}
     c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
@@ -857,7 +857,9 @@ addEventListener('keydown',e=>{if(e.key==='Escape'&&layerDrag)endLayerDrag();},t
 $('#history-list').addEventListener('click',safe(e=>{const row=e.target.closest('[data-history]');if(row)actions['history-step'](e,Number(row.dataset.history));}));
 $('#layer-list').addEventListener('change',safe(e=>{const id=e.target.dataset?.groupOpacity;if(!id)return;if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();doc.setGroup(id,{opacity:Math.max(0,Math.min(100,Number(e.target.value)||0))/100});}));
 $('#layer-list').addEventListener('contextmenu',e=>{const row=e.target.closest('.layer,.layer-group');if(!row)return;e.preventDefault();const r=row.getBoundingClientRect(),fromKeyboard=e.button!==2;showTagMenu(row,fromKeyboard?r.left+24:e.clientX,fromKeyboard?r.bottom:e.clientY);});
-$('#layer-list').addEventListener('dblclick',safe(async e=>{const row=e.target.closest('[data-layer]');if(row)await renameLayer(row.dataset.layer);}));
+$('#layer-list').addEventListener('dblclick',safe(async e=>{
+  if(e.target.matches('.layer-name'))await renameLayer(e.target.closest('[data-layer]').dataset.layer);
+}));
 
 let activeDialog=null;
 async function dialog(title,body,submit='OK',alternate=null,cancel='Cancel'){
