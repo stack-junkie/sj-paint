@@ -21,6 +21,7 @@ export const SJ_TOOLS = [
   { id: 'pixel-scale', label: 'Pixel scale', group: 'Pixel art', icon: 'pixel-scale', action: 'pixel-scale' },
   { id: 'ai-upscale', label: 'AI upscale', group: 'AI', icon: 'ai-upscale', action: 'ai-upscale' },
   { id: 'crunch-recorder', label: 'Crunch recorder', group: 'Audio', icon: 'crunch', action: 'crunch-recorder' },
+  { id: 'filter-actions', label: 'Filter actions', group: 'Edit', icon: 'filter-actions', action: 'filter-actions' },
   { id: 'history', label: 'History', group: 'Edit', icon: 'history', action: 'history' },
   { id: 'quick-menu', label: 'Quick menu at the pointer', group: 'Edit', icon: 'quick-menu', action: 'quick-menu' },
   { id: 'custom-shortcuts', label: 'Custom shortcuts…', group: 'Edit', icon: 'keyboard', action: 'custom-shortcuts' },

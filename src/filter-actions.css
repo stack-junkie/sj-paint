@@ -1,0 +1,8 @@
+#recording-filters { color: var(--accent); font-weight: 600; }
+#recording-filters::before { content: ''; width: 8px; height: 8px; background: #da4444; border-radius: 50%; margin-right: 5px; display: inline-block; }
+.filter-action { display: flex; align-items: start; gap: 8px; padding-block: 8px; border-bottom: 1px solid var(--border); }
+.filter-action details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.filter-action summary { padding: 6px 0; cursor: pointer; }
+.filter-action button { padding: 5px 10px; border: 1px solid var(--border); border-radius: 4px; }
+.filter-action + label { margin-top: 14px; }
+.action-steps { padding-left: 22px; color: var(--muted); }
