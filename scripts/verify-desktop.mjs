@@ -426,8 +426,9 @@ try {
   await waitPixels(beforeReload);
   check('migrated project reopens with original pixels', beforeReload === await pixels());
 
+  const exportName = format => `verification-${format}`;
   for (const format of ['png', 'jpeg', 'bmp', 'webp', 'gif', 'tiff']) {
-    const base = `verification-${format}`;
+    const base = exportName(format);
     await fixture(`${base}.${format}`, 'previous image fixture');
     await command('File', 'save-as');
     await page.locator('select[name="format"]').selectOption(format);
@@ -454,9 +455,9 @@ try {
     check.skip('desktop clipboard copies visible layers and pastes image',
       'Clipboard is untouched unless the target is an isolated Linux container or SJ_PAINT_TEST_CLIPBOARD=1.');
   }
-  await fixture('verification.png');
+  await fixture(`${exportName('png')}.png`);
   await command('File', 'open');
-  await waitTitle('verification');
+  await waitTitle(exportName('png'));
   await waitPixels(beforeReload);
   check('native PNG reopen restores exported pixels', beforeReload === await pixels());
   check('no renderer errors', errors.length === 0, errors);
