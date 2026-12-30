@@ -25,7 +25,7 @@ function scaledMask(mask, stride, { x: left, y: top, w, h }, pw, ph) {
   return small;
 }
 
-export async function showEffect(fx, { doc, dialog, toast, esc }) {
+export async function showEffect(fx, { doc, dialog, toast, esc }, applied) {
   if (!doc.layerShown(doc.activeLayer)) return toast('Show the active layer and its group before applying a filter.');
   if (doc.maskEditing) return toast('Finish editing the layer mask before applying a filter.');
   if (fx.newLayer && doc.selection) return toast('Finish the selection before adding a layer.');
@@ -176,6 +176,7 @@ export async function showEffect(fx, { doc, dialog, toast, esc }) {
       if (fx.newLayer) doc.addLayerFromImage(target, fx.label, image, { hideOriginal });
       else doc.applyEffect(target, fx.label, image, asCopy, known);
       previous.set(fx.id, values);
+      applied?.(fx, values, asCopy);
       finish(event);
     }
     try {

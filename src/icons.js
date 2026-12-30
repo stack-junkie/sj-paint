@@ -1,6 +1,7 @@
 import { EFFECTS } from './sj-effects.js';
 
 const paths = {
+  'filter-actions':'M3 5h18M3 11h8M3 17h6M15 10l7 5-7 5z',
   'brushes-pane':'M3 4h18v16H3zM6 9c3-6 6 5 12-2M6 15c4-7 6 5 12-2M7 16c4-5 6 4 11-2',
   navigator:'M3 4h18v16H3zM7 8h8v6H7zM15 14l4 4',
   'brush-settings':'M4 16L15 5l4 4-11 11H4zM13 7l4 4M3 5h6M6 3v4M15 19h6M19 17v4',

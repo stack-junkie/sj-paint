@@ -44,6 +44,7 @@ import { COMMAND_TARGETS, findShortcut, keyShortcut, modifierShortcut, modifierT
 import { createHiddenPanels, escapeShowsPanels, savePanelsButton } from './hidden-panels.js';
 import './hidden-panels.css';
 import { editShortcuts, shortcutTargets } from './shortcut-dialog.js';
+import { createFilterActions } from './filter-actions.js';
 import { showEffect } from './effect-dialog.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
@@ -82,7 +83,7 @@ const toolBtn=(id,title,img=id)=>`<button type="button" data-tool="${id}" title=
 
 $('#app').innerHTML=`
   <header class="titlebar"><span class="appmark">${icon('palette',16)}</span><span id="title">Untitled - ${PROJECT.productName}</span><span class="title-spacer"></span><span id="view-label" role="status"></span><span class="platform-label">${PROJECT.shortName}</span></header>
-  <nav class="menubar" aria-label="Main menu"><button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="view">View</button><button data-menu="ai">AI</button><button data-menu="sj" title="Every SJ Paint tool"><span class="sj-badge" aria-hidden="true">SJ</span>SJ Paint tools</button><span class="divider"></span>${btn('save','Save (Ctrl+S)','save')}${btn('undo','Undo (Ctrl+Z)')}${btn('redo','Redo (Ctrl+Y)')}<span class="divider" id="sj-quick-divider" hidden></span><span class="sj-quick" id="sj-quick" role="group" aria-label="Quick SJ Paint tools"></span><span class="grow"></span><button type="button" class="update-available" id="update-available" data-action="update-open" hidden>Update available</button>${btn('settings','Settings')}</nav>
+  <nav class="menubar" aria-label="Main menu"><button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="view">View</button><button data-menu="ai">AI</button><button data-menu="sj" title="Every SJ Paint tool"><span class="sj-badge" aria-hidden="true">SJ</span>SJ Paint tools</button><span class="divider"></span>${btn('save','Save (Ctrl+S)','save')}${btn('undo','Undo (Ctrl+Z)')}${btn('redo','Redo (Ctrl+Y)')}<span class="divider" id="sj-quick-divider" hidden></span><span class="sj-quick" id="sj-quick" role="group" aria-label="Quick SJ Paint tools"></span><button id="recording-filters" data-action="filter-actions" hidden></button><span class="grow"></span><button type="button" class="update-available" id="update-available" data-action="update-open" hidden>Update available</button>${btn('settings','Settings')}</nav>
   <section class="toolbar" aria-label="Drawing tools">
     <div class="toolgroup selection-group"><div class="group-content"><div class="split"><button data-tool="select" class="large" title="Rectangular selection" aria-label="Rectangular selection">${icon('select',26)}</button><button data-menu="selection" class="split-arrow" title="Selection options" aria-label="Selection options">⌄</button></div></div><span class="group-label">Selection</span></div>
     <div class="toolgroup image-group"><div class="group-content image-tools">${btn('crop','Crop','crop')}${btn('rotate-menu','Rotate','rotate')}${btn('flip-menu','Flip','flip')}${btn('resize','Resize and skew','resize')}${btn('remove-background','Remove background','remove-background')}</div><span class="group-label">Image</span></div>
@@ -1132,6 +1133,7 @@ async function resizeDialog(){
 const offPage=message=>(job,surfaces)=>needsWorker(job,surfaces)?withProgress(message,signal=>redrawInBackground(job,surfaces,{signal})):null;
 const rotate=degrees=>doc.rotate(degrees,{draw:offPage('Rotating the picture…')}),flip=horizontal=>doc.flip(horizontal,{draw:offPage('Flipping the picture…')});
 const ui={doc,state,dialog,esc,toast};
+const filterActions=createFilterActions(ui);
 /** Put the open text or shape on the layer, as before any command. */
 const settleDraft=()=>{if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();};
 const sjPalette=setupPalette({ui,icon,render,safe,settleDraft});
@@ -1238,7 +1240,8 @@ const actions={
   'quick-menu':()=>{if(activePointerId===null&&!canvasResize.candidate&&!reference.busy())quickMenu.open();},
   fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
   fit,'zoom-in':()=>setZoom(state.zoom*1.25),'zoom-out':()=>setZoom(state.zoom/1.25),'zoom-100':()=>setZoom(1),grid:()=>{state.grid=!state.grid;changed();},rulers:()=>{state.rulers=!state.rulers;changed();},'status-bar':()=>{state.statusBar=!state.statusBar;changed();},
-  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui)])),
+  'filter-actions':filterActions.open,
+  ...Object.fromEntries(EFFECTS.map(fx=>[`fx-${fx.id}`,()=>showEffect(fx,ui,filterActions.applied)])),
   'sj-bar':()=>{sjLayout={...sjLayout,visible:!sjLayout.visible};saveSjLayout(sjLayout);renderSjTools();},
   'pixel-scale':async()=>{
     commitText();finishPending();const target=doc.captureEditTarget();

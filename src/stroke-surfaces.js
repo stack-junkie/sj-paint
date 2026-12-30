@@ -11,7 +11,7 @@ const LARGEST_TEXTURE = 16384;
 export const isLarge = ({ width, height }) => width * height > LARGE_PIXELS || Math.max(width, height) > LARGEST_TEXTURE;
 // Keep the backing store and the visible portion on the same side of the GPU boundary.
 // Uploading a 5000 by 4000 layer to start a stroke takes longer than the first mark budget.
-export const useWindowedSurface = picture => isLarge(picture) || picture.width * picture.height > 16 * 1024 * 1024;
+export const useWindowedSurface = picture => isLarge(picture) || picture.width * picture.height >= 12_000_000;
 /**
  * Context options for surfaces that a stroke on this picture draws on it. Canvases that are drawn on each other have to be
  * of one kind: what crosses between main memory and the graphics card crosses whole. Drawing a surface of the graphics card

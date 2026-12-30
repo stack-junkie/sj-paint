@@ -71,6 +71,7 @@ import { verifyPreviewRedraw } from './verify-preview-redraw.mjs';
 import { verifyFailedAllocation } from './verify-failed-allocation.mjs';
 import { verifyCopyShown } from './verify-copy-shown.mjs';
 import { verifySjTools } from './verify-sj-tools.mjs';
+import { verifyFilterActions } from './verify-filter-actions.mjs';
 import { verifyPenInput } from './verify-pen-input.mjs';
 import { verifyPreferences } from './verify-preferences.mjs';
 import { verifyCustomShortcuts } from './verify-custom-shortcuts.mjs';
@@ -205,6 +206,7 @@ try{
  await verifyRecentFiles(page,check);
  await verifyPreferences(page,check);
  await verifyPenInput(page,check);
+ await verifyFilterActions(page,check);
  await verifyCustomShortcuts(page,check);
  await verifySjShapeOutline(page,check);
  await verifySjCrunch(page,check);
