@@ -1,4 +1,5 @@
 import { PANELS_EVENT } from './hidden-panels.js';
+import { additionalPanes, panelId, panes } from './panes.js';
 const storageKey = 'sj-panel-layout';
 const edges = ['left', 'right', 'top', 'bottom'];
 const horizontal = side => side === 'top' || side === 'bottom';
@@ -25,9 +26,13 @@ function defaults() {
   const pane = (order, w, h) => ({ dock: 'right', floating: false, order, weight: 1, x: null, y: 16 + order * 28, w, h });
   return {
     sizes: {},
+    ...Object.fromEntries(additionalPanes.map(([id], i) => [id, {
+      ...pane(i + 4, 286, 360),
+      dock: ['brushes','brush-settings','tool-options','favorites'].includes(id) ? 'left' : 'right',
+    }])),
     layers: pane(0, 260, 410),
     builder: pane(1, 308, 450),
-    history: pane(2, 212, 300),
+    history: pane(-1, 260, 300),
     swatches: { ...pane(1, 234, 226), floating: true },
     reference: { ...pane(3, 300, 280), floating: true },
   };
@@ -39,11 +44,13 @@ function readLayout() {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return data;
     for (const side of edges) if (Number.isFinite(saved.sizes?.[side])) data.sizes[side] = saved.sizes[side];
-    for (const key of ['layers', 'builder', 'history', 'swatches', 'reference']) {
+    for (const key of ['layers', 'builder', 'history', 'swatches', 'reference', ...additionalPanes.map(([id]) => id)]) {
       const p = data[key],
         item = saved[key];
       if (!item || !edges.includes(item.dock)) continue;
       p.dock = item.dock;
+      p.collapsed = item.collapsed === true;
+      p.open = item.open === true;
       p.floating = item.floating === true;
       for (const k of ['x', 'y', 'w', 'h', 'order']) p[k] = number(item[k], p[k]);
       p.weight = clamp(number(item.weight, 1), 0.01, 100);
@@ -62,14 +69,16 @@ export function panelLayout(palette, state) {
     history = document.querySelector('#history-panel'),
     reference = document.querySelector('#reference-panel');
   const position = palette.querySelector('#pal-position');
-  const panels = [layers, palette, history, reference],
+  const extras = additionalPanes.map(([id]) => document.getElementById(panelId(id)));
+  const panels = [layers, palette, history, reference, ...extras],
     docks = {};
   let data = readLayout(),
     compact = false,
     active;
-  const key = p => (p === layers ? 'layers' : p === history ? 'history' : p === reference ? 'reference' : compact ? 'swatches' : 'builder');
+  const key = p => p === palette ? (compact ? 'swatches' : 'builder') : p.id.replace(/-panel$/, '');
   const config = p => data[key(p)];
-  const name = p => (p === layers ? 'Layers' : p === history ? 'History' : p === reference ? 'Reference' : 'SJ Palette');
+  const name = p => p === layers ? 'Layers' : p === palette ? 'SJ Palette' : panes.find(([id]) => id === key(p))[1];
+  const expanded = p => !config(p).collapsed;
   const members = side =>
     panels
       .filter(p => !p.hidden && !config(p).floating && config(p).dock === side)
@@ -79,6 +88,7 @@ export function panelLayout(palette, state) {
   const grow = p => (p.style.flexGrow = config(p).weight * 100);
   const save = () => {
     try {
+      for (const p of extras) config(p).open = !p.hidden;
       localStorage.setItem(
         storageKey,
         JSON.stringify({
@@ -112,13 +122,13 @@ export function panelLayout(palette, state) {
       ? compact && members(side).length === 1 && members(side)[0] === palette
         ? 108
         : 210
-      : Math.max(...members(side).map(p => (p === palette ? (compact ? 234 : 296) : p === layers ? 238 : p === reference ? 260 : 196)), 180));
+      : Math.max(...members(side).map(p => (p === palette ? (compact ? 234 : 296) : p === layers ? 238 : p === history ? 244 : 274)), 180));
 
   function floatBox(p) {
     const b = rect(workspace),
       c = config(p);
     const width = clamp(c.w, p === history || p === reference ? 180 : p === layers || compact ? 222 : 274, b.width);
-    const height = clamp(c.h, 132, b.height);
+    const height = c.collapsed ? 40 : clamp(c.h, 132, b.height);
     return {
       width,
       height,
@@ -231,7 +241,15 @@ export function panelLayout(palette, state) {
     for (const p of panels) {
       const c = config(p),
         button = p.querySelector('.pane-toggle');
+      const fold = p.querySelector('.pane-fold');
+      fold.title = (c.collapsed ? 'Expand ' : 'Collapse ') + name(p);
+      fold.setAttribute('aria-label', fold.title);
+      fold.setAttribute('aria-expanded', String(expanded(p)));
+      p.classList.toggle('collapsed-pane', !expanded(p));
+      if (c.collapsed) p.scrollTop = 0;
       p.classList.toggle('floating-pane', c.floating);
+      const trigger = document.querySelector(p === layers ? '.layers-group button' : '[data-pane="' + (p === palette ? p.id : key(p)) + '"]');
+      trigger.setAttribute('aria-pressed', String(!p.hidden));
       button.title = c.floating ? 'Dock ' + name(p) + ' at ' + c.dock : 'Float ' + name(p);
       button.setAttribute('aria-label', button.title);
       button.textContent = c.floating ? '↙' : '↗';
@@ -258,8 +276,14 @@ export function panelLayout(palette, state) {
       });
       edge.classList.add('pane-depth');
       dock.append(edge);
-      items.forEach((p, i) => {
-        if (i) dock.append(divider(row, 'Resize ' + name(items[i - 1]) + ' and ' + name(p), () => split(items[i - 1], p, row)));
+      dock.classList.toggle('all-collapsed', items.every(p => !expanded(p)));
+      let previous;
+      items.forEach(p => {
+        if (expanded(p)) {
+          const first = previous;
+          if (first) dock.append(divider(row, 'Resize ' + name(first) + ' and ' + name(p), () => split(first, p, row)));
+          previous = p;
+        }
         dock.append(p);
       });
     }
@@ -364,6 +388,17 @@ export function panelLayout(palette, state) {
     button.type = 'button';
     button.className = 'pane-toggle';
     handle.lastElementChild.before(button);
+    const fold = document.createElement('button');
+    fold.type = 'button';
+    fold.className = 'pane-fold';
+    fold.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    handle.prepend(fold);
+    fold.onclick = () => {
+      config(p).collapsed = expanded(p);
+      arrange();
+      save();
+      fold.focus({ preventScroll: true });
+    };
     handle.title = 'Drag to dock or float. Hold Ctrl to keep floating. Double-click to toggle.';
     p.classList.add('workspace-pane');
     p.addEventListener(
@@ -388,7 +423,7 @@ export function panelLayout(palette, state) {
       button.focus();
     };
     new ResizeObserver(() => {
-      if (!config(p).floating || p.hidden || concealed()) return;
+      if (!config(p).floating || !expanded(p) || p.hidden || concealed()) return;
       const r = rect(p),
         box = floatBox(p);
       if (Math.abs(r.width - box.width) < 1 && Math.abs(r.height - box.height) < 1) return;
@@ -410,6 +445,7 @@ export function panelLayout(palette, state) {
   state.history = !!data.historyOpen;
   history.hidden = !state.history;
   reference.hidden = data.referenceOpen !== true;
+  for (const p of extras) p.hidden = !config(p).open;
   arrange();
   const visibility = () => {
     arrange();

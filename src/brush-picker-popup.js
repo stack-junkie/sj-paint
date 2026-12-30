@@ -17,7 +17,7 @@ const hasText = text => /\S/.test(text);
  * `keydown(event)` which is true when it used the key, `remember(id)` for a brush that was picked,
  * and `quick(max)` for the favorite or recent brushes of the quick menu.
  */
-export function createBrushLibrary({ menu, brushes, currentId, penActive, previews, kindOf }) {
+export function createBrushLibrary({ menu, brushes, currentId, penActive, previews, kindOf, onFavorites }) {
   let favorites = loadBrushFavorites(), recent = loadRecent(RECENT_KEY, RECENT_BRUSHES);
   let { entry, type } = loadLibraryView(), text = '', view;
   let size = loadPreviewSize(), settle = 0, anchor = null;
@@ -241,10 +241,16 @@ export function createBrushLibrary({ menu, brushes, currentId, penActive, previe
     show();
   }
 
-  function toggleFavorite(id) {
-    const cell = cells().find(c => c.dataset.brush === id), index = cells().indexOf(cell), fav = !favorites.includes(id);
+  function starBrush(id) {
+    const fav = !favorites.includes(id);
     favorites = fav ? [...favorites, id] : favorites.filter(f => f !== id);
     saveBrushFavorites(favorites);
+    return fav;
+  }
+
+  function toggleFavorite(id) {
+    const cell = cells().find(c => c.dataset.brush === id), index = cells().indexOf(cell), fav = starBrush(id);
+    onFavorites?.();
     work();
     drawEntries();
     const item = brushes().find(brush => brush.id === id);
@@ -389,5 +395,5 @@ export function createBrushLibrary({ menu, brushes, currentId, penActive, previe
     drawInfoFor(event.target);
   });
 
-  return { open: fill, shown, keydown, remember, quick: max => quickBrushes({ brushes: brushes(), favorites, recent, max }) };
+  return { open: fill, shown, keydown, remember, starBrush, lists: () => ({ favorites, recent }), quick: max => quickBrushes({ brushes: brushes(), favorites, recent, max }) };
 }

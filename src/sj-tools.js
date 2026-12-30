@@ -1,6 +1,7 @@
 // SJ Paint tools: the registry behind the SJ menu, the SJ bar and the quick bar, and the saved layout.
 // Each entry sets `tool` (a drawing tool id) or `action` (a command id).
 import { EFFECTS } from './sj-effects.js';
+import { additionalPanes } from './panes.js';
 export const SJ_TOOLS = [
   { id: 'wand', label: 'Magic wand', group: 'Select', icon: 'wand', tool: 'wand' },
   { id: 'magic-select', label: 'Magic select', group: 'Select', icon: 'magic-select', action: 'magic-select' },
@@ -27,6 +28,7 @@ export const SJ_TOOLS = [
   { id: 'export-ico', label: 'Export icon (ICO)', group: 'Export', icon: 'export-ico', action: 'export-ico' },
   { id: 'export-psd', label: 'Export Photoshop file (PSD)', group: 'Export', icon: 'export-psd', action: 'export-psd' },
   { id: 'export-ora', label: 'Export OpenRaster file (ORA)', group: 'Export', icon: 'export-ora', action: 'export-ora' },
+  ...additionalPanes.map(([id, name, icon]) => ({ id, label: `${name} pane`, icon, group: 'Panes', action: id })),
   ...EFFECTS.map(({ id, label, group, icon, description }) => ({ id, label, group, icon, description, action: `fx-${id}` })),
 ];
 const STORAGE_KEY = 'sj-tools';
