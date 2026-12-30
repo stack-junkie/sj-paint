@@ -100,8 +100,6 @@ body.collapsed .tool-rail{display:flex}
 .recovery-settings legend{padding:0 6px;font-weight:600}
 .recovery-settings button{border:1px solid var(--border);padding:5px 10px}
 #dialog select[name=draft]{width:100%;min-width:0}
-.fx-preview-tools{display:flex;justify-content:center;align-items:center;gap:12px;margin:-6px 0 8px;color:var(--muted)}
-.fx-preview-tools button{border:1px solid var(--border);padding:4px 10px}
 #dialog footer #sj-pick-reset{margin-right:auto}
 .fx-options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .fx-options button{border:1px solid var(--border);padding:4px 10px}
