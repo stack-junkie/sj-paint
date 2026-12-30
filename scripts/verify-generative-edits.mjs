@@ -74,6 +74,7 @@ export async function verifyGenerativeEdits(page, check) {
       write: async items => { state.copiedPng = new Uint8Array(await (await items[0].getType('image/png')).arrayBuffer()); },
     } });
     window.paintDesktop = {
+      setTitle() {},
       saveImage: async request => { state.editExport = request; return { name: request.suggestedName }; },
       localAiSetup() {}, localAiStatus: async () => ({ ok: true, value: { features: { migan: { configured: true } }, generation: {
         requirements: { erase: ['migan'] },

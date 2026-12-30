@@ -1,20 +1,16 @@
 // Runs every part of the full suite on a page of its own and lists each one that fails. `npm test` runs the same parts one after
-// another on one page and stops at the first failure. Give names to run only those parts. PAINT_TEST_JOBS sets how many run at once.
+// another on one page and stops at the first failure. Give names to run only those parts; the brush parts of test:brushes are accepted too. PAINT_TEST_JOBS sets how many run at once.
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readParts } from './test-parts.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url)), jobs = Math.max(1, Number(process.env.PAINT_TEST_JOBS) || 2);
-const suite = await fs.readFile(path.join(root, 'scripts', 'verify.mjs'), 'utf8');
-const files = new Map([...suite.matchAll(/import \{ (verify\w+) \} from '\.\/verify-([a-z-]+)\.mjs'/g)].map(([, entry, name]) => [entry, name]));
-const all = [...suite.matchAll(/^ await (verify\w+)\(page,check/gm)].map(([, entry]) => {
-  if (!files.has(entry)) throw new Error(`No file is known for ${entry}.`);
-  return files.get(entry);
-});
-const asked = process.argv.slice(2), unknown = asked.filter(name => !all.includes(name));
-if (!all.length || unknown.length) throw new Error(unknown.length ? `Not in the full suite: ${unknown.join(', ')}` : 'No parts were found in scripts/verify.mjs.');
+const { drawing: all, brush } = await readParts(root);
+if (!all.length) throw new Error('No parts were found in scripts/verify.mjs.');
+const asked = process.argv.slice(2), unknown = asked.filter(name => !all.includes(name) && !brush.includes(name));
+if (unknown.length) throw new Error(`Not a known part: ${unknown.join(', ')}`);
 
 // The tests leave the processor to whatever else runs. Windows gives the browser they start the same priority.
 os.setPriority(os.constants.priority.PRIORITY_LOW);

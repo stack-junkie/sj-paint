@@ -409,7 +409,7 @@ async function verifyFailures(page, check) {
 
   const unencoded = await page.evaluate(async () => {
     const { saveImageFile } = await import('/src/files.js'), canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
-    canvas.getContext('2d'); canvas.toBlob = done => setTimeout(() => done(null)); window.paintDesktop = { saveImage: () => null };
+    canvas.getContext('2d'); canvas.toBlob = done => setTimeout(() => done(null)); window.paintDesktop = { setTitle() {}, saveImage: () => null };
     try { await saveImageFile(canvas, 'png'); return 'saved'; } catch (error) { return error.message; } finally { delete window.paintDesktop; }
   });
   check('a picture that cannot be encoded is refused with the reason', told.test(unencoded), unencoded);
