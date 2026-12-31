@@ -15,7 +15,7 @@ import { PaintDocument, PAINT_LIMITS, createCanvas, createDisplayCanvas, drawNow
 import { assertCanvasMemory, errorMessage } from './canvas-memory.js';
 import { runSearch } from './search-progress.js';
 import { createDocumentView } from './document-view.js';
-import { isLarge } from './stroke-surfaces.js';
+import { useWindowedSurface } from './stroke-surfaces.js';
 import { imageProperties, fileSizeLabel } from './image-properties.js';
 import { drawShape, shapeBox } from './shapes.js';
 import { createCurve, curveBox, paintCurve } from './curve.js';
@@ -24,6 +24,8 @@ import { createStroke, BRUSHES } from './brushes.js';
 import { clamp, unionBox } from './math.js';
 import { createEraserStroke, eraserFootprint } from './eraser.js';
 import { layoutTextEditor, measureTextCaret, rasterizeRotatedTextLayout, rasterizeTextLayout } from './text-layout.js';
+import { perspective, constrainStroke } from './perspective.js';
+import './drawing-aids.css';
 import { bindTextFrame } from './text-frame.js';
 import { mirroredCursor } from './resize-cursor.js';
 import { icon, SHAPES } from './icons.js';
@@ -46,6 +48,7 @@ import './hidden-panels.css';
 import { editShortcuts, shortcutTargets } from './shortcut-dialog.js';
 import { createFilterActions } from './filter-actions.js';
 import { showEffect } from './effect-dialog.js';
+import { timeLapse, video } from './time-lapse.js';
 import { startRecovery, showRecovery } from './recovery.js';
 import { installDiscovery } from './sj-discovery.js';
 import { EFFECTS } from './sj-effects.js';
@@ -68,7 +71,7 @@ import { CRUNCH_LIMITS, CRUNCH_SHAPES, crunch, waveformPeaks, drawPeaks, encodeW
 import { needsWorker, redrawInBackground } from './redraw-job.js';
 import { withProgress } from './progress-dialog.js';
 import { oraLosses } from './sj-ora.js';
-import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveOraFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
+import { openImageFile, saveImageFile, saveSvgFile, saveIcoFile, savePsdFile, saveOraFile, saveWebmFile, saveWavFile, openProjectFile, listRecentFiles, openRecentFile, saveProjectFile, savePaintFile, isProjectFile, readImageFile, readProjectFile, copyCanvas, pasteImage, printCanvas } from './files.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -134,9 +137,14 @@ let customBrushes=loadCustomBrushes();
 const sjBrushes=()=>[...SJ_BRUSHES,...customBrushes],defaultSjBrush=SJ_BRUSHES.find(b=>b.id===DEFAULT_SJ_BRUSH),presetBrush=()=>sjBrushes().find(b=>b.id===state.sjBrush)||defaultSjBrush;
 const brushChanges=new WeakMap();
 function currentSjBrush(){const preset=presetBrush();return brushChanges.get(preset)??preset;}
+function insideTurnedPicture(){
+  if(!documentView.turn.angle)return true;
+  const [x,y]=documentView.turn.local(...hoverClient);
+  return x>=0&&y>=0&&x<doc.width*state.zoom&&y<doc.height*state.zoom;
+}
 function renderBrushCursor(){
   const rect=stage.getBoundingClientRect(), visible=viewport.getBoundingClientRect(), diameter=state.size*state.zoom;
-  const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
+  const inside=hoverClient&&insideTurnedPicture()&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
   const show=roundBrush()&&!sjPalette.picking()&&inside&&diameter>=6&&drag?.kind!=='pan';
   brushCursor.hidden=!show;
   if(show){const [x,y]=point({clientX:hoverClient[0],clientY:hoverClient[1]});Object.assign(brushCursor.style,{left:`${documentView.across(x)*state.zoom-diameter/2}px`,top:`${y*state.zoom-diameter/2}px`,width:`${diameter}px`,height:`${diameter}px`});}
@@ -166,7 +174,7 @@ function showBrushPreview(){
 const leftOnStage=({x,width})=>Math.min(documentView.across(x),documentView.across(x+width))*state.zoom;
 function renderEraserCursor(){
   const rect=stage.getBoundingClientRect(), visible=viewport.getBoundingClientRect();
-  const inside=hoverClient&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
+  const inside=hoverClient&&insideTurnedPicture()&&hoverClient[0]>=Math.max(rect.left,visible.left)&&hoverClient[0]<Math.min(rect.right,visible.right)&&hoverClient[1]>=Math.max(rect.top,visible.top)&&hoverClient[1]<Math.min(rect.bottom,visible.bottom);
   const footprint=state.tool==='eraser'&&!sjPalette.picking()&&inside&&drag?.kind!=='pan'?eraserFootprint(...point({clientX:hoverClient[0],clientY:hoverClient[1]}),state.size):null;
   eraserCursor.hidden=!footprint;
   if(footprint)Object.assign(eraserCursor.style,{left:`${leftOnStage(footprint)}px`,top:`${footprint.y*state.zoom}px`,width:`${footprint.width*state.zoom}px`,height:`${footprint.height*state.zoom}px`});
@@ -236,6 +244,7 @@ function paintOutline(oc,points,pen,{closed=true}={}){oc.save();oc.lineJoin='rou
 // Every thin line goes where `pen` puts it, so that it is sharp when the picture is zoomed in. See mark-pen.js.
 function paintOverlay(oc,pen){
   const {left,top,right,bottom}=documentView.bounds;
+  guides.paint(oc,pen,documentView.across);
   if(state.grid&&state.zoom>=4){oc.save();oc.strokeStyle='rgba(127,127,127,.35)';oc.lineWidth=pen.line;oc.beginPath();for(let x=left;x<=right;x++){const at=pen.x(x);oc.moveTo(at,top);oc.lineTo(at,bottom);}for(let y=top;y<=bottom;y++){const at=pen.y(y);oc.moveTo(left,at);oc.lineTo(right,at);}oc.stroke();oc.restore();}
   if(state.tool==='sj-brush'&&state.sjSymmetry!=='off'){
     // Symmetry guides: one line for each mirror or spoke, through the middle of the picture.
@@ -304,7 +313,11 @@ function renderThumbnail(c,l){
   // Reduce a large layer in main memory, where it is. Drawing it straight to the thumbnail would send all of it to the graphics card,
   // where the picture needs it only when the layer is drawn there without a mask.
   const reduced=documentView.partial||l.mask?createDisplayCanvas(c.width,c.height):c,cx=reduced.getContext('2d'),scale=Math.min(c.width/doc.width,c.height/doc.height),box=[(c.width-doc.width*scale)/2,(c.height-doc.height*scale)/2,doc.width*scale,doc.height*scale];
-  cx.clearRect(0,0,c.width,c.height);cx.drawImage(l.canvas,...box);
+  cx.clearRect(0,0,c.width,c.height);
+  if(l.adjustment){
+    cx.save();cx.translate(c.width/2,c.height/2);cx.beginPath();cx.arc(0,0,Math.min(c.width,c.height)*.36,0,2*Math.PI);
+    cx.fillStyle='#fff';cx.fill();cx.clip();cx.fillStyle='#202020';cx.fillRect(0,-c.height/2,c.width/2,c.height);cx.restore();
+  }else cx.drawImage(l.canvas,...box);
   if(l.mask){cx.globalCompositeOperation='destination-out';cx.drawImage(l.mask,...box);cx.globalCompositeOperation='source-over';}
   if(reduced!==c){const shown=c.getContext('2d');shown.clearRect(0,0,c.width,c.height);shown.drawImage(reduced,0,0);}
 }
@@ -317,6 +330,7 @@ function showTagMenu(row,x,y){
   m.classList.remove('brush-lib','menu-outline','menu-sj');m.dataset.tagTarget=group?`group:${group.id}`:`layer:${layer.id}`;
   m.setAttribute('role','menu');m.setAttribute('aria-label',`Color tag for ${item.name}`);
   m.innerHTML=`<div class="menu-heading" role="presentation"><span class="sj-badge" title="SJ Paint tools">SJ</span>Color tag</div>`+[['','None'],...LAYER_TAGS].map(([id,title])=>`<button type="button" role="menuitemradio" data-layer-tag="${id}" aria-checked="${(item.tag||'')===id}"><span><span class="tag-check">${(item.tag||'')===id?icon('check',14):''}</span>${id?`<span class="tag-swatch" data-tag="${id}" aria-hidden="true"></span>`:''}${esc(title)}</span></button>`).join('');
+  if(layer)m.insertAdjacentHTML('beforeend','<hr><button type="button" role="menuitem" data-kind="adjustment-layer">Adjustment layer</button><button type="button" role="menuitem" data-kind="vector-lines">Vector lines</button>');
   m.hidden=false;m.style.left=Math.max(10,Math.min(x,innerWidth-m.offsetWidth-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-m.offsetHeight-10))+'px';
   (m.querySelector('[aria-checked="true"]')||m.querySelector('button'))?.focus({preventScroll:true});
 }
@@ -353,9 +367,11 @@ function renderLayers(){
     if(eye.dataset.visibleState!==String(l.visible)){eye.innerHTML=icon(l.visible?'eye':'hidden',17);eye.dataset.visibleState=String(l.visible);}
     select.title='Select layer. Press F2 to rename.';select.dataset.layerSelect=l.id;select.setAttribute('aria-label',`Select layer ${l.name}`);select.setAttribute('aria-pressed',String(l.id===doc.activeLayerId));select.querySelector('.layer-name').textContent=l.name;
     const lTag=tagTitle(l.tag);row.dataset.tag=l.tag||'';if(lTag){select.setAttribute('aria-label',`Select layer ${l.name}, tag ${lTag}`);select.title=`Select layer. Press F2 to rename. Tag: ${lTag}`;}
+    if(l.paths||l.adjustment)select.title+=' Right-click to edit '+(l.paths?'vector lines.':'adjustments.');
     c.dataset.thumb=l.id;renderThumbnail(c,l);
   }
   if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true});
+  for(const id of ['layer-lock','layer-clip','layer-blend'])$('#'+id).disabled=!!doc.activeLayer.adjustment;
   $('#layer-opacity').value=Math.round((doc.activeLayer?.opacity??1)*100);$('#layer-blend').value=doc.activeLayer?.blend??'normal';$('#layer-lock').checked=doc.activeLayer?.lockAlpha===true;$('#layer-clip').checked=doc.activeLayer?.clip===true;{const has=Boolean(doc.activeLayer?.mask);$('[data-action="mask-add"]').disabled=has;for(const id of ['mask-edit','mask-invert','mask-apply','mask-delete'])$(`[data-action="${id}"]`).disabled=!has;const edit=$('[data-action="mask-edit"]');edit.classList.toggle('active',doc.maskEditing);edit.setAttribute('aria-pressed',String(doc.maskEditing));}$('#background-swatch').style.background=doc.background||CHECKER;
 }
 let sjLayout=loadSjLayout();
@@ -478,7 +494,7 @@ const worksOnBytes=tool=>tool==='eraser'||tool==='pixel-pen'||tool==='sj-brush'&
 /** Begin the edit and the stroke of the current tool. */
 function makeStroke(secondary,[x,y]){
   const gradient=state.tool==='gradient'&&{from:secondary?state.secondary:state.primary,to:secondary?state.primary:state.secondary,type:state.gradientType,fade:state.gradientFade,opacity:state.opacity};
-  if(gradient&&isLarge(doc)){beginDraft(label(state.tool));return createGradientDraft(doc,gradient);}
+  if(gradient&&useWindowedSurface(doc)){beginDraft(label(state.tool));return createGradientDraft(doc,gradient);}
   const description=state.tool==='sj-brush'?currentSjBrush().label+' · '+state.size+' px':label(state.tool);
   const kept=reportsPaint(state.tool)?doc.beginStroke(description,{still:worksOnBytes(state.tool)}):null;if(!kept)doc.begin(description,{paint:true,adds:Boolean(gradient)});
   const context=doc.paintCanvas.getContext('2d'),onPaint=strokePainted;
@@ -498,7 +514,8 @@ function makeStroke(secondary,[x,y]){
 // Snap shapes: holding still at the end of a brush or pencil stroke replaces it with the clean shape it resembles. See sj-snap.js.
 let snapTimer,snapFrame;
 function stopHold(){clearTimeout(snapTimer);cancelAnimationFrame(snapFrame);}
-const snapPoint=e=>[...point(e),pressure(e),e.timeStamp];
+const strokePoint=e=>drag?.constrain?drag.constrain(point(e)):point(e);
+const snapPoint=e=>[...strokePoint(e),pressure(e),e.timeStamp];
 /** Wait until the hand has held still for long enough, counting from when it came to where it is now. */
 function watchHold(e){
   stopHold();if(!state.sjSnap||!stroke?.again)return;
@@ -524,6 +541,7 @@ function snapStroke(due){
 /** Run a step that paints. If it fails, the whole gesture is taken back, because a half painted edit could not be undone. */
 function orCancel(step){try{return step();}catch(error){cancelPointerInteraction();throw error;}}
 function cancelPointerInteraction() {
+  if(drag?.kind==='turn'){documentView.turn.rotate(drag.angle);drag=drag.suspendedDrag;releasePointer();changed();return true;}
   if(drag?.kind==='pan'){drag=drag.suspendedDrag;releasePointer();changed();return true;}
   if(drag?.kind==='pick'){drag=null;colorPick.cancel();releasePointer();return true;}
   const pending=activePointerId!==null||drag||stroke||shapePreview||pendingShape||curve||polygon.length;
@@ -558,6 +576,10 @@ function search(label,steps,inParts){releasePointer();return runSearch(doc,label
 const beginPointer=safe(async e=>{
   if(e.button>2||activePointerId!==null||canvasResize.candidate)return;
   if(e.currentTarget===selectionRotation)e.preventDefault();
+  if(e.button===0 && e.shiftKey && e.altKey){
+    e.preventDefault(); activePointerId=e.pointerId; overlay.setPointerCapture(e.pointerId);
+    drag={kind:'turn',angle:documentView.turn.angle,start:e.clientX,suspendedDrag:drag};return;
+  }
   const p=point(e),secondary=e.button===2,pan=e.button===1||e.altKey&&!held;
   if(held&&!held.used&&!pan){held.used=true;finishPending();}
   const pendingHit=pendingShape&&!pan?hitPendingShape(pendingShape,p,state.zoom):null;
@@ -607,7 +629,7 @@ function pressCanvas(e,p,secondary){
     // A native text drag can cancel a captured stroke if a range spans the canvas.
     e.preventDefault();
     // The first mark is made at once. If there is no memory for it, the selection that was put down comes back.
-    stroke=makeStroke(secondary,p);stroke.move(...p,pressure(e),e.timeStamp);stroke.flush?.();drag={kind:'stroke',points:[snapPoint(e)]};watchHold(e);
+    stroke=makeStroke(secondary,p);stroke.move(...p,pressure(e),e.timeStamp);stroke.flush?.();drag={kind:'stroke',points:[snapPoint(e)],constrain:state.tool==='gradient'?null:constrainStroke(doc,p,state.zoom)};watchHold(e);
   }
   draftChanged();
 }
@@ -616,6 +638,7 @@ selectionRotation.addEventListener('pointerdown',beginPointer);
 overlay.addEventListener('pointermove',safe(e=>{
   if(activePointerId!==null&&e.pointerId!==activePointerId)return;
   const p=point(e);hoverClient=[e.clientX,e.clientY];sprigCursor.follow(inPicture(e.clientX),e.clientY,state.size*state.zoom);renderEraserCursor();renderBrushCursor();$('#coordinates').textContent=`${Math.round(p[0])}, ${Math.round(p[1])}px`;
+  if(drag?.kind==='turn'){documentView.turn.rotate(Math.round(drag.angle+(e.clientX-drag.start)/2));changed();return;}
   if(drag?.kind==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.start[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.start[1]-e.clientY;return;}
   if(curve){curve.hover=p;draftChanged();return;}
   if(!drag){updateCursor();return;}
@@ -659,16 +682,16 @@ const fillOutline=safe(({points,secondary,erase})=>{
 let covering=null;
 const coverLayer=safe(async(name,draft)=>{
   covering=draft;draftKept=null;
-  try{doc.cancel();await search(name,doc.coverSteps(name,draft.paint));}finally{covering=null;changed();}
+  try{doc.cancel();await search(name,doc.coverSteps(name,draft.paint),true);}finally{covering=null;changed();}
 });
 overlay.addEventListener('pointerup',safe(e=>{
   if(e.pointerId!==activePointerId)return;activePointerId=null;
   if(!drag)return;const d=drag;
-  if(d.kind==='pan'){drag=d.suspendedDrag;changed();return;}
+  if(d.kind==='pan'||d.kind==='turn'){drag=d.suspendedDrag;changed();return;}
   if(d.kind==='polygon')return;
   if(d.kind==='pick'){orCancel(()=>colorPick.finish(e));drag=null;return;}
   orCancel(()=>{
-  if(d.kind==='stroke'){stopHold();if(state.tool==='eraser')stroke.move(...point(e));const {draft}=stroke;stroke.end();stroke=null;if(draft){drag=null;void coverLayer(label(state.tool),draft);return;}doc.commit();}
+  if(d.kind==='stroke'){stopHold();if(state.tool==='eraser')stroke.move(...strokePoint(e));const {draft}=stroke;stroke.end();stroke=null;if(draft){drag=null;void coverLayer(label(state.tool),draft);return;}doc.commit();}
   if(d.kind==='shape'){if(d.start[0]===d.current[0]&&d.start[1]===d.current[1])doc.cancel();else if(state.tool==='curve'){curve=createCurve(d.start,d.current,{constrain:d.shift});}else{pendingShape=createPendingShape(state.tool,d.start,d.current,shapeOptions());}shapePreview=null;}
   if(d.kind==='select'){const r=box(d.start,d.current);if(d.start[0]!==d.current[0]||d.start[1]!==d.current[1])doc.selectRect(r.x,r.y,r.width,r.height);}
   if(d.kind==='lasso'&&d.points.length>2)doc.selectPolygon(d.points);
@@ -824,7 +847,8 @@ function fit(){
   const css=getComputedStyle(viewport),px=name=>parseFloat(css[name])||0;
   const width=viewport.offsetWidth-px('borderLeftWidth')-px('borderRightWidth')-px('paddingLeft')-px('paddingRight');
   const height=viewport.offsetHeight-px('borderTopWidth')-px('borderBottomWidth')-px('paddingTop')-px('paddingBottom');
-  setZoom(Math.min(1,width/doc.width,height/doc.height));
+  const [w,h]=documentView.turn.extent(doc.width,doc.height);
+  setZoom(Math.min(1,width/w,height/h));
 }
 viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();if(e.deltaY)setZoom(state.zoom*(e.deltaY>0?.9:1.1),e);}},{passive:false});
 // A press on the workspace beside the canvas settles pending work. With nothing
@@ -978,6 +1002,11 @@ function ownCopy(pasted){
 function visibleCanvasOrigin(width){
   const view=viewport.getBoundingClientRect(),paper=stage.getBoundingClientRect();
   const origin=(start,size)=>Math.max(0,Math.min(size-1,Math.ceil(start/state.zoom)));
+  if(documentView.turn.angle){
+    const [u,v]=documentView.turn.visible();
+    const left=origin(u,doc.width);
+    return {x:documentView.mirrored?doc.width-left-width:left,y:origin(v,doc.height)};
+  }
   const left=origin(view.left+viewport.clientLeft-paper.left,doc.width);
   return {x:documentView.mirrored?doc.width-left-width:left,y:origin(view.top+viewport.clientTop-paper.top,doc.height)};
 }
@@ -1015,7 +1044,26 @@ function toggleMirror(){
   changed();
 }
 let fileOperation = false, documentFile = null;
+const lapse=timeLapse(doc,toast);
+async function recordingOptions(){
+  if(await lapse.options(dialog,esc)) recovery?.recordingChanged();
+}
+async function exportReplay(){
+  if(!lapse.count) return recordingOptions();
+  const controller=new AbortController();
+  const pending=dialog('Export time-lapse','<progress id="replay-progress" max="1" value="0"></progress>','Cancel',null,null);
+  pending.then(()=>controller.abort());
+  const progress=$('#replay-progress');
+  let bytes;
+  try {
+    const {images}=await lapse.snapshot();
+    if(!images.length) throw new Error('There are no recorded frames.');
+    bytes=await video(images,n=>progress.value=n,controller.signal);
+  } finally { if(progress.isConnected && progress.closest('dialog')?.open) activeDialog?.finish(null); }
+  if(bytes){const saved=await saveWebmFile(bytes,state.name);if(saved)toast('Exported '+saved.name);}
+}
 const recovery = startRecovery({
+  lapse,
   doc, desktop: window.paintDesktop, storage: localStorage, name: () => state.name,
   report: toast, busy: () => activePointerId !== null || Boolean(fileOperation || pendingDrawing()),
 });
@@ -1087,7 +1135,7 @@ async function saveDocument(format, name, { saveAs = false } = {}) {
   if (flattens || losesSettings) {
     const choice = await dialog(
       flattens ? 'Save as flattened image?' : 'Save without SJ layer settings?',
-      `<p>${flattens ? 'The image combines visible layers.' : 'This Paint file cannot keep blend modes, alpha lock, clipping, masks, groups or color tags.'} Save a .sjpaint project to keep all layer settings. Otherwise the drawing stays open with unsaved changes.</p>`,
+      `<p>${flattens ? 'The image combines visible layers.' : 'This Paint file cannot keep blend modes, alpha lock, clipping, masks, groups, color tags, guides or editable paths. Adjustment layers flatten the picture.'} Save a .sjpaint project to keep all layer settings. Otherwise the drawing stays open with unsaved changes.</p>`,
       flattens ? 'Save image' : 'Save anyway', 'Save .sjpaint');
     if (!choice) return false;
     if (!doc.matchesEditTarget(target)) { toast('Save canceled because the drawing changed.'); return false; }
@@ -1133,6 +1181,12 @@ async function resizeDialog(){
 const offPage=message=>(job,surfaces)=>needsWorker(job,surfaces)?withProgress(message,signal=>redrawInBackground(job,surfaces,{signal})):null;
 const rotate=degrees=>doc.rotate(degrees,{draw:offPage('Rotating the picture…')}),flip=horizontal=>doc.flip(horizontal,{draw:offPage('Flipping the picture…')});
 const ui={doc,state,dialog,esc,toast};
+const guides=perspective({doc,dialog,stage,point,zoom:()=>state.zoom,changed,safe,available:()=>activePointerId===null});
+function turnView(value){if(activePointerId===null){documentView.turn.rotate(value);changed();}}
+async function angleDialog(){
+  const value=await dialog('Rotate view',`<label>Angle (degrees)<input type="number" required step="any" name="angle" value="${documentView.turn.angle}"></label><p class="hint">Hold Alt + Shift and drag left or right on the picture. The image and its saved orientation stay the same.</p>`,'Apply','Reset view');
+  if(value)turnView(value.alternate?0:Number(value.angle));
+}
 const filterActions=createFilterActions(ui);
 /** Put the open text or shape on the layer, as before any command. */
 const settleDraft=()=>{if(activePointerId!==null&&!pendingShape)cancelPointerInteraction();commitText();finishPending();};
@@ -1234,6 +1288,9 @@ const actions={
   'toggle-background':()=>doc.setBackground(doc.background?null:state.secondary),
   colors:()=>colorDialog(),primary:()=>colorDialog('primary'),secondary:()=>colorDialog('secondary'),
   'hide-panels':()=>panelsView.toggle(),
+  'adjustment-layer':async()=>{const {adjustmentDialog}=await import('./layer-dialogs.js');return adjustmentDialog(doc,dialog);},
+  'vector-lines':async()=>{const {lineDialog}=await import('./layer-dialogs.js');return lineDialog(doc,state,dialog);},
+  'perspective-guides':guides.open,'rotate-view':angleDialog,'reset-view-angle':()=>turnView(0),
   'mirror-view':toggleMirror,
   'swap-color':swapPickedColor,'transparent-color':()=>chooseColor('primary','transparent'),
   'clone-source':()=>{if(state.tool!=='sj-brush'||!isClone(currentSjBrush()))chooseSjBrush(isClone(currentSjBrush())?state.sjBrush:'clone-soft');cloneSource.ask(!cloneSource.picking);updateToolState();},
@@ -1254,6 +1311,7 @@ const actions={
   'crunch-recorder':openCrunchRecorder,
   'palette-from-picture':sjPalette.picture,
   vectorize:()=>withFileOperation(openVectorize),
+  'time-lapse':recordingOptions,'export-replay':()=>withFileOperation(exportReplay),
   'export-ico':()=>withFileOperation(async()=>{settleForOutput();const saved=await saveIcoFile(doc.composite(),state.name);if(saved)toast(`Exported ${saved.name}`);}),
   'export-psd':()=>withFileOperation(async()=>{settleForOutput();const saved=await savePsdFile(doc,state.name);if(saved)toast(`Exported ${saved.name}`);}),'export-ora':()=>withFileOperation(async()=>{settleForOutput();const target=doc.captureEditTarget(),losses=oraLosses(doc.layers,doc.background,doc.groups);
     if(losses.length){const choice=await dialog('Export OpenRaster file?',`<p>An OpenRaster file cannot keep everything in this drawing:</p><ul>${losses.map(line=>`<li>${esc(line)}</li>`).join('')}</ul><p>Save a .sjpaint project to keep it all. The drawing stays as it is.</p>`,'Export anyway');if(!choice)return;if(!doc.matchesEditTarget(target)){toast('Export canceled because the drawing changed.');return;}}
@@ -1339,7 +1397,7 @@ const styleMenuEntries=kind=>shapeStyles.map(([value,title])=>[value==='none'||v
 const menus={
   ai:[['Remove background','remove-background'],['Object select','object-select'],null,...Object.values(releaseCapabilities.generation).map(value=>[value.title,value.action]),null,['Set up local AI','ai-setup']],
   outline:styleMenuEntries('outline'),fillStyle:styleMenuEntries('fillStyle'),
-  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Recent','recent'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
+  file:[['New','new','Ctrl+N'],['Open','open','Ctrl+O'],['Open project','open-project'],['Recent','recent'],['Import to canvas','paste-from'],null,['Save','save','Ctrl+S'],['Save as','save-as','F12'],['Save as project','save-project'],['Export time-lapse','export-replay'],null,['Print','print','Ctrl+P'],['Image properties','properties','Ctrl+E'],null,['Check for updates','check-for-updates'],['About SJ Paint','about']],
   edit:[['Undo','undo','Ctrl+Z'],['Redo','redo','Ctrl+Y'],null,['Cut','cut','Ctrl+X'],['Copy','copy','Ctrl+C'],['Copy visible layers','copy-all','Ctrl+Shift+C'],['Paste','paste','Ctrl+V'],['Paste from file','paste-from'],null,['Select all','select-all','Ctrl+A'],['Delete','delete','Delete'],['Invert colors','invert-colors','Ctrl+I']],
   view:[['Zoom in','zoom-in','Ctrl+PageUp'],['Zoom out','zoom-out','Ctrl+PageDown'],['100%','zoom-100'],['Fit to window','fit','Ctrl+1'],['Full screen','fullscreen','F11'],null,['Gridlines','grid'],['Rulers','rulers'],['Status bar','status-bar'],['Layers','layers'],['Collapse toolbar','collapse','Ctrl+F1'],null,['','SJ Paint tools','sj'],['Hide panels','hide-panels'],['Mirror view','mirror-view']],
   selection:[['Rectangle','tool:select'],['Free-form','tool:lasso'],['Object select','object-select'],null,['Select all','select-all','Ctrl+A'],['Invert selection','invert-selection','Ctrl+Shift+I'],['Transparent selection','transparent-selection'],['Delete','delete-selection','Delete']],
@@ -1347,7 +1405,7 @@ const menus={
   flip:[['Flip horizontal','flip-horizontal'],['Flip vertical','flip-vertical']],
 };
 // These commands change presentation or pending style, so the shape stays editable.
-const pendingCommands=new Set([...additionalPanes.map(([id])=>id),'history','reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','transparent-color','clone-source','quick-menu','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
+const pendingCommands=new Set(['rotate-view','reset-view-angle',...additionalPanes.map(([id])=>id),'history','reset-viewports','sj-palette','reference','reference-open','reference-fit','reference-100','reference-clear','palette-from-picture','selection-brush','update-download','update-dismiss','update-skip','update-open','check-for-updates','undo','redo','colors','primary','secondary','bold','italic','underline','strikethrough','layers','fullscreen','hide-panels','mirror-view','swap-color','transparent-color','clone-source','quick-menu','fit','zoom-in','zoom-out','zoom-100','grid','rulers','status-bar','sj-bar','sj-customize','custom-shortcuts','collapse','settings','about','rotate-menu','flip-menu']);
 // The notice and Settings share one transfer. Closing Settings leaves it visible. The notice shows
 // progress and results only; the Update available button is what says a newer version exists.
 let downloadingUpdate=false,updateInfo=null,storeManagedUpdates=false,updateTimer=null;
@@ -1733,6 +1791,9 @@ document.addEventListener('click',safe(async e=>{
   if(t.dataset.submenu){openSubmenu({focus:true});return;}
   if(t.dataset.recentFile){const id=t.dataset.recentFile;closeMenu();await withFileOperation(()=>openDocument(()=>openRecentFile(id)));return;}
   if(t.dataset.wandMode){state.wandMode=t.dataset.wandMode;updateToolState();return;}
+  if(t.dataset.kind && t.closest('#menu') && ['adjustment-layer','vector-lines'].includes(t.dataset.kind)){
+    const id=$('#menu').dataset.tagTarget.slice(6);closeMenu();finishPending();doc.selectLayer(id);await executeAction(t.dataset.kind,e);return;
+  }
   if(t.dataset.layerTag!==undefined){
     const [kind,id]=$('#menu').dataset.tagTarget.split(':'),tag=t.dataset.layerTag||null;closeMenu();
     if(activePointerId!==null)cancelPointerInteraction();commitText();finishPending();
@@ -1893,6 +1954,8 @@ if(recovery){
 void safe(async()=>{
   const bridge=window.paintDesktop;
   if(!bridge?.checkForUpdate)return;
+  // Allow the first drawing frame to reach the screen before checking the update service.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   storeManagedUpdates=Boolean(await bridge.updateManagedByStore?.());
   if(storeManagedUpdates)return;
   // A failed install start reopens the app with a flag. Say so, and leave the dialog for the button.

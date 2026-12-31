@@ -1,3 +1,4 @@
+import { withRecording } from './time-lapse.js';
 import PROJECT from './project-format.json' with {type: 'json'};
 
 const preference = 'sj-recovery';
@@ -7,7 +8,7 @@ const safeName = name => String(name).replace(/[\\/\u0000-\u001f\u007f]/g, '_').
 
 // Only the current session's draft is replaced. Older drafts stay available until
 // explicitly deleted or a successful handoff to a new draft or saved document.
-export function startRecovery({ doc, desktop, storage, name, report, busy, clock = globalThis }) {
+export function startRecovery({ doc, lapse, desktop, storage, name, report, busy, clock = globalThis }) {
   if (!desktop?.listRecovery) return null;
   let enabled = storage.getItem(preference) !== 'off';
   let timer, writing = false, again = false, written, current = false, adopted, failure;
@@ -70,7 +71,9 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
     let took = 0;
     writing = true;
     try {
-      const project = await doc.recoveryText();
+      const recording = lapse?.snapshot();
+      const text = await doc.recoveryText();
+      const project = recording ? await withRecording(text,recording) : text;
       took = now() - started;
       if (request !== epoch) return;
       current = true;
@@ -102,7 +105,12 @@ export function startRecovery({ doc, desktop, storage, name, report, busy, clock
       if (on) schedule();
       else void clear({ keepPrevious: true });
     },
-    adopt(id) { adopted = id; schedule(0); },
+    recordingChanged() {
+      epoch++; written=undefined; earliest=0; cancelTimer();
+      if (writing) again=true;
+      else schedule(0);
+    },
+    adopt(id, recording) { lapse?.restore(recording); adopted = id; schedule(0); },
     clear, flush,
     settled: () => operations,
   };
@@ -137,7 +145,7 @@ export async function showRecovery({ desktop, recovery, doc, state, dialog, esc,
       state.project = true;
       state.format = PROJECT.extension;
       doc.dirty = true;
-      recovery.adopt(draft.id);
+      recovery.adopt(draft.id,project.timeLapse);
     });
     return;
   }

@@ -51,8 +51,8 @@ export function bindCanvasResize({ doc, stage, viewport, view, zoom, canStart, p
   function update(event) {
     const g = gesture;
     if (!g || g.mode !== 'pointer' || event.pointerId !== g.pointerId) return;
-    updateCandidate(inPicture(Math.round((event.clientX - g.x + viewport.scrollLeft - g.scrollX) / g.zoom)),
-      Math.round((event.clientY - g.y + viewport.scrollTop - g.scrollY) / g.zoom));
+    const [dx, dy] = view.turn.delta(event.clientX - g.x + viewport.scrollLeft - g.scrollX, event.clientY - g.y + viewport.scrollTop - g.scrollY);
+    updateCandidate(inPicture(Math.round(dx / g.zoom)), Math.round(dy / g.zoom));
   }
   function begin(handle, event = null) {
     if (gesture || !canStart()) return false;

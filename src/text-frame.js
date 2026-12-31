@@ -43,12 +43,14 @@ export function bindTextFrame({ viewport, stage, editor, box, view, zoom, change
   function sync() {
     const z = zoom(), at = turn(box, size()[0]), transform = at.angle ? `rotate(${at.angle}rad)` : '';
     Object.assign(editor.style, { left: `${at.x * z}px`, top: `${at.y * z}px`, transformOrigin: '0 0', transform });
-    const view = viewport.getBoundingClientRect(), paper = stage.getBoundingClientRect(), left = view.left + viewport.clientLeft, top = view.top + viewport.clientTop;
+    const bounds = viewport.getBoundingClientRect(), left = bounds.left + viewport.clientLeft, top = bounds.top + viewport.clientTop;
+    const [sx, sy] = view.turn.screen(at.x * z, at.y * z);
+    const total = at.angle + view.turn.angle * Math.PI / 180;
     Object.assign(clip.style, { left: `${left}px`, top: `${top}px`, width: `${viewport.clientWidth}px`, height: `${viewport.clientHeight}px` });
-    Object.assign(frame.style, { left: `${paper.left - left + at.x * z}px`, top: `${paper.top - top + at.y * z}px`, width: `${editor.offsetWidth}px`, height: `${editor.offsetHeight}px`, transform });
+    Object.assign(frame.style, { left: `${sx - left}px`, top: `${sy - top}px`, width: `${editor.offsetWidth}px`, height: `${editor.offsetHeight}px`, transform: total ? `rotate(${total}rad)` : '' });
     for (const handle of handles) {
       const [hx, hy] = HANDLES[handle.dataset.part];
-      handle.style.cursor = resizeCursor(rotate([hx - .5, hy - .5], at.angle));
+      handle.style.cursor = resizeCursor(rotate([hx - .5, hy - .5], total));
     }
   }
 
@@ -62,21 +64,21 @@ export function bindTextFrame({ viewport, stage, editor, box, view, zoom, change
     gesture = { name, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, x: at.x, y: at.y, angle: at.angle, width, height,
       chrome: [editor.offsetWidth - parseFloat(style.width), editor.offsetHeight - editor.clientHeight] };
     if (name === 'rotate') {
-      const rect = stage.getBoundingClientRect(), z = zoom(), center = rotate([width / 2, height / 2], at.angle);
+      const [px, py] = view.turn.local(e.clientX, e.clientY), z = zoom(), center = rotate([width / 2, height / 2], at.angle);
       gesture.center = [at.x + center[0], at.y + center[1]];
-      gesture.pointerAngle = Math.atan2(e.clientY - rect.top - gesture.center[1] * z, e.clientX - rect.left - gesture.center[0] * z);
+      gesture.pointerAngle = Math.atan2(py - gesture.center[1] * z, px - gesture.center[0] * z);
     }
     e.target.setPointerCapture(e.pointerId); frame.classList.add('dragging');
   }
   function move(e) {
     if (!gesture || e.pointerId !== gesture.pointerId) return;
     e.preventDefault();
-    const z = zoom(), delta = [(e.clientX - gesture.clientX) / z, (e.clientY - gesture.clientY) / z];
+    const z = zoom(), delta = view.turn.delta((e.clientX - gesture.clientX) / z, (e.clientY - gesture.clientY) / z);
     let { x, y, angle, width, height } = gesture;
     if (gesture.name === 'move') { x += delta[0]; y += delta[1]; }
     else if (gesture.name === 'rotate') {
-      const rect = stage.getBoundingClientRect();
-      const pointer = Math.atan2(e.clientY - rect.top - gesture.center[1] * z, e.clientX - rect.left - gesture.center[0] * z);
+      const [px, py] = view.turn.local(e.clientX, e.clientY);
+      const pointer = Math.atan2(py - gesture.center[1] * z, px - gesture.center[0] * z);
       angle += pointer - gesture.pointerAngle;
       if (e.shiftKey) angle = Math.round(angle / SNAP) * SNAP;
       angle = Math.atan2(Math.sin(angle), Math.cos(angle));

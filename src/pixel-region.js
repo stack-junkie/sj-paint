@@ -165,12 +165,25 @@ export class Region {
   }
 }
 // The regions of masks that were made from one or read before. A mask does not change after it is made.
-const known = new WeakMap();
+const known = new WeakMap(), solid = new WeakSet();
+/** The rectangular selection already tells us every pixel is selected. Avoid
+ * scanning the byte mask again if the next operation needs packed rows. */
+export function rectangleMask(width,height) {
+  const bytes = new Uint8Array(width*height).fill(1);
+  solid.add(bytes);
+  return bytes;
+}
 /** The region of a mask with one byte a pixel, where any non-zero value is selected. */
 export function regionOf(bytes, width, height) {
   let region = known.get(bytes);
   if (region?.width === width) return region;
   region = new Region(width, height);
+  if (solid.has(bytes)) {
+    region.bits.fill(-1);
+    if (region.last !== -1) for (let i=region.stride-1;i<region.bits.length;i+=region.stride) region.bits[i]=region.last;
+    known.set(bytes,region);
+    return region;
+  }
   const { bits } = region, aligned = !(bytes.byteOffset & 3), words = aligned ? new Int32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2) : null;
   for (let y = 0, to = 0, at = 0; y < height; y++) {
     for (let x = 0; x < width; x += 32, to++) {

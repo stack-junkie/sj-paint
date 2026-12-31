@@ -15,8 +15,8 @@ export function setupNavigator({doc, viewport, stage, state, documentView, setZo
   function pan(event) {
     const r = map.getBoundingClientRect(), paper = stage.getBoundingClientRect(), view = viewport.getBoundingClientRect();
     const x = (event.clientX-r.left)/r.width, y = (event.clientY-r.top)/r.height;
-    viewport.scrollBy(paper.left-view.left + x*paper.width - viewport.clientWidth/2,
-      paper.top-view.top + y*paper.height - viewport.clientHeight/2);
+    const [sx, sy] = documentView.turn.screen(x * doc.width * state.zoom, y * doc.height * state.zoom);
+    viewport.scrollBy(sx-view.left - viewport.clientWidth/2, sy-view.top - viewport.clientHeight/2);
   }
   map.onpointerdown = e => {
     if (e.button !== 0) return;
@@ -35,6 +35,11 @@ export function setupNavigator({doc, viewport, stage, state, documentView, setZo
     const r = stage.getBoundingClientRect(), view = viewport.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const percent = n => Math.max(0,Math.min(100,n*100))+'%';
+    if (documentView.turn.angle) {
+      const [x, y, w, h] = documentView.turn.visible(), width = doc.width * state.zoom, height = doc.height * state.zoom;
+      Object.assign(frame.style, { left: percent(x / width), top: percent(y / height), right: percent(1 - (x + w) / width), bottom: percent(1 - (y + h) / height) });
+      return;
+    }
     frame.style.left = percent((view.left-r.left)/r.width);
     frame.style.top = percent((view.top-r.top)/r.height);
     frame.style.right = percent((r.right-view.left-viewport.clientWidth)/r.width);

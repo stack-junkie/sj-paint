@@ -226,8 +226,12 @@ function installSweep(config) {
   add('shape-commit', 'shapes', 'quick', { tool: 'oval', prep: async () => { await drag(line(...corner(), 4)); } }, async () => pick('pencil'));
   add('curve', 'shapes', 'drag', { tool: 'curve' }, async () => { const r = await drag(line(...corner())), b = visibleBox(); await tap(b.cx, b.y + b.h * .2); await tap(b.cx, b.y + b.h * .8); return r; });
   add('polygon', 'shapes', 'quick', { tool: 'polygon' }, async () => {
-    const b = visibleBox(); for (const [u, v] of [[.3, .3], [.7, .3], [.75, .7], [.5, .8], [.25, .65]]) await tap(b.x + b.w * u, b.y + b.h * v);
+    const b = visibleBox(), clicks = [];
+    for (const [u, v] of [[.3, .3], [.7, .3], [.75, .7], [.5, .8], [.25, .65]]) clicks.push(await tap(b.x + b.w * u, b.y + b.h * v));
+    const start = performance.now();
     overlay.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await settle();
+    // Keep timing the entire polygon too. Five pen-downs and five releases include ten separate waits for the display.
+    return { down: Math.max(...clicks.map(click => click.down)), up: Math.max(performance.now()-start,...clicks.map(click => click.up)) };
   });
 
   // ---- Text -----------------------------------------------------------------------------------------------------

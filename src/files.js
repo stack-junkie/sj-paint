@@ -319,31 +319,39 @@ export async function saveIcoFile(canvas, name = 'Untitled') {
   }
   return saveExport(writeIco(images), 'ico', name);
 }
-/** Export the layers as a Photoshop document. */
+/** Formats without SJ adjustment settings need the final composite to reproduce those colors. */
+function exportLayers(doc,merged) {
+  if (!doc.layers.some(l=>l.adjustment)) return doc;
+  const layer = {name:'Picture',visible:true,opacity:1,blend:'normal',lockAlpha:false,clip:false,group:null};
+  return { layers:[layer],groups:[],layerCanvas:()=>merged,layerOpacity:()=>1,layerShown:()=>true };
+}
 export async function savePsdFile(doc, name = 'Untitled') {
   assertFormatSize(doc, 'psd');
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip }));
+  const merged = doc.composite(), out = exportLayers(doc,merged);
+  const layers = out.layers.map(layer => ({ name: layer.name, visible: out.layerShown(layer), opacity: out.layerOpacity(layer), blend: layer.blend, lockAlpha: layer.lockAlpha, clip: layer.clip }));
   const bytes = await saveInBackground({ format: 'psd', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers },
-    [...doc.layers.map(layer => doc.layerCanvas(layer)), doc.composite()]);
+    [...out.layers.map(layer => out.layerCanvas(layer)), merged]);
   return saveExport(bytes, 'psd', name);
 }
 /** Export the layers and groups as an OpenRaster file. */
 export async function saveOraFile(doc, name = 'Untitled') {
   // The merged picture is drawn in bands. The layers are captured in the same turn that it is found still to be current.
   const merged = await doc.compositeInBands();
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, group: layer.group }));
-  const groups = doc.groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
+  const out = exportLayers(doc,merged);
+  const layers = out.layers.map(layer => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, group: layer.group }));
+  const groups = out.groups.map(group => ({ id: group.id, name: group.name, visible: group.visible, opacity: group.opacity }));
   const bytes = await saveInBackground({ format: 'ora', width: doc.width, height: doc.height, resolution: normalizeResolution(doc.resolution), layers, groups },
-    [...doc.layers.map(layer => doc.layerCanvas(layer)), merged]);
+    [...out.layers.map(layer => out.layerCanvas(layer)), merged]);
   return saveExport(bytes, 'ora', name);
 }
-/** Save a WAV recording. */
+/** Native export uses a fresh target for each recording. */
+export const saveWebmFile = (bytes, name) => saveExport(bytes, 'webm', name);
 export const saveWavFile = (bytes, name = 'Recording') => saveExport(bytes, 'wav', name);
 async function saveExport(bytes, format, name) {
   if (bytes.length > MAX_BYTES) throw new Error(`The exported file exceeds the ${describeBytes(MAX_BYTES)} file limit.`);
   const suggestedName = filename(name, format);
   if (window.paintDesktop) return (await window.paintDesktop.exportFile({ bytes, suggestedName, format })) || null;
-  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav', ora: 'image/openraster' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
+  return download(new Blob([bytes], { type: { ico: 'image/x-icon', wav: 'audio/wav', webm: 'video/webm', ora: 'image/openraster' }[format] ?? 'image/vnd.adobe.photoshop' }), suggestedName);
 }
 
 function validateProject(data) {
@@ -411,9 +419,11 @@ export async function savePaintFile(doc, name = 'Untitled', { target, resolution
     ctx.fillStyle = doc.background; ctx.fillRect(0, 0, 1, 1);
     background = [...ctx.getImageData(0, 0, 1, 1).data];
   }
-  const layers = doc.layers.map(layer => ({ name: layer.name, visible: doc.layerShown(layer), opacity: doc.layerOpacity(layer) }));
+  const out = exportLayers(doc,doc.layers.some(l=>l.adjustment) ? doc.composite() : null);
+  if (out !== doc) background = [0,0,0,0];
+  const layers = out.layers.map(layer => ({ name: layer.name, visible: out.layerShown(layer), opacity: out.layerOpacity(layer) }));
   const data = { width: doc.width, height: doc.height, resolution: normalizeResolution(resolution), background, layers };
-  const bytes = await saveInBackground({ format: 'paint', width: doc.width, height: doc.height, data }, doc.layers.map(layer => doc.layerCanvas(layer)));
+  const bytes = await saveInBackground({ format: 'paint', width: doc.width, height: doc.height, data }, out.layers.map(layer => out.layerCanvas(layer)));
   const suggestedName = filename(name, 'paint');
   const result = window.paintDesktop ? await window.paintDesktop.savePaint({ bytes, suggestedName, ...(target !== undefined ? { target } : {}) }) :
     download(new Blob([bytes], { type: 'application/octet-stream' }), suggestedName);
