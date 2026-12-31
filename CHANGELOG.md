@@ -2,6 +2,15 @@
 
 Changes are grouped by version. A new heading says Unreleased until its release, when it gets the release date. A version that was never released on its own says which release included it.
 
+## [0.36.0] - 2026-12-30
+
+- Turn and reset the drawing view. Add movable perspective guides, optional snapping and project storage for vanishing points.
+- Add adjustment layers with linked previews and editable vector lines with a crossing eraser. Save both in .sjpaint. Flatten adjustment layers for other formats.
+- Record a time-lapse with an optional excluded layer. Keep frames in recovery drafts and export a WebM from File.
+- Add Normal airbrush and reuse blur filters between stamps.
+- Preview gradients on large canvases, allow cancellation during the fill and reuse blank layer memory when dropping a transformed Select All.
+- Document how SJ Paint tools are grouped. Measure startup and allow drawing benchmarks at a chosen brush size.
+
 ## [0.35.1] - 2026-12-30
 
 - Reduce undo memory for long strokes by keeping the changed parts of each tile. The same change applies to layer masks.

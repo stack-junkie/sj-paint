@@ -1,6 +1,12 @@
 import { EFFECTS } from './sj-effects.js';
 
 const paths = {
+  'adjustment-layer':'M3 8l9-5 9 5-9 5zM3 13l9 5 9-5M3 17l9 5 9-5M12 3v10',
+  'time-lapse':'M4 6a10 10 0 1 1-1 10M4 2v5h5M10 8l7 4-7 4z',
+  'vector-lines':'M3 17h4v4H3zM17 3h4v4h-4zM5 17C5 6 18 17 19 7M5 15V5h8',
+  'perspective-guides':'M2 5h20v14H2zM2 5l20 14M2 19 22 5M2 12h20',
+  'rotate-view':'M3 9l12-5 5 12-12 5zM17 2q5 1 5 7M19 7l3 2 1-3',
+  'reset-view-angle':'M5 8h14v12H5zM3 4h18M12 2v4',
   'filter-actions':'M3 5h18M3 11h8M3 17h6M15 10l7 5-7 5z',
   'brushes-pane':'M3 4h18v16H3zM6 9c3-6 6 5 12-2M6 15c4-7 6 5 12-2M7 16c4-5 6 4 11-2',
   navigator:'M3 4h18v16H3zM7 8h8v6H7zM15 14l4 4',

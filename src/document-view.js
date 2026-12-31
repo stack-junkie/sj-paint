@@ -34,7 +34,9 @@ const covers = (outer, inner) => inner.x >= outer.x && inner.y >= outer.y &&
  * It also owns the mirrored view, which shows the picture turned over left to right. Only what the two canvases hold is turned over.
  * The elements on the stage are not, so whoever puts one there asks `across` where it goes.
  */
+import { viewTurn } from './view-turn.js';
 export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom }) {
+  const turn = viewTurn(stage, viewport, doc, zoom);
   const picture = canvas.getContext('2d'), marks = overlay.getContext('2d');
   // `part` is a rectangle in canvas pixels, with `scale` canvas pixels to a document pixel. `surface` exists for a partial view.
   // Such a view draws there first, and so does a mirrored view of any size.
@@ -80,8 +82,9 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       const high = start + Math.ceil(length / unit) + margin * 2 + 16;
       return { from, to, start, end: high >= total ? total : alignedTo(unit * density, high - 8, high) };
     };
-    const x = axis(doc.width, view.left + viewport.clientLeft - paper.left, viewport.clientWidth);
-    const y = axis(doc.height, view.top + viewport.clientTop - paper.top, viewport.clientHeight);
+    const [u, v, w, h] = turn.angle ? turn.visible() : [view.left + viewport.clientLeft - paper.left, view.top + viewport.clientTop - paper.top, viewport.clientWidth, viewport.clientHeight];
+    const x = axis(doc.width, u, w);
+    const y = axis(doc.height, v, h);
     const next = { x: x.start, y: y.start, width: x.end - x.start, height: y.end - y.start, scale };
     const visible = { x: x.from, y: y.from, width: x.to - x.from, height: y.to - y.from, scale };
     // Those were measured from the left side of the screen.
@@ -138,6 +141,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
    */
   function across(x) {
     if (!mirrored) return x;
+    if (turn.angle) return doc.width - x;
     const { scale, left, sum } = sides();
     return (sum - 2 * left) / scale - x;
   }
@@ -150,15 +154,16 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
   }
 
   function sizeStage() {
+    turn.size();
     Object.assign(stage.style, { width: `${doc.width * zoom()}px`, height: `${doc.height * zoom()}px` });
   }
 
   return {
-    across,
+    across, turn,
     /** Keep the point under the wheel pointer in place, even across several steps before the next draw. */
     zoomAt(pointer) {
       const before = pointer && stage.getBoundingClientRect();
-      stage.style.margin = '';
+      turn.root.style.margin = '';
       if (!before?.width || !before.height) return;
       sizeStage();
       const view = viewport.getBoundingClientRect(), css = getComputedStyle(viewport), density = screenDensity();
@@ -173,7 +178,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       const left = parseFloat(css.paddingLeft), top = parseFloat(css.paddingTop);
       const horizontal = axis(x - view.left - viewport.clientLeft - left, viewport.clientWidth - left - parseFloat(css.paddingRight) - after.width);
       const vertical = axis(y - view.top - viewport.clientTop - top, viewport.clientHeight - top - parseFloat(css.paddingBottom) - after.height);
-      stage.style.margin = `${vertical.start}px ${horizontal.end}px ${vertical.end}px ${horizontal.start}px`;
+      turn.root.style.margin = `${vertical.start}px ${horizontal.end}px ${vertical.end}px ${horizontal.start}px`;
       viewport.scrollTo(horizontal.scroll, vertical.scroll);
     },
     /** True when the view shows the picture turned over left to right. A new view does not. */
@@ -183,10 +188,21 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       if (on === mirrored) return;
       const paper = stage.getBoundingClientRect(), middle = viewport.getBoundingClientRect().left + viewport.clientLeft + viewport.clientWidth / 2;
       mirrored = on;
+      if (turn.angle) {
+        const cy=viewport.getBoundingClientRect().top + viewport.clientTop + viewport.clientHeight/2;
+        const [x,y]=turn.local(middle,cy);
+        const [u,v]=turn.screen(doc.width*zoom()-x,y);
+        viewport.scrollBy(u-middle,v-cy);
+        return;
+      }
       viewport.scrollLeft += paper.left + paper.right - 2 * middle;
     },
     /** The place in the document that a pointer event is at. */
     point({ clientX, clientY }) {
+      if (turn.angle) {
+        const [x, y] = turn.local(clientX, clientY);
+        return [across(x / zoom()), y / zoom()];
+      }
       const density = screenDensity(), { top } = stage.getBoundingClientRect(), { scale, left, sum } = sides(), at = steady(clientX * density);
       const y = steady((steady(clientY * density) - steady(top * density)) / scale);
       // A mouse is at a whole screen pixel and gives the left side of it. In a mirror the other side of that pixel takes its place.
@@ -212,7 +228,7 @@ export function createDocumentView({ doc, stage, viewport, canvas, overlay, zoom
       const [next, visible] = whole() ? [{ x: 0, y: 0, width: doc.width, height: doc.height, scale: 1 }, null] : choose(1, density);
       fine = zoom() * density > 1;
       const moved = placeMarks(...(fine ? choose(Infinity, density) : [next, visible]), density);
-      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale} ${visible ? density : ''} ${mirrored}`;
+      const key = `${doc.width} ${doc.height} ${zoom()} ${next.scale} ${visible ? density : ''} ${mirrored} ${turn.angle}`;
       seen = visible;
       if (key === placed && (!visible || covers(part, visible))) return visible && drag?.view && !covers(drag.view, visible) ? 'all' : moved ? 'marks' : null;
       placed = key; part = next; endDrag(); shown = rested = null;

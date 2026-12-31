@@ -515,13 +515,15 @@ export function createSjStroke(ctx, brushSettings, options = {}) {
       const from = brush.effect === 'smudge' ? smeared[index] ?? (adding ? [cx, cy] : undefined) : [cx, cy];
       smeared[index] = [cx, cy];
       if (!from) return;
+      // Keep the resolved blur filter across stamps. Masking happens inside save/restore.
+      if (blur && patch.filter !== `blur(${blur}px)`) patch.filter = `blur(${blur}px)`;
       patch.save(); patch.resetTransform(); patch.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
       const left = from[0] - pad, top = from[1] - pad, area = { left, top, right: left + side, bottom: top + side };
       if (blur) {
         // The blur has to see the area in one piece, and only the part that lies on the picture.
         const x = Math.max(0, -left), y = Math.max(0, -top), width = Math.min(side, ctx.canvas.width - left) - x, height = Math.min(side, ctx.canvas.height - top) - y;
         around.context.clearRect(0, 0, side, side); work.put(around.context, area, -left, -top);
-        if (width > 0 && height > 0) { patch.filter = `blur(${blur}px)`; patch.drawImage(around.canvas, x, y, width, height, x, y, width, height); patch.filter = 'none'; }
+        if (width > 0 && height > 0) { patch.drawImage(around.canvas, x, y, width, height, x, y, width, height); patch.filter = 'none'; }
       } else work.put(patch, area, -left, -top);
       if (dose) { patch.globalAlpha = dose; patch.fillStyle = loaded; patch.fillRect(0, 0, side, side); patch.globalAlpha = 1; }
       patch.globalCompositeOperation = 'destination-in'; patch.drawImage(mask, 0, 0, side, side, 0, 0, side, side); patch.restore();

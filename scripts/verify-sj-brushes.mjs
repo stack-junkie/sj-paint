@@ -17,6 +17,9 @@ export async function verifySjBrushes(page, check) {
       const at = (image, x, y) => [...image.data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
       const row = (image, y) => Array.from({ length: 200 }, (_, x) => image.data[(y * 200 + x) * 4 + 3]);
       const runs = alphas => alphas.reduce((count, a, i) => count + (a > 128 && !(alphas[i - 1] > 128) ? 1 : 0), 0);
+      const air=brush('airbrush-normal');
+      const shade=paint(air,{size:60}), layered=paint(air,{size:60},[[20,40],[180,40],[20,40]]);
+      const falloff=[40,50,60,73].map(y=>at(shade,100,y)[3]);
       const plain = { spacing: 5, pressure: 0 };
       const solid = paint(plain), again = paint(plain), half = paint(plain, { opacity: .5 }, [[20, 40], [180, 40], [20, 40]]);
       const pixel = paint(brush('pixel'), {}, [[20.3, 30.7], [150.2, 52.4]]), alphas = new Set(); for (let i = 3; i < pixel.data.length; i += 4) alphas.add(pixel.data[i]);
@@ -56,6 +59,7 @@ export async function verifySjBrushes(page, check) {
       const legacy = SJ_BRUSHES.filter(b => brushKind(b).set === LEGACY_SET);
       return { kinds, count: SJ_BRUSHES.length, legacy: legacy.length, added: Object.values(BRUSH_SETS).flat().length, unique: new Set(SJ_BRUSHES.map(b => b.id)).size, groups: [...new Set(legacy.map(b => b.group))], normalized: SJ_BRUSHES.every(b => JSON.stringify(normalizeBrush(b)) === JSON.stringify(b)),
         clamped: normalizeBrush({ tip: 'nope', spacing: 9999, flow: -5, hardness: 'x', extra: 1 }), fields: BRUSH_FIELDS.length,
+        falloff, layered:at(layered,100,40)[3],
         center: at(solid, 100, 40), outside: at(solid, 100, 10), repeat: solid.data.join() === again.data.join(), half: at(half, 100, 40),
         dashed: runs(row(paint(brush('dashed')), 40)), dotted: runs(row(paint(brush('dotted')), 40)), pixelAlphas: [...alphas].sort((a, b) => a - b), hues: hues.size,
         grainHoles: grainRow.filter(a => a === 0).length, grainInk: grainRow.filter(a => a > 200).length, keptCorner: at(kept, 5, 5), keptStroke: at(kept, 120, 40),
@@ -96,6 +100,8 @@ export async function verifySjBrushes(page, check) {
     check('brush search matches every word against name and group, and saved favorites load sanitized', k.search[0] === 'airbrush-fine' && k.search[1] >= 4 && k.search[2] === unit.count && k.search[3] === 0 && k.favorites[0] === 'blur,stars' && k.favorites[1] === 0, k);
     check('brush settings are clamped, defaulted and unknown ones dropped', unit.clamped.tip === 'round' && unit.clamped.spacing === 300 && unit.clamped.flow === 1 && unit.clamped.hardness === 100 && !('extra' in unit.clamped) &&
       Object.keys(unit.clamped).length === unit.fields + 3, unit.clamped);
+    const [core,inner,outer,beyond]=unit.falloff;
+    check('Normal airbrush feathers outward and builds up on a second pass',unit.layered>core && core>inner && inner>outer && outer>0 && beyond===0,[unit.layered,...unit.falloff]);
     check('a stroke paints the chosen color along its path, is repeatable with a seed and leaves the rest alone', unit.center.join() === '255,0,0,255' && unit.outside[3] === 0 && unit.repeat && unit.untouched === 0 &&
       unit.keptCorner.join() === '0,0,255,255' && unit.keptStroke.join() === '255,0,0,255', unit);
     check('opacity applies once where a stroke overlaps itself', Math.abs(unit.half[3] - 128) <= 2 && unit.half[0] === 255, unit.half);

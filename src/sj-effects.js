@@ -14,7 +14,7 @@ const perPixel = (image, change) => {
   for (let i = 0; i < data.length; i += 4) if (data[i + 3]) change(data, i);
 };
 
-function hueSaturation(image, { hue, saturation, lightness }) {
+export function hueSaturation(image, { hue, saturation, lightness }) {
   const shift = hue / 360, sat = 1 + saturation / 100, light = lightness / 100;
   const channel = (p, q, t) => {
     t -= Math.floor(t);

@@ -20,6 +20,14 @@ try {
   page.on('pageerror', error => console.error(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
   await page.locator('#overlay').waitFor();
+  console.log('Startup (ms since navigation)', await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const nav = performance.getEntriesByType('navigation')[0];
+    const files = performance.getEntriesByType('resource');
+    return { document:Math.round(nav.responseEnd), parsed:Math.round(nav.domInteractive),
+      modulesReady:Math.round(nav.domContentLoadedEventEnd), firstPaint:Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime),
+      editorReady:Math.round(performance.now()), slowest:files.sort((a,b)=>b.duration-a.duration).slice(0,5).map(f=>[new URL(f.name).pathname,Math.round(f.duration)]) };
+  }));
   await page.waitForTimeout(6000);
   // Counts what the page schedules while it is idle, by calling script and line, so every timer and frame loop is named.
   await page.evaluate(() => {

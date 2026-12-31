@@ -5,6 +5,7 @@
 // settings: the brush settings from BRUSH_FIELDS, as in a preset. No two brushes share the same settings.
 // This file imports nothing.
 export default [
+  ['Airbrush', 'airbrush-normal', 'Normal airbrush', { hardness: 0, spacing: 5, flow: 6, pressure: 35 }],
   ['Airbrush', 'airbrush-feathered', 'Feathered airbrush', { hardness: 0, spacing: 10, flow: 42, pressure: 0 }],
   ['Airbrush', 'airbrush-medium', 'Medium airbrush', { hardness: 45, spacing: 12, flow: 19, pressure: 0 }],
   ['Airbrush', 'airbrush-masked', 'Masked airbrush', { hardness: 85, spacing: 8, flow: 7, pressure: 0 }],
